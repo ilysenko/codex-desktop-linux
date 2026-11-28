@@ -398,44 +398,26 @@ function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
 }
 
 function applyLinuxRemoteMobileAppServerRemoteControlExtractedAppPatch(extractedDir) {
-  const mainProcess = findMainProcessChunks(extractedDir);
-  if (mainProcess == null) {
-    const reason = `missing main-process chunks in ${path.join(extractedDir, ".vite", "build")}`;
-    console.warn(`WARN: Could not find app-server launch bundle - skipping remote mobile app-server remote-control patch`);
+  // Owl's utility host owns the live server; bootstrap chunks retain a copy
+  // of the argument builder used by one-shot startup checks.
+  const filePath = path.join(extractedDir, ".vite", "build", "app-server-host.js");
+  if (!fs.existsSync(filePath)) {
+    const reason = "missing app-server utility-host bundle";
+    console.warn(
+      `WARN: ${reason} - skipping remote mobile app-server remote-control patch`,
+    );
     return { matched: 0, changed: 0, reason };
   }
-
-  const { buildDir, chunks: candidates } = mainProcess;
-
-  let matched = 0;
-  let changed = 0;
-  for (const candidate of candidates) {
-    const filePath = path.join(buildDir, candidate);
-    const source = fs.readFileSync(filePath, "utf8");
-    if (
-      !source.includes(REMOTE_MOBILE_APP_SERVER_BASE_ARGS_NEEDLE) &&
-      !source.includes(REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_MARKER)
-    ) {
-      continue;
-    }
-    const patched = applyLinuxRemoteMobileAppServerRemoteControlPatch(source);
-    if (patched !== source) {
-      matched += 1;
-      fs.writeFileSync(filePath, patched, "utf8");
-      changed += 1;
-    } else if (hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source)) {
-      matched += 1;
-    }
+  const source = fs.readFileSync(filePath, "utf8");
+  const patched = applyLinuxRemoteMobileAppServerRemoteControlPatch(source);
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(patched)) {
+    const reason = "incomplete app-server utility-host remote-control patch";
+    console.warn(`WARN: ${reason}`);
+    return { matched: 0, changed: 0, reason };
   }
-
-  if (matched === 0) {
-    const reason = "no local Desktop app-server base args found";
-    console.warn(
-      "WARN: Could not find local Desktop app-server base args - skipping remote mobile app-server remote-control patch",
-    );
-    return { matched, changed, reason };
-  }
-  return { matched, changed };
+  if (patched === source) return { matched: 1, changed: 0 };
+  fs.writeFileSync(filePath, patched, "utf8");
+  return { matched: 1, changed: 1 };
 }
 
 // Global-state key of the mobile setup completion flag (upstream

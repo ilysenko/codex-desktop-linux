@@ -198,6 +198,12 @@ Nix:    Desktop -> codex app-server proxy --sock <owner socket>
                -> Unix control socket -> systemd app-server --remote-control
 ```
 
+Desktop's Owl utility process launches the local server from
+`.vite/build/app-server-host.js`. The launch descriptor and Desktop ownership
+marker both validate this bundle. The main-process argument builder remains
+unchanged for one-shot startup checks. An absent or drifted utility-host launch
+contract rejects a build with this feature enabled.
+
 Upstream owns Desktop's single-instance lifecycle. In the Nix topology, Desktop
 proxies to the same declarative owner. The selected CLI must provide
 `codex app-server proxy` and use a control-socket transport compatible with
