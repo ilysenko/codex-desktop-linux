@@ -1720,6 +1720,18 @@ const SETTINGS_CONTRACTS = [
     apply: (body) => replaceOnce(body, '{slug:"local-environments"},{slug:"worktrees"}',
       `{slug:"local-environments"},{slug:"${SETTINGS_SLUG}"},{slug:"worktrees"}`, "settings section catalog"),
   },
+  {
+    name: "searchEntries",
+    copies: "all",
+    needle: '"parental-controls-settings-search-module"',
+    select: (body) => body.includes('"parental-controls-settings-search-module"'),
+    patched: (body) => body.includes(`"${SETTINGS_SLUG}":`),
+    complete: (body) => countOccurrences(body, `"${SETTINGS_SLUG}":`) === 1 &&
+      body.includes(`"${SETTINGS_SLUG}":()=>[],"mcp-settings":()=>[`),
+    // Upstream searches section titles separately; this page has no indexed rows.
+    apply: (body) => replaceOnce(body, '"mcp-settings":()=>[',
+      `"${SETTINGS_SLUG}":()=>[],"mcp-settings":()=>[`, "settings search registry"),
+  },
 ];
 
 // React is vendored once in an entry chunk; resolve its module id by the
