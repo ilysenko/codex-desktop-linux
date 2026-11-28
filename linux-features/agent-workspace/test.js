@@ -221,6 +221,14 @@ function iconModule() {
     "environments:{component:ey.A}};n.d(t,{},{icons:i})}";
 }
 
+function searchEntriesModule(registry = "eQ") {
+  return 'Search(e,t,n){let query={queryKey:["parental-controls-settings-search-module"]},' +
+    `${registry}={"general-settings":({locale:e})=>[e],notifications:()=>[],"code-review":()=>[],"git-settings":()=>[],` +
+    '"local-environments":({get:e})=>e("local-entries"),"mcp-settings":()=>["mcp-entry"],worktrees:()=>[],"browser-use":()=>[],"computer-use":()=>[]};' +
+    `let catalog=({sections:e,locale:t,availability:a,selectedHostId:i},{get:o})=>e.flatMap(e=>${registry}[e]({get:o,locale:t,availability:a,selectedHostId:i}));` +
+    'n.d(t,{},{catalog})}';
+}
+
 function codexRequestModule() {
   return 'M8aW(e,t,n){n.d(t,{vF:()=>"vscode",Xb:()=>s,IF:()=>a});var r=n("DBCl"),i=n("GDNt");function a(e,t){return["vscode",e,t]}' +
     "async function s(...e){let[t,n]=e,{params:r,select:i,signal:a,source:l,responsePriority:u}=n??{};return o(t,r,i,a,l,u)}" +
@@ -242,6 +250,8 @@ const SETTINGS_CHUNKS = {
   "async/839193.c984fb13f2.js": () => rspackChunk(839193, catalogSlugsModule("a")),
   "async/968499.fa029184f4.js": () => rspackChunk(968499, navigationModule()),
   "async/61039.1021918763.js": () => rspackChunk(61039, visibilityModule(), iconModule()),
+  "async/333098.9edb440b83.js": () => rspackChunk(333098, searchEntriesModule()),
+  "async/333099.1a2b3c4d5e.js": () => rspackChunk(333099, searchEntriesModule("lookup")),
 };
 
 function syntheticComposerBundle() {
@@ -2229,13 +2239,32 @@ test("generated settings UI auto-opens the GPUI viewer after approved workspace 
   });
 });
 
+test("settings search dispatches every navigation section after Agent Workspaces is added", (t) => {
+  const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-search-"));
+  t.after(() => fs.rmSync(tempApp, { recursive: true, force: true }));
+  const { assetsDir } = writeSyntheticExtractedApp(tempApp);
+  assert.equal(patchAgentWorkspaceSettingsAssets(tempApp).matched, true);
+  const sections = loadChunkModule(readAsset(assetsDir, "async/968499.fa029184f4.js"), "Nh8F", {
+    PzR1: { zR: (entries) => entries },
+  }).order;
+  assert.ok(sections.includes(SETTINGS_SLUG));
+  const args = { sections: [...sections, "mcp-settings"], locale: "ru", selectedHostId: "local" };
+  const context = { get: (key) => key === "local-entries" ? ["local-entry"] : [] };
+  for (const name of ["async/333098.9edb440b83.js", "async/333099.1a2b3c4d5e.js"]) {
+    const { catalog } = loadChunkModule(readAsset(assetsDir, name), "Search");
+    assert.deepEqual(catalog(args, context), ["ru", "local-entry", "mcp-entry"]);
+    assert.deepEqual(catalog({ ...args, sections: [SETTINGS_SLUG] }, context), []);
+    assert.throws(() => catalog({ ...args, sections: ["unknown-section"] }, context), TypeError);
+  }
+});
+
 test("settings asset patches add every rspack settings contract to each module copy", async (t) => {
   const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-settings-"));
   t.after(() => fs.rmSync(tempApp, { recursive: true, force: true }));
   const { assetsDir } = writeSyntheticExtractedApp(tempApp);
   const before = Object.fromEntries(Object.keys(SETTINGS_CHUNKS).map((name) => [name, readAsset(assetsDir, name)]));
 
-  assert.deepEqual(patchAgentWorkspaceSettingsAssets(tempApp), { matched: true, changed: 9 });
+  assert.deepEqual(patchAgentWorkspaceSettingsAssets(tempApp), { matched: true, changed: 11 });
   const after = Object.fromEntries(Object.keys(SETTINGS_CHUNKS).map((name) => [name, readAsset(assetsDir, name)]));
   assert.equal(after["727403.97d7d53b0c.js"], before["727403.97d7d53b0c.js"]);
   assert.equal(after["async/24191.7b05d5cf83.js"], before["async/24191.7b05d5cf83.js"]);
@@ -2324,6 +2353,10 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     ["async/24191.7b05d5cf83.js", (s) => s.replace("Xb:()=>s,", ""), /Codex request API asset/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","agent-workspaces","environments","worktrees"]'), /navigation is partially patched/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>load()'), /settings search registry/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>[],"mcp-settings":()=>[]'), /settings search registry/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":null,"mcp-settings":()=>['), /searchEntries is partially patched/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":()=>[],"agent-workspaces":()=>[],"mcp-settings":()=>['), /searchEntries is partially patched/],
   ];
   for (const [name, change, error] of drifts) {
     const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-drift-"));
@@ -2389,6 +2422,14 @@ test("signed official app exposes one main fetch route and every settings contra
   assert.ok(patches.length >= 9);
   const route = patches.map(({ patchedSource }) => patchedSource).find((source) => source.includes("createAgentWorkspacesSettings"));
   assert.match(route, new RegExp(`\\.e\\(${request.chunkId}\\)`));
+  const searchPatches = patches.filter(({ currentSource }) =>
+    currentSource.includes('"parental-controls-settings-search-module"'),
+  );
+  assert.ok(searchPatches.length > 0);
+  for (const { currentSource, patchedSource } of searchPatches) {
+    assert.doesNotMatch(currentSource, /"agent-workspaces":/);
+    assert.equal(patchedSource.split('"agent-workspaces":()=>[],"mcp-settings":()=>[').length - 1, 1);
+  }
   for (const { patchedSource } of patches) {
     const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { encoding: "utf8", input: patchedSource });
     assert.equal(check.status, 0, check.stderr);
