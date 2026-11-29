@@ -50,6 +50,9 @@ function buildFeatureTree(catalog, locale = "en") {
 function renderCommunityFeaturesInGuiSettings({ React, Row, Button, Section, Stack, locale, platform, catalog, buildTree = buildFeatureTree, resources, translate }) {
   const h = React.createElement, language = translate(locale, resources);
   const words = language.messages, format = language.format;
+  // The native settings row renders `entry.title`; catalog rows are not
+  // settings-search targets, so they stay unanchored.
+  const entry = (title) => ({ entry: { title: { localizedText: title } }, anchored: false });
   const tree = buildTree({ ...catalog, features: catalog.features.map(language.feature) }, language.locale);
   const [expanded, setExpanded] = React.useState(false);
   const [opened, setOpened] = React.useState(() => new Set());
@@ -155,7 +158,7 @@ function renderCommunityFeaturesInGuiSettings({ React, Row, Button, Section, Sta
     h(Section.Header, { title: words.title }),
     h(Section.Content, null, h(Stack, null,
       h(Row, {
-        label: words.list, description: format("summary", { enabled: tree.enabled, total: tree.total }),
+        ...entry(words.list), description: format("summary", { enabled: tree.enabled, total: tree.total }),
         control: h(Button, {
           color: "secondary", size: "toolbar", onClick: () => setExpanded((value) => !value),
           "aria-expanded": expanded, "aria-controls": expanded ? panelId : undefined,
@@ -170,7 +173,7 @@ function renderCommunityFeaturesInGuiSettings({ React, Row, Button, Section, Sta
         tree.roots.map((id) => renderNode({ id, key: id, level: 1 })),
         catalog.features.length === 0 && h("p", { className: "text-sm text-secondary" }, words.empty)),
         h("div", { role: "region", "aria-label": words.select, style: { borderTop: "1px solid var(--color-border)", minHeight: "60px" } },
-          feature ? h(Row, { label: feature.title, description: detail, control: statusLabel(status(feature), feature.enabled === true), size: "compact", verticalAlignment: "start" })
+          feature ? h(Row, { ...entry(feature.title), description: detail, control: statusLabel(status(feature), feature.enabled === true), size: "compact", verticalAlignment: "start" })
             : h("p", { className: "text-xs text-secondary", style: { padding: "14px 16px" } }, words.select)),
         catalog.sourceCommit && h("p", { className: "text-xs text-secondary", style: { padding: "4px 16px 8px" } },
           format("snapshot", { revision: catalog.sourceCommit.slice(0, 12) })),
