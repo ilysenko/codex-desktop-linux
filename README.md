@@ -96,9 +96,13 @@ Repeated builds reuse verified package bodies in
 `${XDG_CACHE_HOME:-$HOME/.cache}/codex-desktop/upstream-packages/`.
 Every build still downloads and verifies the current signed stable metadata and
 checks the cached package against it; a new release downloads a new package.
-Downloads show progress, speed, and cache hits on stderr and fail after five minutes
-of socket inactivity. Only fully downloaded, verified packages enter the cache.
-Set `CODEX_UPSTREAM_CACHE_DIR` to relocate it; delete that directory to clear it.
+Downloads show progress, speed, and cache hits on stderr. Interactive terminals
+refresh one line; redirected logs get a progress line every ten seconds, plus
+start and finish messages. Downloads fail after five minutes of socket
+inactivity. Only fully downloaded, verified packages enter the cache.
+After a successful cache write, older cached packages are removed. If the cache
+cannot be updated, the installer continues with the verified package. Set
+`CODEX_UPSTREAM_CACHE_DIR` to use a different dedicated cache directory.
 
 For the graphical guided installer, run the standalone repository entrypoint:
 
