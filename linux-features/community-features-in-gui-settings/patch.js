@@ -82,7 +82,9 @@ function settingsContract(source) {
   const ownerFunction = functionAt(body, owner.index);
   if (!ownerFunction) return null;
   const ownerBody = ownerFunction.text;
-  const row = unique(ownerBody, new RegExp(`\\(0,(${ID})\\.jsx\\)\\((${REF}),\\{(?:label:${ID},|entry:${REF},)description:${ID},control:${ID}\\}\\)`, "g"));
+  // The native row takes a settings entry (`entry.title` is read on render),
+  // not a plain label; the catalog renders its rows with that entry contract.
+  const row = unique(ownerBody, new RegExp(`\\(0,(${ID})\\.jsx\\)\\((${REF}),\\{entry:${REF},description:${ID},control:${ID}\\}\\)`, "g"));
   const reactNames = new Set([...body.matchAll(new RegExp(`\\(0,(${ID})\\.useState\\)\\(`, "g"))].map((match) => match[1]));
   const react = reactNames.size === 1 ? [...reactNames][0] : null;
   const intlUse = unique(ownerBody, new RegExp(`(${ID})\\.formatMessage\\(\\{id:"settings\\.general\\.macMenuBar\\.ariaLabel"`, "g"));
