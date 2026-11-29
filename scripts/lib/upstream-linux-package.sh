@@ -28,6 +28,13 @@ resolve_upstream_linux_package() {
             return 0
         fi
         verifier_args=(--local-package "$UPSTREAM_DEB_PATH")
+    else
+        verifier_args=(--progress)
+        local cache_home="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"
+        local cache_dir="${CODEX_UPSTREAM_CACHE_DIR:-${cache_home:+$cache_home/codex-desktop/upstream-packages}}"
+        if [ -n "$cache_dir" ]; then
+            verifier_args+=(--cache-dir "$cache_dir")
+        fi
     fi
 
     info "Resolving official chatgpt/$architecture from signed stable APT metadata"

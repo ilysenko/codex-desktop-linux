@@ -28,7 +28,7 @@ function fixture(t, options = {}) {
     const args = process.argv.slice(3);
     fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify(args));
     if (process.env.FIXTURE_VERIFIER_FAIL === '1') { console.error('fixture signed verification failed'); process.exit(23); }
-    const file = args[args.indexOf('--local-package') + 1];
+    const file = args.includes('--local-package') ? args[args.indexOf('--local-package') + 1] : ${JSON.stringify(file)};
     const output = args[args.indexOf('--metadata') + 1];
     fs.writeFileSync(output, JSON.stringify({ package: 'chatgpt', version: '26.1021.22027', architecture: 'amd64',
       path: file, signatureVerification: 'verified', explicitlyProvided: true }));
@@ -109,8 +109,18 @@ test("noninteractive local inputs verify by default, including UPSTREAM_DEB and 
     assert.doesNotMatch(result.stderr, /\[y\/N\]/);
     const args = JSON.parse(fs.readFileSync(f.calls));
     assert.equal(args[args.indexOf("--local-package") + 1], f.file);
+    assert.ok(!args.includes("--progress"));
     assert.equal(JSON.parse(fs.readFileSync(f.metadata)).signatureVerification, "verified");
   }
+});
+
+test("automatic builds can verify without a cache home", (t) => {
+  const f = fixture(t);
+  const result = run(f, [], { HOME: undefined, XDG_CACHE_HOME: undefined, CODEX_UPSTREAM_CACHE_DIR: undefined });
+  assert.equal(result.status, 0, result.stderr);
+  const args = JSON.parse(fs.readFileSync(f.calls));
+  assert.ok(args.includes("--progress"));
+  assert.ok(!args.includes("--cache-dir"));
 });
 
 test("failed verification aborts without silently switching to a skip", (t) => {

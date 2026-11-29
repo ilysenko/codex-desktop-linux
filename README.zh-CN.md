@@ -84,6 +84,14 @@ make bootstrap-native
 make install-native
 ```
 
+重复构建会复用 `${XDG_CACHE_HOME:-$HOME/.cache}/codex-desktop/upstream-packages/`
+中的已验证包体。每次构建仍重新下载并验证当前 stable 签名索引，再按索引校验
+缓存包；上游发布新版本时才下载新包。下载进度、速度及缓存命中信息输出到 stderr，
+交互终端原地刷新一行；重定向日志每 10 秒更新一次，另有开始和完成提示。
+连接连续 5 分钟无活动会报错。只有下载完整且校验通过的包才进入缓存。
+缓存写入成功后会清理旧包；缓存更新失败时，安装仍使用已验证的包继续。
+可设置 `CODEX_UPSTREAM_CACHE_DIR` 指定其他专用缓存目录。
+
 若要使用图形化引导安装器，请运行仓库中的独立入口：
 
 ```bash
