@@ -7,8 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
-- Synchronize the embedded Computer Use backend to standalone v0.7.65. The
-  crate is 0.7.65. Screenshots come from `grim` ahead of the DBus routes on a
+- Synchronize the embedded Computer Use backend through standalone v0.7.66.
+  MCP initialization reports 0.7.66. Screenshots come from `grim` ahead of the DBus routes on a
   Wayland session whose compositor implements wlr-screencopy (Sway, Hyprland,
   niri, river, labwc) when grim is installed;
   `CODEX_COMPUTER_USE_SCREENSHOT_BACKEND=grim` (standalone alias
