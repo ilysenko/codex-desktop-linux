@@ -230,7 +230,7 @@ jobs:
             if (result.status !== 0) process.exit(result.status ?? 1);
           }
           NODE
-      - name: Test profile isolation, Computer Use and account menu against the signed bundle
+      - name: Test profile isolation, Computer Use, account menu and Global Dictation against the signed bundle
         run: |
           set -euo pipefail
           extracted_asar="$(mktemp -d)"
@@ -245,7 +245,8 @@ jobs:
               linux-features/computer-use-linux/resume.test.js \
               linux-features/computer-use-linux/current-signed.test.js \
               linux-features/computer-use-linux/native-applications.test.js \
-              linux-features/account-switcher/test.js
+              linux-features/account-switcher/test.js \
+              linux-features/global-dictation/test.js
       - name: Require signed renderer dependency regression
         env:
           EXPECTED_SIGNED_VERSION: ${{ inputs.version }}

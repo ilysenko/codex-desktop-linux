@@ -172,7 +172,9 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
     process,
     require(name) {
       if (name === "electron") {
-        return { app: { commandLine: { getSwitchValue: () => ozonePlatform } } };
+        return { app: { commandLine: { getSwitchValue(key) {
+          return { "ozone-platform": ozonePlatform, class: "org.custom.ChatGPT" }[key] ?? "";
+        } } } };
       }
       assert.equal(name, "node:child_process");
       return { execFile(command, args, options, done) {
@@ -205,7 +207,7 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
     assert.equal(command, "hyprctl");
     assert.equal(args[0], "eval");
     assert.equal(timeout, 400);
-    assert.match(args[1], /class = "org\[\.\]example\[\.\]ChatGPT"/);
+    assert.match(args[1], /class = "org\[\.\]custom\[\.\]ChatGPT"/);
     assert.match(args[1], /initial_title = "ChatGPT Community Dictation Overlay"/);
     assert.match(args[1], /xwayland = false/);
     assert.match(args[1], /monitor_h-window_h-/);
@@ -213,6 +215,7 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
     assert.match(args[1], /border_size = 0/);
     assert.match(args[1], /tonumber\(minor\) < 57/);
     assert.match(args[1], /window\.pid == 42/);
+    assert.match(args[1], /if not window\.floating then[\s\S]*?window\.float\([\s\S]*?window\.resize\(\{window = selector, x = 720, y = 180\}\)/);
     done(new Error("Compositor IPC timed out"));
   }
 

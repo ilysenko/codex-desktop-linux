@@ -6,7 +6,7 @@ const IDENT = "[A-Za-z_$][\\w$]*";
 const OVERLAY_TITLE = "ChatGPT Community Dictation Overlay";
 const OVERLAY_METHOD = "codexLinuxDictationPrepareHyprlandOverlay";
 const OVERLAY_WINDOW = new RegExp(
-  `(?<create>async createWindow\\(\\)\\{try\\{)(?<creation>let ${IDENT}=await this\\.windowManager\\.createWindow\\(\\{title:${literal("Dictation")},\\.\\.\\.${IDENT},)` +
+  `(?<create>async createWindow\\(\\)\\{try\\{)(?<creation>let ${IDENT}=await this\\.windowManager\\.createWindow\\(\\{title:${literal("Dictation")},\\.\\.\\.(?<bounds>${IDENT}),)` +
     `(?=appearance:${literal("globalDictation")},appServerEvents:${literal("status-only")},show:!1,)` +
     `(?<initialization>[\\s\\S]{0,2200}?)(?<wait>async waitForRenderer\\((?<window>${IDENT})\\)\\{)` +
     `(?=this\\.rendererReadyWebContentsId!==\\k<window>\\.webContents\\.id&&await this\\.rendererReadyPromise)`,
@@ -20,8 +20,9 @@ function codexLinuxDictationUsesHyprland() {
   );
 }
 
-function codexLinuxDictationPrepareHyprlandOverlay(title) {
-  const appClass = process.env.CODEX_LINUX_APP_ID || "codex-desktop";
+function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
+  const appClass = require("electron").app.commandLine.getSwitchValue("class") ||
+    process.env.CODEX_LINUX_APP_ID || "codex-desktop";
   if (!/^[A-Za-z0-9_.-]+$/.test(appClass)) return;
   const classPattern = appClass.replaceAll(".", "[.]");
   const script = `
@@ -51,8 +52,12 @@ function codexLinuxDictationPrepareHyprlandOverlay(title) {
     -- If recording opened the window first, apply the same position to it now.
     for _, window in ipairs(hl.get_windows()) do
       if window.pid == ${process.pid} and window.class == ${JSON.stringify(appClass)} and
-          window.initial_title == ${JSON.stringify(title)} and not window.xwayland and window.floating then
+          window.initial_title == ${JSON.stringify(title)} and not window.xwayland then
         local selector = "address:" .. window.address
+        if not window.floating then
+          hl.dispatch(hl.dsp.window.float({window = selector, action = "set"}))
+          hl.dispatch(hl.dsp.window.resize({window = selector, x = ${bounds.width}, y = ${bounds.height}}))
+        end
         local width, height = monitor.width, monitor.height
         if monitor.transform % 2 == 1 then width, height = height, width end
         if window.monitor and window.monitor.name ~= monitor.name then
@@ -83,12 +88,12 @@ function applyHyprlandOverlayPatch(source) {
     return source;
   }
 
-  const [{ index, 0: original, groups: { create, creation, initialization, wait } }] = matches;
+  const [{ index, 0: original, groups: { create, creation, bounds, initialization, wait } }] = matches;
   const title = JSON.stringify(OVERLAY_TITLE);
   const methods = [codexLinuxDictationUsesHyprland, codexLinuxDictationPrepareHyprlandOverlay]
     .map((method) => method.toString().replace(/\bfunction /, ""))
     .join("\n");
-  const prepare = `if(this.codexLinuxDictationUsesHyprland())this.${OVERLAY_METHOD}(${title});`;
+  const prepare = `if(this.codexLinuxDictationUsesHyprland())this.${OVERLAY_METHOD}(${title},${bounds});`;
   const patched = `${create}${prepare}${creation}...(this.codexLinuxDictationUsesHyprland()?{title:${title},lockTitle:!0}:{}),` +
     `${initialization}${methods}\n${wait}${prepare}`;
   return source.slice(0, index) + patched + source.slice(index + original.length);
