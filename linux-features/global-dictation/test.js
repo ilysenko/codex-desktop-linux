@@ -237,11 +237,15 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
     assert.match(args[1], /monitor_h-window_h-/);
     assert.match(args[1], /no_blur = true/);
     assert.match(args[1], /border_size = 0/);
+    assert.match(args[1], /group = "barred deny"/);
     assert.match(args[1], /window\.pid == 42/);
     assert.match(args[1], /if not window\.floating then[\s\S]*?window\.float\([\s\S]*?window\.resize\(\{window = selector, x = 720, y = 180\}\)/);
     assert.match(args[1], /hl\.get_active_special_workspace\(monitor\) or hl\.get_active_workspace\(monitor\)/);
     assert.match(args[1], /window\.workspace\.id ~= workspace\.id/);
-    assert.match(args[1], /workspace = workspace, follow = false/);
+    assert.match(args[1], /out_of_group = true/);
+    assert.match(args[1], /if hl\.get_config\("group\.group_on_movetoworkspace"\) then/);
+    assert.match(args[1], /if member\.group then\s+safe_to_move = false/);
+    assert.match(args[1], /if safe_to_move then\s+hl\.dispatch\(hl\.dsp\.window\.move\(\{window = selector, workspace = workspace, follow = false\}\)\)/);
     done(new Error("Compositor IPC timed out"));
   }
 

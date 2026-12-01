@@ -41,6 +41,7 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
       },
       monitor = monitor.name .. " silent",
       float = true,
+      group = "barred deny",
       move = {"(monitor_w-window_w)/2+(" .. offset .. ")", "monitor_h-window_h-" .. margin},
       no_blur = true,
       no_shadow = true,
@@ -52,19 +53,39 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
       if window.pid == ${process.pid} and window.class == ${JSON.stringify(appClass)} and
           window.initial_title == ${JSON.stringify(title)} and not window.xwayland then
         local selector = "address:" .. window.address
+        if window.group then
+          hl.dispatch(hl.dsp.window.move({window = selector, out_of_group = true}))
+        end
+        if window.group then return end
         if not window.floating then
           hl.dispatch(hl.dsp.window.float({window = selector, action = "set"}))
           hl.dispatch(hl.dsp.window.resize({window = selector, x = ${bounds.width}, y = ${bounds.height}}))
         end
-        local width, height = monitor.width, monitor.height
-        if monitor.transform % 2 == 1 then width, height = height, width end
         if workspace and (not window.workspace or window.workspace.id ~= workspace.id) then
-          hl.dispatch(hl.dsp.window.move({window = selector, workspace = workspace, follow = false}))
+          -- The workspace move can group even a floating window. Keep the popup
+          -- on its current monitor if the destination could group it.
+          local safe_to_move = true
+          if hl.get_config("group.group_on_movetoworkspace") then
+            for _, member in ipairs(hl.get_workspace_windows(workspace)) do
+              if member.group then
+                safe_to_move = false
+                break
+              end
+            end
+          end
+          if safe_to_move then
+            hl.dispatch(hl.dsp.window.move({window = selector, workspace = workspace, follow = false}))
+          end
         end
+        local current = window.monitor
+        if not current or not current.reserved then return end
+        local width, height = current.width, current.height
+        if current.transform % 2 == 1 then width, height = height, width end
+        local edges = current.reserved
         hl.dispatch(hl.dsp.window.move({
           window = selector,
-          x = math.floor(monitor.position.x + (width / monitor.scale - window.size.x) / 2 + offset + 0.5),
-          y = math.floor(monitor.position.y + height / monitor.scale - window.size.y - margin + 0.5),
+          x = math.floor(current.position.x + (width / current.scale - window.size.x + edges.left - edges.right) / 2 + 0.5),
+          y = math.floor(current.position.y + height / current.scale - window.size.y - 16 - edges.bottom + 0.5),
         }))
       end
     end`;
