@@ -341,6 +341,7 @@ test("Community profile isolation is validated alone against the signed package"
     assert.ok(testPaths.includes(file), `${file} must run in the signed baseline`);
   }
   assert.match(signedBaseline, /Build Global Dictation alone from the signed package/);
+  assert.match(signedBaseline, /runs-on: .*matrix\.architecture == 'arm64'.*'ubuntu-24\.04-arm'/);
   assert.match(signedBaseline, /--require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay/);
 });
 

@@ -157,6 +157,7 @@ test("the launcher opts into the Hyprland title only when Lua window rules are a
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   writeExecutable(path.join(bin, "hyprctl"), `#!${hostBash}
     [[ "$1" == repl && "$2" == *'tonumber(minor) < 57'* && "$2" == *'monitor.reserved'* ]] || exit 1
+    [[ "$2" == *'class = "org[.]custom[.]ChatGPT"'* && "$2" == *'float = true'* && "$2" == *'group = "barred deny"'* ]] || exit 1
     printf '%s\n' "$PROBE_RESULT"
     exit "$PROBE_STATUS"
   `);
@@ -168,7 +169,7 @@ test("the launcher opts into the Hyprland title only when Lua window rules are a
     ["wayland-1", capable, "1", 0],
     ["", capable, "0", 0],
   ]) {
-    const output = execFileSync(hostBash, [hook], {
+    const output = execFileSync(hostBash, [hook, "--class=org.custom.ChatGPT"], {
       encoding: "utf8",
       env: { ...process.env, PATH: `${bin}:${hostPath}`, WAYLAND_DISPLAY: display,
         HYPRLAND_INSTANCE_SIGNATURE: "session", PROBE_RESULT: reply, PROBE_STATUS: status },

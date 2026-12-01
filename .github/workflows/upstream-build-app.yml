@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         architecture: [amd64, arm64]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -248,7 +248,6 @@ jobs:
               linux-features/account-switcher/test.js \
               linux-features/global-dictation/test.js
       - name: Build Global Dictation alone from the signed package
-        if: matrix.architecture == 'amd64'
         run: |
           set -euo pipefail
           build_dir="$(mktemp -d)"
