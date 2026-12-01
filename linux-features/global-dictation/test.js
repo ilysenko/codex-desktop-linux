@@ -152,6 +152,31 @@ const overlayFixture = `class Recorder {
   async waitForRenderer(e){this.rendererReadyWebContentsId!==e.webContents.id&&await this.rendererReadyPromise}
 }`;
 
+test("the launcher opts into the Hyprland title only when Lua window rules are available", (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "dictation-hyprland-launcher-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  writeExecutable(path.join(bin, "hyprctl"), `#!${hostBash}
+    [[ "$1" == repl && "$2" == *'tonumber(minor) < 57'* && "$2" == *'monitor.reserved'* ]] || exit 1
+    printf '%s\n' "$PROBE_RESULT"
+    exit "$PROBE_STATUS"
+  `);
+  const hook = path.join(__dirname, "hyprland-launcher.sh");
+  const capable = "codex-dictation-window-rules";
+  for (const [display, reply, status, expected] of [
+    ["wayland-1", capable, "0", 1],
+    ["wayland-1", "", "0", 0],
+    ["wayland-1", capable, "1", 0],
+    ["", capable, "0", 0],
+  ]) {
+    const output = execFileSync(hostBash, [hook], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${hostPath}`, WAYLAND_DISPLAY: display,
+        HYPRLAND_INSTANCE_SIGNATURE: "session", PROBE_RESULT: reply, PROBE_STATUS: status },
+    });
+    assert.equal(output, `env CODEX_LINUX_DICTATION_HYPRLAND=${expected}\n`);
+  }
+});
+
 test("Hyprland placement is scoped to native Wayland and does not delay recording", async () => {
   const title = "ChatGPT Community Dictation Overlay";
   const source = applyHyprlandOverlayPatch(overlayFixture);
@@ -162,8 +187,7 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
   const commands = [];
   let ozonePlatform = "wayland";
   const process = { platform: "linux", pid: 42, env: {
-    WAYLAND_DISPLAY: "wayland-1",
-    HYPRLAND_INSTANCE_SIGNATURE: "session",
+    CODEX_LINUX_DICTATION_HYPRLAND: "1",
     CODEX_LINUX_APP_ID: "org.example.ChatGPT",
   } };
   const Recorder = vm.runInNewContext(`${source};Recorder`, {
@@ -213,9 +237,11 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
     assert.match(args[1], /monitor_h-window_h-/);
     assert.match(args[1], /no_blur = true/);
     assert.match(args[1], /border_size = 0/);
-    assert.match(args[1], /tonumber\(minor\) < 57/);
     assert.match(args[1], /window\.pid == 42/);
     assert.match(args[1], /if not window\.floating then[\s\S]*?window\.float\([\s\S]*?window\.resize\(\{window = selector, x = 720, y = 180\}\)/);
+    assert.match(args[1], /hl\.get_active_special_workspace\(monitor\) or hl\.get_active_workspace\(monitor\)/);
+    assert.match(args[1], /window\.workspace\.id ~= workspace\.id/);
+    assert.match(args[1], /workspace = workspace, follow = false/);
     done(new Error("Compositor IPC timed out"));
   }
 
@@ -227,7 +253,7 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
   assert.equal(commands.length, 3);
 
   ozonePlatform = "wayland";
-  delete process.env.HYPRLAND_INSTANCE_SIGNATURE;
+  process.env.CODEX_LINUX_DICTATION_HYPRLAND = "0";
   const otherDesktop = await recorder.createWindow();
   await recorder.waitForRenderer(otherDesktop);
   assert.equal(otherDesktop.options.title, "Dictation");

@@ -15,7 +15,7 @@ const OVERLAY_WINDOW = new RegExp(
 
 function codexLinuxDictationUsesHyprland() {
   return process.platform === "linux" && Boolean(
-    process.env.WAYLAND_DISPLAY && process.env.HYPRLAND_INSTANCE_SIGNATURE &&
+    process.env.CODEX_LINUX_DICTATION_HYPRLAND === "1" &&
       require("electron").app.commandLine.getSwitchValue("ozone-platform") === "wayland",
   );
 }
@@ -26,12 +26,10 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
   if (!/^[A-Za-z0-9_.-]+$/.test(appClass)) return;
   const classPattern = appClass.replaceAll(".", "[.]");
   const script = `
-    if type(hl.version) ~= "function" then return end
-    local major, minor = hl.version():match("^(%d+)%.(%d+)")
-    if not major or tonumber(major) == 0 and tonumber(minor) < 57 then return end
     local monitor = hl.get_monitor_at_cursor()
     local reserved = monitor and monitor.reserved
     if not reserved then return end
+    local workspace = hl.get_active_special_workspace(monitor) or hl.get_active_workspace(monitor)
     local offset = (reserved.left - reserved.right) / 2
     local margin = 16 + reserved.bottom
     hl.window_rule({
@@ -60,8 +58,8 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
         end
         local width, height = monitor.width, monitor.height
         if monitor.transform % 2 == 1 then width, height = height, width end
-        if window.monitor and window.monitor.name ~= monitor.name then
-          hl.dispatch(hl.dsp.window.move({window = selector, monitor = monitor.name, follow = false}))
+        if workspace and (not window.workspace or window.workspace.id ~= workspace.id) then
+          hl.dispatch(hl.dsp.window.move({window = selector, workspace = workspace, follow = false}))
         end
         hl.dispatch(hl.dsp.window.move({
           window = selector,
