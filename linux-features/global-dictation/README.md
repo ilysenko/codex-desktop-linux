@@ -56,8 +56,8 @@ Hold-to-talk keeps `global-dictation`, the ID used before the shared backend, so
 existing approvals and bindings survive upgrades. Start/stop uses
 `global-dictation-single-tap`.
 
-On native Wayland Hyprland sessions with Lua window-rule support, the feature
-positions the dictation popup near the bottom center of the pointer's monitor.
+On native Wayland sessions with Hyprland 0.57 or newer and Lua window rules,
+the feature positions the dictation popup near the bottom center of the pointer's monitor.
 Hyprland leaves its transparent margins clear and borderless. The feature uses
 `hyprctl` to apply the rule to the dictation window at runtime.
 

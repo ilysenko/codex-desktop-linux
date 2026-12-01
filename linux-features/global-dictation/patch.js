@@ -258,6 +258,7 @@ const descriptors = [
     id: "linux-global-dictation-hyprland-overlay",
     phase: "main-bundle",
     order: 146,
+    enforceWhenEnabled: false,
     apply: applyHyprlandOverlayPatch,
   },
   webviewAssetPatch({

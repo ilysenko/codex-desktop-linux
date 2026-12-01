@@ -152,7 +152,7 @@ const overlayFixture = `class Recorder {
   async waitForRenderer(e){this.rendererReadyWebContentsId!==e.webContents.id&&await this.rendererReadyPromise}
 }`;
 
-test("Hyprland placement is scoped to the dictation window before it is shown", async () => {
+test("Hyprland placement is scoped to native Wayland and does not delay recording", async () => {
   const title = "ChatGPT Community Dictation Overlay";
   const source = applyHyprlandOverlayPatch(overlayFixture);
   assert.notEqual(source, overlayFixture);
@@ -160,7 +160,8 @@ test("Hyprland placement is scoped to the dictation window before it is shown", 
   assert.throws(() => applyHyprlandOverlayPatch(overlayFixture.repeat(2)), /Ambiguous/);
 
   const commands = [];
-  const process = { platform: "linux", env: {
+  let ozonePlatform = "wayland";
+  const process = { platform: "linux", pid: 42, env: {
     WAYLAND_DISPLAY: "wayland-1",
     HYPRLAND_INSTANCE_SIGNATURE: "session",
     CODEX_LINUX_APP_ID: "org.example.ChatGPT",
@@ -170,10 +171,12 @@ test("Hyprland placement is scoped to the dictation window before it is shown", 
     route: "/dictation",
     process,
     require(name) {
+      if (name === "electron") {
+        return { app: { commandLine: { getSwitchValue: () => ozonePlatform } } };
+      }
       assert.equal(name, "node:child_process");
       return { execFile(command, args, options, done) {
-        commands.push({ command, args, timeout: options.timeout });
-        done(new Error("An unavailable rule must not block recording"));
+        commands.push({ command, args, timeout: options.timeout, done });
       } };
     },
   });
@@ -184,11 +187,21 @@ test("Hyprland placement is scoped to the dictation window before it is shown", 
   assert.equal(window.options.lockTitle, true);
   assert.equal(window.options.show, false);
   assert.equal(window.options.focusable, false);
-  assert.equal(commands.length, 0);
+  assert.equal(commands.length, 1, "prepare placement while the window is still hidden");
+
+  let held = true;
+  const messages = [];
+  const recording = recorder.waitForRenderer(window).then(() => {
+    if (held) messages.push("start");
+  });
+  await new Promise(setImmediate);
+  held = false;
+  if (messages.length) messages.push("stop");
+  assert.deepEqual(messages, ["start", "stop"], "releasing the key must work while compositor IPC is still pending");
+  await recording;
   await recorder.waitForRenderer(window);
-  await recorder.waitForRenderer(window);
-  assert.equal(commands.length, 2, "refresh the scoped rule when the overlay opens again");
-  for (const { command, args, timeout } of commands) {
+  assert.equal(commands.length, 3, "refresh the scoped rule when the overlay opens again");
+  for (const { command, args, timeout, done } of commands) {
     assert.equal(command, "hyprctl");
     assert.equal(args[0], "eval");
     assert.equal(timeout, 400);
@@ -198,14 +211,25 @@ test("Hyprland placement is scoped to the dictation window before it is shown", 
     assert.match(args[1], /monitor_h-window_h-/);
     assert.match(args[1], /no_blur = true/);
     assert.match(args[1], /border_size = 0/);
+    assert.match(args[1], /tonumber\(minor\) < 57/);
+    assert.match(args[1], /window\.pid == 42/);
+    done(new Error("Compositor IPC timed out"));
   }
 
+  ozonePlatform = "x11";
+  const xwayland = await recorder.createWindow();
+  await recorder.waitForRenderer(xwayland);
+  assert.equal(xwayland.options.title, "Dictation");
+  assert.equal(xwayland.options.lockTitle, undefined);
+  assert.equal(commands.length, 3);
+
+  ozonePlatform = "wayland";
   delete process.env.HYPRLAND_INSTANCE_SIGNATURE;
   const otherDesktop = await recorder.createWindow();
   await recorder.waitForRenderer(otherDesktop);
   assert.equal(otherDesktop.options.title, "Dictation");
   assert.equal(otherDesktop.options.lockTitle, undefined);
-  assert.equal(commands.length, 2);
+  assert.equal(commands.length, 3);
 });
 
 const [overlayDescriptor] = normalizePatchDescriptors([
@@ -227,6 +251,7 @@ test("Hyprland overlay reports a missing lifecycle anchor as an optional skip", 
   assert.deepEqual(applyMainProcessChunkPatchDescriptors(chunks, [overlayDescriptor], {}, report), chunks);
   assert.equal(report.patches.length, 1);
   assert.equal(report.patches[0].status, "skipped-optional");
+  assert.equal(report.patches[0].enforceWhenEnabled, false);
   assert.match(report.patches[0].reason, /Global dictation window lifecycle anchor was not found/);
 
   const alreadyPatched = [...chunks, { name: "patched.js", source: applyHyprlandOverlayPatch(overlayFixture) }];
