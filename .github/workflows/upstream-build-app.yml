@@ -247,6 +247,25 @@ jobs:
               linux-features/computer-use-linux/native-applications.test.js \
               linux-features/account-switcher/test.js \
               linux-features/global-dictation/test.js
+      - name: Build Global Dictation alone from the signed package
+        if: matrix.architecture == 'amd64'
+        run: |
+          set -euo pipefail
+          build_dir="$(mktemp -d)"
+          trap 'rm -rf "$build_dir"' EXIT
+          export CODEX_LINUX_FEATURES_CONFIG="$build_dir/features.json"
+          export CODEX_INSTALL_DIR="$build_dir/app"
+          printf '%s\n' '{"enabled":["global-dictation"]}' > "$CODEX_LINUX_FEATURES_CONFIG"
+          cargo build --locked --release --manifest-path global-dictation-linux/Cargo.toml \
+            --target-dir "$build_dir/target"
+          export CODEX_GLOBAL_DICTATION_LINUX_SOURCE="$build_dir/target/release/codex-global-dictation-linux"
+          ./install.sh "${{ steps.upstream.outputs.package }}"
+          test -x "$CODEX_INSTALL_DIR/.codex-linux/launcher.d/global-dictation-global-dictation-hyprland.sh"
+          node scripts/ci/validate-patch-report.js "$CODEX_INSTALL_DIR/.codex-linux/patch-report.json" \
+            --require-enabled-feature global-dictation \
+            --require-applied feature:global-dictation:linux-global-dictation-main-process \
+            --require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay \
+            --require-applied feature:global-dictation:linux-global-dictation-settings
       - name: Require signed renderer dependency regression
         env:
           EXPECTED_SIGNED_VERSION: ${{ inputs.version }}

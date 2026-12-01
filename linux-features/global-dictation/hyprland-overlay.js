@@ -62,23 +62,17 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
           hl.dispatch(hl.dsp.window.resize({window = selector, x = ${bounds.width}, y = ${bounds.height}}))
         end
         if workspace and (not window.workspace or window.workspace.id ~= workspace.id) then
-          -- The workspace move can group even a floating window. Keep the popup
-          -- on its current monitor if the destination could group it.
-          local safe_to_move = true
-          if hl.get_config("group.group_on_movetoworkspace") then
-            local visible_count = 0
-            local unlocked_group = false
-            for _, member in ipairs(hl.get_workspace_windows(workspace)) do
-              if member.mapped and not member.hidden then
-                visible_count = visible_count + 1
-                local group = member.group
-                unlocked_group = unlocked_group or (group and not group.locked and not group.denied)
-              end
-            end
-            safe_to_move = visible_count ~= 1 or not unlocked_group
-          end
-          if safe_to_move then
-            hl.dispatch(hl.dsp.window.move({window = selector, workspace = workspace, follow = false}))
+          local move = hl.dsp.window.move({window = selector, workspace = workspace, follow = false})
+          local group_on_move = hl.get_config("group.group_on_movetoworkspace")
+          if group_on_move then
+            -- Hyprland can group even a floating window on a workspace move.
+            -- Restore the user's setting in this same compositor call, even if the move errors.
+            hl.config({group = {group_on_movetoworkspace = false}})
+            local ok, err = pcall(hl.dispatch, move)
+            hl.config({group = {group_on_movetoworkspace = group_on_move}})
+            if not ok then error(err) end
+          else
+            hl.dispatch(move)
           end
         end
         local current = window.monitor
