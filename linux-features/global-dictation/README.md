@@ -1,6 +1,8 @@
 # Global Dictation
 
 This optional feature enables the global dictation controls already present in the desktop app.
+Open **Settings → Voice → Dictate in other apps** to assign **Dictation shortcut**
+for hold-to-dictate or **Single-tap shortcut** for tap-to-start and tap-to-stop.
 
 `wayland-global-shortcuts` independently enables Popout, Mini/Pet and the app's
 other global commands. Selecting both features shares one queued portal backend.
@@ -33,8 +35,9 @@ artifact and never invoke Cargo.
 
 The desktop portal may ask for shortcut approval on first use and keyboard
 access when the first result is pasted into another application. The helper
-reuses that keyboard session until the hotkey registration is stopped. If the
-required portal interfaces are unavailable, the feature fails without changing
+reuses that keyboard session until the hotkey registration stops or a paste
+fails. The next paste can ask for approval again. If the required portal
+interfaces are unavailable, the feature fails without changing
 the macOS or Windows paths. At startup the helper automatically probes the
 GNOME companion's D-Bus API with a two-second timeout. Version 1 selects GNOME;
 a missing, disabled, incompatible, failed or timed-out companion selects
@@ -73,6 +76,36 @@ combination changed in the app may leave the saved system binding unchanged.
 The helper tracks the portal's binding descriptions and subsequent changes.
 Escape cancellation uses the application's Electron path; global Escape delivery
 on native Wayland is outside this feature's modifier-plus-key portal support.
+
+### Hyprland
+
+Hyprland registers the shortcut actions through the portal and assigns keys in
+its own configuration. Run `hyprctl globalshortcuts` while the app is open to
+check which actions are registered.
+
+On older builds that hide **Dictate in other apps**, add the
+following entries to the array in `~/.codex/keybindings.json`, preserving other
+entries. This assigns start/stop to Ctrl+Alt+D and clears the hold action.
+
+```json
+[
+  { "command": "globalDictationHold", "key": null },
+  { "command": "globalDictationSingleTap", "key": "Ctrl+Alt+D" }
+]
+```
+
+Bind the same combination in your Hyprland Lua configuration, then restart
+ChatGPT Community and reload your Hyprland configuration.
+
+```lua
+hl.bind("CTRL + ALT + D", hl.dsp.global("codex-desktop:global-dictation-single-tap"))
+```
+
+Tap once to start and again to finish. For hold-to-dictate, assign the
+combination to `globalDictationHold` and bind `codex-desktop:global-dictation`
+in Hyprland.
+
+### Validation
 
 ```bash
 node --test linux-features/global-dictation/test.js

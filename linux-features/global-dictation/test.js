@@ -12,12 +12,13 @@ const vm = require("node:vm");
 
 const { loadLinuxFeaturePatchDescriptors } = require("../../scripts/lib/linux-features.js");
 const { createPatchReport } = require("../../scripts/lib/patch-report.js");
+const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
 const {
   applyMainBundlePatchDescriptors,
   normalizePatchDescriptors,
 } = require("../../scripts/patches/engine.js");
 const {
-  descriptors, applyLinuxGlobalDictationMainProcessPatch,
+  descriptors, applyLinuxGlobalDictationMainProcessPatch, applyLinuxGlobalDictationSettingsPatch,
 } = require("./patch.js");
 
 const hostPathEntries = (process.env.PATH ?? "")
@@ -133,6 +134,7 @@ test("global dictation stays disabled until selected", () => {
     const loaded = loadLinuxFeaturePatchDescriptors({ featuresRoot });
     assert.deepEqual(loaded.map((descriptor) => descriptor.id), [
       "feature:global-dictation:linux-global-dictation-main-process",
+      "feature:global-dictation:linux-global-dictation-settings",
     ]);
     assert.equal(loaded[0].ciPolicy, "optional");
   } finally {
@@ -310,9 +312,63 @@ test("X11 hold watcher exposes a disposable and releases once", async () => {
   assert.equal(releases, 1);
 });
 
-test("feature descriptor stays limited to the main bundle", () => {
-  assert.equal(descriptors.length, 1);
-  assert.equal(descriptors[0].phase, "main-bundle");
+test("feature descriptors cover the main process and renderer settings", () => {
+  assert.deepEqual(descriptors.map(({ phase }) => phase), ["main-bundle", "webview-asset"]);
+});
+
+const dictationScopeSelector =
+  'return"linux"===platform?get(capabilities.G,{name:"dictation.composer"}).isCapable||' +
+  'get(capabilities.G,{name:"dictation.chatgpt"}).isCapable?"app":null:' +
+  '("darwin"===platform||"win32"===platform)&&get(capabilities.G,{name:"dictation.global"}).isCapable?"os-global":null';
+
+test("settings prefer supported global dictation on Linux and preserve the in-app fallback", () => {
+  const patched = applyLinuxGlobalDictationSettingsPatch(dictationScopeSelector);
+  assert.notEqual(patched, dictationScopeSelector);
+  assert.equal(applyLinuxGlobalDictationSettingsPatch(patched), patched);
+  const scope = vm.runInNewContext(`(function(platform,get,capabilities){${patched}})`);
+  const resolveScope = (platform, ...enabled) =>
+    scope(platform, (_, { name }) => ({ isCapable: enabled.includes(name) }), { G: null });
+
+  assert.equal(resolveScope("linux", "dictation.global", "dictation.composer"), "os-global");
+  assert.equal(resolveScope("linux", "dictation.global"), "os-global");
+  assert.equal(resolveScope("linux", "dictation.composer"), "app");
+  assert.equal(resolveScope("linux", "dictation.chatgpt"), "app");
+  assert.equal(resolveScope("linux"), null);
+  assert.equal(resolveScope("darwin", "dictation.global"), "os-global");
+  assert.equal(resolveScope("win32", "dictation.global"), "os-global");
+  assert.equal(resolveScope("darwin", "dictation.composer"), null);
+  assert.equal(resolveScope("web", "dictation.global", "dictation.composer"), null);
+});
+
+test("settings patch leaves drifted selectors alone and rejects ambiguous matches", () => {
+  const drifted = dictationScopeSelector.replace("dictation.global", "dictation.unknown");
+  assert.equal(applyLinuxGlobalDictationSettingsPatch(drifted), drifted);
+  assert.throws(
+    () => applyLinuxGlobalDictationSettingsPatch(`${dictationScopeSelector};${dictationScopeSelector}`),
+    /Ambiguous dictation shortcut scope selector/,
+  );
+});
+
+test("settings patch reaches the Voice UI in the signed app", {
+  skip: !process.env.CODEX_SIGNED_EXTRACTED_APP,
+}, () => {
+  const root = process.env.CODEX_SIGNED_EXTRACTED_APP;
+  const names = findWebviewAssetsContaining(root, [
+    "settings.voice.dictation.otherApps",
+    "dictation.global",
+  ]);
+  assert.ok(names.length > 0);
+  for (const name of names) {
+    const source = fs.readFileSync(path.join(root, "webview", "assets", name), "utf8");
+    const patched = applyLinuxGlobalDictationSettingsPatch(source);
+    assert.notEqual(patched, source, name);
+    assert.equal(applyLinuxGlobalDictationSettingsPatch(patched), patched, name);
+    const check = spawnSync(process.execPath, ["--input-type=module", "--check"], {
+      input: patched,
+      encoding: "utf8",
+    });
+    assert.equal(check.status, 0, name);
+  }
 });
 
 test("X11 release watcher exits when a required modifier is released", () => {
