@@ -54,7 +54,7 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
           window.initial_title == ${JSON.stringify(title)} and not window.xwayland then
         local selector = "address:" .. window.address
         if window.group then
-          hl.dispatch(hl.dsp.window.move({window = selector, out_of_group = true}))
+          window.group:remove(window)
         end
         if window.group then return end
         if not window.floating then
@@ -66,12 +66,16 @@ function codexLinuxDictationPrepareHyprlandOverlay(title, bounds) {
           -- on its current monitor if the destination could group it.
           local safe_to_move = true
           if hl.get_config("group.group_on_movetoworkspace") then
+            local visible_count = 0
+            local unlocked_group = false
             for _, member in ipairs(hl.get_workspace_windows(workspace)) do
-              if member.group then
-                safe_to_move = false
-                break
+              if member.mapped and not member.hidden then
+                visible_count = visible_count + 1
+                local group = member.group
+                unlocked_group = unlocked_group or (group and not group.locked and not group.denied)
               end
             end
+            safe_to_move = visible_count ~= 1 or not unlocked_group
           end
           if safe_to_move then
             hl.dispatch(hl.dsp.window.move({window = selector, workspace = workspace, follow = false}))
