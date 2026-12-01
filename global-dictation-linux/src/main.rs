@@ -323,6 +323,11 @@ async fn run_portal_on(
     shortcuts: &[Shortcut],
     interrupt: &mut Signal,
 ) -> Result<()> {
+    let hyprland = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| {
+        desktops
+            .split(':')
+            .any(|desktop| desktop.eq_ignore_ascii_case("Hyprland"))
+    });
     let opened = interruptible(interrupt, async {
         let proxy = Proxy::new(connection, PORTAL_SERVICE, PORTAL_PATH, SHORTCUTS_INTERFACE)
             .await
@@ -378,7 +383,7 @@ async fn run_portal_on(
         backend = detect_paste_backend(connection) => backend,
     };
     let mut pressed = vec![false; shortcuts.len()];
-    emit_bindings(shortcuts, &bound, &mut pressed)?;
+    emit_bindings(shortcuts, &bound, &mut pressed, hyprland)?;
     let mut commands = BufReader::new(tokio::io::stdin()).lines();
     let mut paste_session = None;
     let mut portal_closed = false;
@@ -407,7 +412,7 @@ async fn run_portal_on(
                         let (signal_session, bound): (OwnedObjectPath, BoundShortcuts) = message
                             .body().deserialize().context("failed to decode shortcut changes")?;
                         if signal_session == session {
-                            emit_bindings(shortcuts, &bound, &mut pressed)?;
+                            emit_bindings(shortcuts, &bound, &mut pressed, hyprland)?;
                         }
                     }
                     _ => {}
@@ -770,6 +775,7 @@ fn binding_lines(
     shortcuts: &[Shortcut],
     bound: &BoundShortcuts,
     pressed: &mut [bool],
+    hyprland: bool,
 ) -> Result<Vec<String>> {
     debug_assert_eq!(shortcuts.len(), pressed.len());
     if bound.len() > shortcuts.len()
@@ -791,8 +797,9 @@ fn binding_lines(
             .map(<&str>::try_from)
             .transpose()
             .context("invalid trigger description")?;
-        // KDE retains declined actions with an explicitly empty trigger.
-        if description == Some("") {
+        // Hyprland returns no trigger text for shortcuts configured in the
+        // compositor. KDE uses an explicitly empty trigger for declined actions.
+        if description == Some("") && !hyprland {
             pressed[index] = false;
             continue;
         }
@@ -812,8 +819,9 @@ fn emit_bindings(
     shortcuts: &[Shortcut],
     bound: &BoundShortcuts,
     pressed: &mut [bool],
+    hyprland: bool,
 ) -> Result<()> {
-    for line in binding_lines(shortcuts, bound, pressed)? {
+    for line in binding_lines(shortcuts, bound, pressed, hyprland)? {
         emit(&line)?;
     }
     Ok(())
@@ -1514,7 +1522,7 @@ mod tests {
             )])
         };
         assert_eq!(
-            super::binding_lines(&shortcuts, &vec![], &mut [false, false]).unwrap(),
+            super::binding_lines(&shortcuts, &vec![], &mut [false, false], false).unwrap(),
             ["bindings", "ready"]
         );
         let mut pressed = [true, true];
@@ -1525,7 +1533,8 @@ mod tests {
                     ("hotkeyWindow".into(), properties("Meta+G\n")),
                     ("openAvatarOverlay".into(), properties("")),
                 ],
-                &mut pressed
+                &mut pressed,
+                false,
             )
             .unwrap(),
             ["bindings", "bound:0:Meta+G", "ready"]
@@ -1534,7 +1543,8 @@ mod tests {
         assert!(super::binding_lines(
             &shortcuts,
             &vec![("unknown".into(), properties("Ctrl+G"))],
-            &mut [false, false]
+            &mut [false, false],
+            false,
         )
         .is_err());
         assert!(super::binding_lines(
@@ -1543,9 +1553,39 @@ mod tests {
                 ("hotkeyWindow".into(), properties("Ctrl+G")),
                 ("hotkeyWindow".into(), properties("Ctrl+H"))
             ],
-            &mut [false, false]
+            &mut [false, false],
+            false,
         )
         .is_err());
+    }
+
+    #[test]
+    fn keeps_hyprland_shortcuts_with_empty_trigger_descriptions() {
+        let shortcuts = [
+            Shortcut {
+                id: "global-dictation-single-tap".into(),
+                description: "Dictation: start / stop".into(),
+                trigger: "CTRL+ALT+d".into(),
+            },
+            Shortcut {
+                id: "hotkeyWindow".into(),
+                description: "Open popout chat window".into(),
+                trigger: "CTRL+ALT+g".into(),
+            },
+        ];
+        let bound = vec![(
+            shortcuts[0].id.clone(),
+            HashMap::from([(
+                "trigger_description".into(),
+                OwnedValue::try_from(zbus::zvariant::Value::from("")).unwrap(),
+            )]),
+        )];
+        let mut pressed = [true, true];
+        assert_eq!(
+            super::binding_lines(&shortcuts, &bound, &mut pressed, true).unwrap(),
+            ["bindings", "bound:0:", "ready"]
+        );
+        assert_eq!(pressed, [true, false]);
     }
 
     #[test]
@@ -2001,7 +2041,7 @@ mod tests {
             .unwrap();
         assert_eq!(bound.len(), 1);
         assert_eq!(
-            super::binding_lines(&shortcuts, &bound, &mut [false, false]).unwrap(),
+            super::binding_lines(&shortcuts, &bound, &mut [false, false], false).unwrap(),
             ["bindings", "bound:0:", "ready"]
         );
     }
