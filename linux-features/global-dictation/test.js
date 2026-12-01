@@ -20,6 +20,7 @@ const {
 const {
   descriptors, applyLinuxGlobalDictationMainProcessPatch, applyLinuxGlobalDictationSettingsPatch,
 } = require("./patch.js");
+const { applyHyprlandOverlayPatch } = require("./hyprland-overlay.js");
 
 const hostPathEntries = (process.env.PATH ?? "")
   .split(path.delimiter)
@@ -134,6 +135,7 @@ test("global dictation stays disabled until selected", () => {
     const loaded = loadLinuxFeaturePatchDescriptors({ featuresRoot });
     assert.deepEqual(loaded.map((descriptor) => descriptor.id), [
       "feature:global-dictation:linux-global-dictation-main-process",
+      "feature:global-dictation:linux-global-dictation-hyprland-overlay",
       "feature:global-dictation:linux-global-dictation-settings",
     ]);
     assert.equal(loaded[0].ciPolicy, "optional");
@@ -142,6 +144,84 @@ test("global dictation stays disabled until selected", () => {
     else process.env.CODEX_LINUX_FEATURES_CONFIG = previous;
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+const overlayFixture = `class Recorder {
+  async createWindow(){try{let e=await this.windowManager.createWindow({title:"Dictation",...bounds,appearance:"globalDictation",appServerEvents:"status-only",show:!1,initialRoute:route,focusable:!1});return e}catch{return null}}
+  async waitForRenderer(e){this.rendererReadyWebContentsId!==e.webContents.id&&await this.rendererReadyPromise}
+}`;
+
+test("Hyprland placement is scoped to the dictation window before it is shown", async () => {
+  const title = "ChatGPT Community Dictation Overlay";
+  const source = applyHyprlandOverlayPatch(overlayFixture);
+  assert.notEqual(source, overlayFixture);
+  assert.equal(applyHyprlandOverlayPatch(source), source);
+  assert.throws(() => applyHyprlandOverlayPatch(overlayFixture.repeat(2)), /Ambiguous/);
+  assert.equal(applyHyprlandOverlayPatch("class Unrelated {}"), "class Unrelated {}");
+
+  const commands = [];
+  const process = { platform: "linux", env: {
+    WAYLAND_DISPLAY: "wayland-1",
+    HYPRLAND_INSTANCE_SIGNATURE: "session",
+    CODEX_LINUX_APP_ID: "org.example.ChatGPT",
+  } };
+  const Recorder = vm.runInNewContext(`${source};Recorder`, {
+    bounds: { width: 720, height: 180 },
+    route: "/dictation",
+    process,
+    require(name) {
+      assert.equal(name, "node:child_process");
+      return { execFile(command, args, options, done) {
+        commands.push({ command, args, timeout: options.timeout });
+        done(new Error("An unavailable rule must not block recording"));
+      } };
+    },
+  });
+  const recorder = new Recorder();
+  recorder.windowManager = { createWindow: async (options) => ({ options, webContents: { id: 1 } }) };
+  const window = await recorder.createWindow();
+  assert.equal(window.options.title, title);
+  assert.equal(window.options.lockTitle, true);
+  assert.equal(window.options.show, false);
+  assert.equal(window.options.focusable, false);
+  assert.equal(commands.length, 0);
+  await recorder.waitForRenderer(window);
+  await recorder.waitForRenderer(window);
+  assert.equal(commands.length, 2, "refresh the scoped rule when the overlay opens again");
+  for (const { command, args, timeout } of commands) {
+    assert.equal(command, "hyprctl");
+    assert.equal(args[0], "eval");
+    assert.equal(timeout, 400);
+    assert.match(args[1], /class = "org\[\.\]example\[\.\]ChatGPT"/);
+    assert.match(args[1], /initial_title = "ChatGPT Community Dictation Overlay"/);
+    assert.match(args[1], /xwayland = false/);
+    assert.match(args[1], /monitor_h-window_h-/);
+    assert.match(args[1], /no_blur = true/);
+    assert.match(args[1], /border_size = 0/);
+  }
+
+  delete process.env.HYPRLAND_INSTANCE_SIGNATURE;
+  const otherDesktop = await recorder.createWindow();
+  await recorder.waitForRenderer(otherDesktop);
+  assert.equal(otherDesktop.options.title, "Dictation");
+  assert.equal(otherDesktop.options.lockTitle, undefined);
+  assert.equal(commands.length, 2);
+});
+
+test("Hyprland overlay patch finds exactly one signed dictation window", {
+  skip: !process.env.CODEX_SIGNED_EXTRACTED_APP,
+}, () => {
+  const buildDir = path.join(process.env.CODEX_SIGNED_EXTRACTED_APP, ".vite/build");
+  const found = [];
+  for (const name of fs.readdirSync(buildDir).filter((file) => /^early-bootstrap(?:-\d+-[0-9a-f]{16})?\.js$/.test(file))) {
+    const source = fs.readFileSync(path.join(buildDir, name), "utf8");
+    const patched = applyHyprlandOverlayPatch(source);
+    if (patched === source) continue;
+    found.push(name);
+    assert.doesNotThrow(() => new vm.Script(patched, { filename: name }));
+    assert.equal(applyHyprlandOverlayPatch(patched), patched);
+  }
+  assert.equal(found.length, 1, found.join(","));
 });
 
 test("main patch installs into exactly one signed main-process chunk", { skip: !process.env.CODEX_SIGNED_EXTRACTED_APP }, () => {
@@ -312,8 +392,8 @@ test("X11 hold watcher exposes a disposable and releases once", async () => {
   assert.equal(releases, 1);
 });
 
-test("feature descriptors cover the main process and renderer settings", () => {
-  assert.deepEqual(descriptors.map(({ phase }) => phase), ["main-bundle", "webview-asset"]);
+test("feature descriptors cover shortcuts, the Hyprland window, and renderer settings", () => {
+  assert.deepEqual(descriptors.map(({ phase }) => phase), ["main-bundle", "main-bundle", "webview-asset"]);
 });
 
 const dictationScopeSelector =

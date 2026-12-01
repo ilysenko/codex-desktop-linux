@@ -2,6 +2,7 @@
 
 const PATCH_MARKER = "codex-linux-global-dictation-v3";
 const { webviewAssetPatch } = require("../../scripts/patches/descriptor.js");
+const { applyHyprlandOverlayPatch } = require("./hyprland-overlay.js");
 const {
   insertBeforeRegistration,
   installPortalBackend,
@@ -252,6 +253,12 @@ const descriptors = [
     phase: "main-bundle",
     order: 145,
     apply: applyLinuxGlobalDictationMainProcessPatch,
+  },
+  {
+    id: "linux-global-dictation-hyprland-overlay",
+    phase: "main-bundle",
+    order: 146,
+    apply: applyHyprlandOverlayPatch,
   },
   webviewAssetPatch({
     id: "linux-global-dictation-settings",
