@@ -56,7 +56,10 @@ function applyHyprlandOverlayPatch(source) {
   if (source.includes(OVERLAY_METHOD)) return source;
   const matches = [...source.matchAll(OVERLAY_WINDOW)];
   if (matches.length > 1) throw new Error("Ambiguous global dictation window lifecycle");
-  if (matches.length === 0) return source;
+  if (matches.length === 0) {
+    console.warn("WARN: Global dictation window lifecycle anchor was not found - skipping Hyprland overlay patch");
+    return source;
+  }
 
   const [{ index, 0: original, groups: { creation, initialization, wait } }] = matches;
   const title = JSON.stringify(OVERLAY_TITLE);

@@ -15,6 +15,7 @@ const { createPatchReport } = require("../../scripts/lib/patch-report.js");
 const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
 const {
   applyMainBundlePatchDescriptors,
+  applyMainProcessChunkPatchDescriptors,
   normalizePatchDescriptors,
 } = require("../../scripts/patches/engine.js");
 const {
@@ -157,7 +158,6 @@ test("Hyprland placement is scoped to the dictation window before it is shown", 
   assert.notEqual(source, overlayFixture);
   assert.equal(applyHyprlandOverlayPatch(source), source);
   assert.throws(() => applyHyprlandOverlayPatch(overlayFixture.repeat(2)), /Ambiguous/);
-  assert.equal(applyHyprlandOverlayPatch("class Unrelated {}"), "class Unrelated {}");
 
   const commands = [];
   const process = { platform: "linux", env: {
@@ -208,20 +208,48 @@ test("Hyprland placement is scoped to the dictation window before it is shown", 
   assert.equal(commands.length, 2);
 });
 
+const [overlayDescriptor] = normalizePatchDescriptors([
+  {
+    ...descriptors.find(({ apply }) => apply === applyHyprlandOverlayPatch),
+    id: "feature:global-dictation:linux-global-dictation-hyprland-overlay",
+    sourceKind: "feature",
+    featureId: "global-dictation",
+  },
+]);
+
+test("Hyprland overlay reports a missing lifecycle anchor as an optional skip", (t) => {
+  const chunks = [
+    { name: "unrelated.js", source: "class Unrelated {}" },
+    { name: "overlay.js", source: overlayFixture.replace("waitForRenderer", "waitForReady") },
+  ];
+  t.mock.method(console, "warn", () => {});
+  const report = createPatchReport();
+  assert.deepEqual(applyMainProcessChunkPatchDescriptors(chunks, [overlayDescriptor], {}, report), chunks);
+  assert.equal(report.patches.length, 1);
+  assert.equal(report.patches[0].status, "skipped-optional");
+  assert.match(report.patches[0].reason, /Global dictation window lifecycle anchor was not found/);
+
+  const alreadyPatched = [...chunks, { name: "patched.js", source: applyHyprlandOverlayPatch(overlayFixture) }];
+  const patchedReport = createPatchReport();
+  assert.deepEqual(applyMainProcessChunkPatchDescriptors(alreadyPatched, [overlayDescriptor], {}, patchedReport), alreadyPatched);
+  assert.equal(patchedReport.patches[0].status, "already-applied");
+});
+
 test("Hyprland overlay patch finds exactly one signed dictation window", {
   skip: !process.env.CODEX_SIGNED_EXTRACTED_APP,
 }, () => {
   const buildDir = path.join(process.env.CODEX_SIGNED_EXTRACTED_APP, ".vite/build");
-  const found = [];
-  for (const name of fs.readdirSync(buildDir).filter((file) => /^early-bootstrap(?:-\d+-[0-9a-f]{16})?\.js$/.test(file))) {
-    const source = fs.readFileSync(path.join(buildDir, name), "utf8");
-    const patched = applyHyprlandOverlayPatch(source);
-    if (patched === source) continue;
-    found.push(name);
-    assert.doesNotThrow(() => new vm.Script(patched, { filename: name }));
-    assert.equal(applyHyprlandOverlayPatch(patched), patched);
-  }
-  assert.equal(found.length, 1, found.join(","));
+  const chunks = fs.readdirSync(buildDir)
+    .filter((name) => /^early-bootstrap(?:-\d+-[0-9a-f]{16})?\.js$/.test(name))
+    .map((name) => ({ name, source: fs.readFileSync(path.join(buildDir, name), "utf8") }));
+  const report = createPatchReport();
+  const patched = applyMainProcessChunkPatchDescriptors(chunks, [overlayDescriptor], {}, report);
+  assert.equal(report.patches[0].status, "applied");
+  const changed = patched.filter((chunk, index) => chunk.source !== chunks[index].source);
+  assert.equal(changed.length, 1, changed.map(({ name }) => name).join(","));
+  const [{ name, source }] = changed;
+  assert.doesNotThrow(() => new vm.Script(source, { filename: name }));
+  assert.equal(applyHyprlandOverlayPatch(source), source);
 });
 
 test("main patch installs into exactly one signed main-process chunk", { skip: !process.env.CODEX_SIGNED_EXTRACTED_APP }, () => {
