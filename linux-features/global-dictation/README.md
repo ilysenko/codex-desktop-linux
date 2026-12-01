@@ -1,6 +1,8 @@
 # Global Dictation
 
 This optional feature enables the global dictation controls already present in the desktop app.
+Open **Settings → Voice → Dictate in other apps** to assign **Dictation shortcut**
+for hold-to-dictate or **Single-tap shortcut** for tap-to-start and tap-to-stop.
 
 `wayland-global-shortcuts` independently enables Popout, Mini/Pet and the app's
 other global commands. Selecting both features shares one queued portal backend.
@@ -81,7 +83,7 @@ Hyprland registers the shortcut actions through the portal and assigns keys in
 its own configuration. Run `hyprctl globalshortcuts` while the app is open to
 check which actions are registered.
 
-If **Settings → Voice** does not show **Dictate in other apps**, add the
+On older builds that hide **Dictate in other apps**, add the
 following entries to the array in `~/.codex/keybindings.json`, preserving other
 entries. This assigns start/stop to Ctrl+Alt+D and clears the hold action.
 
