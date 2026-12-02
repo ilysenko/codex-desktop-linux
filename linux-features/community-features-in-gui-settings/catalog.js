@@ -4,6 +4,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const CATALOG_ASSET = "webview/assets/community-features-in-gui-settings-catalog.json";
+// The official package ships the renderer, including CATALOG_ASSET, in its own
+// archive with a top-level webview/ directory.
+const CATALOG_ARCHIVE = "resources/webview.asar";
 const CATALOG_NAME = "catalog.json";
 const SNAPSHOT_NAME = "catalog-snapshot.json";
 const FEATURE_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -193,7 +196,7 @@ function prepareUpdateBuilderCatalog(appDir) {
     throw Error("community-features-in-gui-settings: update-builder feature is missing");
   }
   const entries = new Set(fs.readFileSync(manifest, "utf8").trim().split("\n").filter(Boolean));
-  const catalog = validatePackagedCatalog(readCatalogFromAsar(path.join(appDir, "resources/app.asar")));
+  const catalog = validatePackagedCatalog(readCatalogFromAsar(path.join(appDir, CATALOG_ARCHIVE)));
   // Snapshot the actual built view into package staging, never the source tree.
   fs.writeFileSync(builderCatalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
   // The former whole-build snapshot could retain disabled private entries.
@@ -210,5 +213,5 @@ if (require.main === module) {
   prepareUpdateBuilderCatalog(path.resolve(process.argv[2]));
 }
 
-module.exports = { CATALOG_ASSET, CATALOG_NAME, SNAPSHOT_NAME, validateCatalog,
+module.exports = { CATALOG_ARCHIVE, CATALOG_ASSET, CATALOG_NAME, SNAPSHOT_NAME, validateCatalog,
   buildCatalog, readCatalogFromAsar, prepareUpdateBuilderCatalog };
