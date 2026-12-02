@@ -565,14 +565,20 @@ function upstreamDefaultSelectionAssetMatch(source, _assetName, context = {}) {
 }
 
 function upstreamResetEffectSection(source) {
-  return uniqueFunctionWithMarkers(source, [
+  const candidates = functionSections(source).filter((section) => [
     "fallbackPowerSelection:",
     "isModelSettingsLoading:",
     "onReset:",
     "resetContextKey:",
     "selectedPowerSelectionWithXHigh:",
     ".useEffectEvent)(",
-  ]);
+  ].every((marker) => section.source.includes(marker)));
+  // The current compiled composer owns unrelated useEffectEvent callbacks and
+  // passes this full option object to the reset hook. Select the hook itself by
+  // its direct props destructure rather than treating the enclosing composer as
+  // a second copy of the contract.
+  const direct = candidates.filter((section) => upstreamResetEffectAliases(section) != null);
+  return direct.length === 1 ? direct[0] : null;
 }
 
 function upstreamResetEffectAliases(section) {
@@ -840,7 +846,6 @@ function localComposerSection(source) {
     "sliderModelsConfig:",
     "modelsForPicker(",
     "setDefaultModelAndReasoningEffort:",
-    "composer.mode.local.model.custom",
   ]);
   return prefix != null && prefix.source.includes("onSelectDefault:") ? prefix : null;
 }
@@ -969,7 +974,7 @@ const LOCAL_COMPOSER_SELECTION_PATTERN = new RegExp(
 function localComposerSelectionCount(source) {
   const handlers = source.match(LOCAL_COMPOSER_SELECTION_PATTERN) ?? [];
   if (handlers.length > 0) return handlers.length;
-  return (source.match(/onSelectDefault:[A-Za-z_$][\w$]*/gu) ?? []).length;
+  return (source.match(/onSelectDefault:/gu) ?? []).length;
 }
 
 function localComposerResetContext(section) {

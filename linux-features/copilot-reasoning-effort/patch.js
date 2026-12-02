@@ -142,22 +142,18 @@ function analyzeCompiledCopilotReasoningEffortUiContract(source) {
     };
   }
 
-  // The combined gate must reach the dropdown through one later
-  // `dropdown=<locked>||<combined>||...` assignment in the same composer.
+  // The combined gate must reach the dropdown through the current direct
+  // `reasoningEffortDisabled=<locked>||<combined>` property in the same composer.
   const combinedMatch = combinedMatches[0];
   const after = source.slice(combinedMatch.index + combinedMatch[0].length, combinedMatch.index + 60_000);
-  const dropdownGates = findAllMatches(after, new RegExp(
-    `[,;](?<dropdown>${JS_IDENT})=${JS_IDENT}\\|\\|` +
+  const consumers = findAllMatches(after, new RegExp(
+    `reasoningEffortDisabled:${JS_IDENT}\\|\\|` +
       `${escapeRegExp(combinedMatch.groups.disabled)}${NOT_IDENT}`,
   ));
-  const consumers = dropdownGates.filter((gate) => findAllMatches(
-    after.slice(gate.index, gate.index + 20_000),
-    new RegExp(`reasoningEffortDisabled:${escapeRegExp(gate.groups.dropdown)}${NOT_IDENT}`),
-  ).length === 1);
-  if (dropdownGates.length !== 1 || consumers.length !== 1) {
+  if (consumers.length !== 1) {
     return {
       state: "invalid",
-      warning: dropdownGates.length > 1
+      warning: consumers.length > 1
         ? "Found duplicate current compiled Copilot reasoning effort dropdown gates"
         : "Could not find current compiled Copilot reasoning effort dropdown gate",
     };

@@ -222,7 +222,7 @@ test("real transactional install and rebuild forward explicit verification flags
       CODEX_INSTALL_TRANSACTION_ACTIVE: "0",
     } }, explicit ? [skip, f.file] : [f.file]);
     assert.notEqual(result.status, 0, "the fixture forces a later ASAR-tool failure");
-    assert.match(result.output, /Extracting a temporary app\.asar copy/);
+    assert.match(result.output, /Extracting temporary app\.asar and webview\.asar copies/);
     assert.doesNotMatch(result.output, /\[y\/N\]/);
     assert.equal(fs.readFileSync(path.join(app, "previous-app"), "utf8"), "preserve me");
     assert.equal(fs.existsSync(path.join(app, "ChatGPT")), false);

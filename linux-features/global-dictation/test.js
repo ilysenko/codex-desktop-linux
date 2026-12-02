@@ -246,7 +246,7 @@ test("Hyprland placement is scoped to native Wayland and does not delay recordin
     assert.match(args[1], /window\.group:remove\(window\)/);
     assert.match(args[1], /workspace = workspace, follow = false/);
     assert.match(args[1], /local group_on_move = hl\.get_config\("group\.group_on_movetoworkspace"\)/);
-    assert.match(args[1], /group_on_movetoworkspace = false}}\)\s+local ok, err = pcall\(hl\.dispatch, move\)\s+hl\.config\(\{group = \{group_on_movetoworkspace = group_on_move}}\)/);
+    assert.match(args[1], /group_on_movetoworkspace = false\}\}\)\s+local ok, err = pcall\(hl\.dispatch, move\)\s+hl\.config\(\{group = \{group_on_movetoworkspace = group_on_move\}\}\)/);
     done(new Error("Compositor IPC timed out"));
   }
 
@@ -358,14 +358,14 @@ test("main patch enables Linux and preserves the other platform gates", () => {
 
 test("main patch accepts the verified Windows-first registration and validation layout", () => {
   const patched = applyPatchTwice(mainBundleFixture());
-  assert.match(patched, /function fA\(e\)\{if\("linux"===process\.platform&&Rk\(e\)\)return"Modifier-only shortcuts/u);
+  assert.match(patched, /function fA\(e\)\{if\("linux"===process\.platform&&uV\(e\)\)return"Modifier-only shortcuts/u);
   assert.match(patched, /codexLinuxGlobalShortcutsPortalRegistration/u);
 });
 
 test("modifier validation is scoped to the registration function", () => {
   const source = "function unrelated(e){if(unrelatedCheck(e)||otherCheck(e))return;}" + mainBundleFixture();
   const patched = applyPatchTwice(source);
-  assert.match(patched, /"linux"===process\.platform&&Rk\(e\)\)return"Modifier-only shortcuts/u);
+  assert.match(patched, /"linux"===process\.platform&&uV\(e\)\)return"Modifier-only shortcuts/u);
   assert.doesNotMatch(patched, /"linux"===process\.platform&&unrelatedCheck\(e\)/);
 });
 
@@ -407,7 +407,7 @@ test("main patch handles dollar signs in minified identifiers", () => {
   const patched = applyPatchTwice(source);
   assert.match(patched, /function e\$A\(e,t,r\)/);
   assert.match(patched, /e\$A\(e,\{linuxCommandId:"globalDictationHold",onRegistrationChanged:/);
-  assert.match(patched, /Rk\(e\)\)return"Modifier-only shortcuts/);
+  assert.match(patched, /uV\(e\)\)return"Modifier-only shortcuts/);
 });
 
 test("main patch fails closed when the ownership release alias drifts", () => {
@@ -453,7 +453,7 @@ test("X11 hold mode starts the bounded release watcher", () => {
   assert.doesNotMatch(patched, /case"haiku":case"linux":/);
   assert.match(
     patched,
-    /"linux"===process\.platform&&Rk\(e\)\)return"Modifier-only shortcuts are not supported for global dictation on Linux\."/,
+    /"linux"===process\.platform&&uV\(e\)\)return"Modifier-only shortcuts are not supported for global dictation on Linux\."/,
   );
 });
 
@@ -516,19 +516,20 @@ test("settings patch leaves drifted selectors alone and rejects ambiguous matche
   );
 });
 
-test("settings patch reaches the Voice UI in the signed app", {
+test("settings patch reaches every signed dictation scope owner", {
   skip: !process.env.CODEX_SIGNED_EXTRACTED_APP,
 }, () => {
   const root = process.env.CODEX_SIGNED_EXTRACTED_APP;
   const names = findWebviewAssetsContaining(root, [
-    "settings.voice.dictation.otherApps",
-    "dictation.global",
+    "dictation.composer", "dictation.chatgpt", "dictation.global", "os-global",
   ]);
   assert.ok(names.length > 0);
+  const patchedNames = [];
   for (const name of names) {
     const source = fs.readFileSync(path.join(root, "webview", "assets", name), "utf8");
     const patched = applyLinuxGlobalDictationSettingsPatch(source);
-    assert.notEqual(patched, source, name);
+    if (patched === source) continue;
+    patchedNames.push(name);
     assert.equal(applyLinuxGlobalDictationSettingsPatch(patched), patched, name);
     const check = spawnSync(process.execPath, ["--input-type=module", "--check"], {
       input: patched,
@@ -536,6 +537,7 @@ test("settings patch reaches the Voice UI in the signed app", {
     });
     assert.equal(check.status, 0, name);
   }
+  assert.equal(patchedNames.length, 6, patchedNames.join(","));
 });
 
 test("X11 release watcher exits when a required modifier is released", () => {

@@ -186,7 +186,7 @@ The feature only patches the Electron bridge and the Settings webview bundles;
 conversation and composer webview assets stay untouched.
 
 Since the official 26.1029 release the main process no longer serves webview
-`vscode://codex/<method>` requests from a handler map. The bridge therefore
+`/linux-agent-workspace…` requests from a handler map. The bridge therefore
 adds one marked route (`/*codex-linux-agent-workspace-route*/`) at the start
 of the view-message handler's `fetch` case. It answers only its own
 `linux-agent-workspace*` methods (including the allowlisted

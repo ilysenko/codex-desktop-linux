@@ -71,7 +71,7 @@ function currentReasoningLabelsDescriptor() {
 
 function currentUiFontSizeDescriptor() {
   const legacy = uiFontSize.descriptors[0];
-  const expected = { build: 6, webview: 2 };
+  const expected = { build: 4, webview: 2 };
   return {
     ...legacy,
     apply(extractedDir, context) {
@@ -405,62 +405,7 @@ function normalizeCurrentQuickChatDispatchOwner(source) {
 
 function currentSelectedTextDescriptor() {
   const legacy = selectedTextMoreDetails.descriptors[0];
-  return {
-    ...legacy,
-    apply(extractedDir, context) {
-      if (!legacy.enabled(context)) return { matched: 0, changed: 0 };
-      const assets = path.join(extractedDir, "webview", "assets");
-      try {
-        const originals = {};
-        const targets = {};
-        const references = [];
-        let managedInput = false;
-        for (const directory of ["", "async"]) {
-          const dir = path.join(assets, directory);
-          if (!fs.existsSync(dir)) continue;
-          for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".js"))) {
-            const name = directory ? `${directory}/${file}` : file;
-            const target = path.join(dir, file);
-            const source = fs.readFileSync(target, "utf8");
-            const upstream = selectedTextMoreDetails.restoreUpstream(source);
-            if (upstream !== source) managedInput = true;
-            const isRuntime = upstream.includes("has-opened-quick-chat-v1");
-            const isOverlay = ["onAddResponseTextAnnotation:", "targetContainerRefs:",
-              "{actions:", "canOpenSideChat:"].every((needle) => upstream.includes(needle));
-            if (isRuntime || isOverlay) {
-              originals[name] = source;
-              targets[name] = normalizeCurrentQuickChatSessionSetter(
-                normalizeCurrentQuickChatDispatchOwner(
-                  normalizeCurrentQuickChatSubmission(
-                    normalizeCurrentQuickChatDispatch(
-                      normalizeCurrentQuickChatOwner(upstream),
-                    ),
-                  ),
-                ),
-              );
-            } else if (upstream.includes('id:"selectedTextOverlay.moreDetails"') &&
-                upstream.includes("onMoreDetails:")) {
-              references.push(upstream);
-            }
-          }
-        }
-        const result = selectedTextMoreDetails.patchSources(targets, references);
-        const names = Object.keys(targets).sort();
-        const changed = names.filter((name) => result.chunks[name] !== originals[name]);
-        if (managedInput && changed.length > 0) {
-          throw Error("Incomplete or drifted current selected-text adaptation");
-        }
-        for (const name of changed) fs.writeFileSync(path.join(assets, name), result.chunks[name]);
-        const patchedNames = names.filter((name) => selectedTextMoreDetails.hasPatchSpans(result.chunks[name]));
-        return { matched: patchedNames.length, changed: changed.length,
-          targets: patchedNames.map((name) => path.join("webview", "assets", name)) };
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        console.warn(`WARN: Could not restore selected-text More details: ${reason} - skipping ui-tweaks patch`);
-        return { matched: 0, changed: 0, reason };
-      }
-    },
-  };
+  return legacy;
 }
 
 module.exports = {

@@ -137,13 +137,17 @@ assert_contains scripts/lib/install-helpers.sh 'sudo apt install nodejs npm curl
 assert_contains scripts/lib/asar-patch.sh '^    command -v npx >/dev/null 2>&1 \|\| error'
 assert_contains scripts/lib/asar-patch.sh '^    asar_command=\("\$\(resolve_asar_command\)"\)$'
 assert_absent scripts/lib/asar-patch.sh 'asar_command=\(npx'
-assert_contains scripts/lib/asar-patch.sh '^        --unpack "\{\*\.node,\*\.so,\*\.dylib\}"'
+assert_contains scripts/lib/asar-patch.sh '--unpack "\{\*\.node,\*\.so,\*\.dylib\}"'
 assert_contains scripts/lib/install-helpers.sh '^    if \[ -z "\$\{CODEX_ASAR_BIN:-\}" \] && ! command -v npx &>/dev/null; then$'
 assert_contains scripts/lib/asar-patch.sh 'list --is-pack "\$app_asar" > "\$WORK_DIR/app.asar.upstream-layout"'
+assert_contains scripts/lib/asar-patch.sh 'list --is-pack "\$webview_asar" > "\$WORK_DIR/webview.asar.upstream-layout"'
 assert_contains scripts/lib/asar-patch.sh 'scripts/patches/lib/asar-layout.js'
 assert_contains scripts/lib/asar-patch.sh 'scripts/patches/lib/asar-layout.js" verify'
 assert_absent scripts/lib/asar-patch.sh 'cmp -s "\$WORK_DIR/app.asar.upstream-layout" "\$WORK_DIR/app.asar.output-layout"'
 assert_absent scripts/lib/asar-patch.sh "find . -type f -printf '%P\\n' | LC_ALL=C sort"
+assert_absent scripts/lib/asar-patch.sh ' -newer '
+assert_contains scripts/lib/asar-patch.sh '^asar_tree_content_digest\(\) \{$'
+assert_contains scripts/lib/asar-patch.sh 'Patch report recorded applied descriptors without an ASAR content change'
 
 selector_fixture="$(mktemp -d)"
 trap 'rm -rf -- "$selector_fixture"' EXIT
@@ -174,6 +178,33 @@ report.patches[0].status = "applied";
 fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 NODE
 patch_report_has_changes "$asar_report" || fail "applied ASAR descriptors must be packed"
+
+# Content-based split-ASAR classification must not lose a patch when the
+# patched file has exactly the same timestamp as the old marker-based scheme.
+asar_digest_fixture="$selector_fixture/asar-digest"
+mkdir -p "$asar_digest_fixture/app/webview/assets"
+printf '%s\n' 'official app' > "$asar_digest_fixture/app/main.js"
+printf '%s\n' 'official webview' > "$asar_digest_fixture/app/webview/assets/runtime.js"
+app_tree_before="$(asar_tree_content_digest "$asar_digest_fixture/app" webview)"
+webview_tree_before="$(asar_tree_content_digest "$asar_digest_fixture/app/webview")"
+touch -t 202612020900 "$asar_digest_fixture/marker" \
+    "$asar_digest_fixture/app/main.js" \
+    "$asar_digest_fixture/app/webview/assets/runtime.js"
+printf '%s\n' 'patched webview' > "$asar_digest_fixture/app/webview/assets/runtime.js"
+touch -r "$asar_digest_fixture/marker" "$asar_digest_fixture/app/webview/assets/runtime.js"
+[ "$(asar_tree_content_digest "$asar_digest_fixture/app" webview)" = "$app_tree_before" ] ||
+    fail "webview-only patches must not classify app.asar as changed"
+[ "$(asar_tree_content_digest "$asar_digest_fixture/app/webview")" != "$webview_tree_before" ] ||
+    fail "equal timestamps must not hide a changed webview.asar"
+record_patch_report_asar_hashes "$asar_report" app-upstream app-upstream true
+record_patch_report_webview_hashes "$asar_report" webview-upstream webview-repacked false
+node - "$asar_report" <<'NODE'
+const fs = require("node:fs");
+const report = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+if (!report.upstreamAppAsar.preservedByteForByte) throw new Error("app archive classification drifted");
+if (report.upstreamWebviewAsar.preservedByteForByte) throw new Error("changed webview was reported preserved");
+if (report.outputWebviewAsar.sha256 !== "webview-repacked") throw new Error("changed webview was not reported repacked");
+NODE
 
 # ASAR glob arguments must not pass through npx's shell: a brace glob such as
 # `{*.node,*.so,*.dylib}` is split into separate words there, so asar would

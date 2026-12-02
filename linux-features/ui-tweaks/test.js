@@ -248,15 +248,13 @@ function createUiFontSizeExtractedApp() {
     path.join(buildDir, "worker.js"),
     path.join(buildDir, "utility-worker.js"),
     path.join(buildDir, "app-server-host.js"),
-    path.join(buildDir, "background.js"),
-    path.join(buildDir, "bootstrap-helper.js"),
     path.join(webviewDir, "async", "545104.c407c1f749.js"),
     path.join(webviewDir, "async", "976185.66c52a7f23.js"),
   ];
   for (const [index, target] of targets.entries()) {
     fs.writeFileSync(
       target,
-      index < 7 ? uiFontSizeMainProcessFixture() : uiFontSizeBundleFixture(),
+      index < 4 ? uiFontSizeMainProcessFixture() : uiFontSizeBundleFixture(),
     );
   }
   fs.writeFileSync(path.join(buildDir, "early-bootstrap-916-0123456789abcdef.js"), "console.log('chunk');");
@@ -393,7 +391,7 @@ test("UI font size tweak raises the shared input and schema maximum", () => {
   assert.equal(applyUiFontSizePatch(patched, uiFontSizeContext()), patched);
 });
 
-test("UI font size tweak atomically patches all four current runtime registries", () => {
+test("UI font size tweak atomically patches all six current runtime registries", () => {
   const { extractedDir, targets } = createUiFontSizeExtractedApp();
   try {
     const discovery = findUiFontSizeBundles(extractedDir);
@@ -404,7 +402,7 @@ test("UI font size tweak atomically patches all four current runtime registries"
     assert.equal(result.changed, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
     for (const [index, target] of targets.entries()) {
       const source = fs.readFileSync(target, "utf8");
-      assert.match(source, index < 7 ? /rZ=32\/\*/ : /sans:\{min:11,max:32\/\*/);
+      assert.match(source, index < 4 ? /rZ=32\/\*/ : /sans:\{min:11,max:32\/\*/);
       assert.match(source, new RegExp(UI_FONT_SIZE_RUNTIME_MARKER));
     }
     const registry = evaluateMainProcessFontSizeRegistry(fs.readFileSync(targets[0], "utf8"));
@@ -481,7 +479,7 @@ test("UI font size discovery finds the signed official main and rspack webview r
   assert.equal(discovery.reason, null);
   assert.equal(discovery.candidates.length, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
   const relative = discovery.candidates.map(({ filePath }) => path.relative(root, filePath));
-  assert.equal(relative.filter((name) => name.startsWith(path.join(".vite", "build"))).length, 6);
+  assert.equal(relative.filter((name) => name.startsWith(path.join(".vite", "build"))).length, 4);
   assert.equal(relative.filter((name) => name.startsWith(path.join("webview", "assets", "async"))).length, 2);
   for (const { source, state } of discovery.candidates) {
     assert.equal(state, "current");
@@ -1134,7 +1132,7 @@ test("feature settings override the tracked defaults through features.json", () 
     const fontSizeFixture = createUiFontSizeExtractedApp();
     try {
       const result = uiFontSizeDescriptor.apply(fontSizeFixture.extractedDir, {});
-      assert.equal(result.changed, 8);
+      assert.equal(result.changed, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
       for (const target of fontSizeFixture.targets) {
         assert.match(fs.readFileSync(target, "utf8"), /(?:max:|=)32\/\*/);
       }

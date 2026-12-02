@@ -52,9 +52,9 @@ function assertSameModule(source, anchorIndex, index, description) {
 function registrationContract(source) {
   const pattern = new RegExp(
     `function (?<name>${IDENT})\\((?<accelerator>${IDENT}),(?<callbacks>${IDENT}),(?<options>${IDENT})\\)\\{[\\s\\S]{0,500}?;` +
-    `if\\(${platformIs("win32")}&&${IDENT}\\(\\k<accelerator>\\)\\)return [\\s\\S]{0,6000}?;` +
-    `if\\((?<bareModifier>${IDENT})\\(\\k<accelerator>\\)\\|\\|(?<special>${IDENT})\\(\\k<accelerator>\\)\\)return ` +
-    `${IDENT}\\(\\k<accelerator>\\)\\|\\|\\k<special>\\(\\k<accelerator>\\)\\?[\\s\\S]{0,4000}?` +
+    `if\\(${platformIs("win32")}&&(?<bareModifier>${IDENT})\\(\\k<accelerator>\\)\\)return [\\s\\S]{0,6000}?;` +
+    `if\\(${IDENT}\\(\\k<accelerator>\\)\\|\\|(?<special>${IDENT})\\(\\k<accelerator>\\)\\|\\|(?<specialKey>${IDENT})\\(\\k<accelerator>\\)\\)return ` +
+    `${IDENT}\\(\\k<accelerator>\\)\\|\\|\\k<special>\\(\\k<accelerator>\\)\\|\\|\\k<specialKey>\\(\\k<accelerator>\\)\\?[\\s\\S]{0,4000}?` +
     `\\(\\k<accelerator>,${IDENT},\\k<options>\\?\\.bareModifierTrigger\\):null;`, "gu");
   const matches = [...source.matchAll(pattern)];
   if (matches.length !== 1) throw new Error(`global shortcut registration function matched ${matches.length} times`);

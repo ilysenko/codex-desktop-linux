@@ -2,7 +2,6 @@
 "use strict";
 
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const {
   discoverLinuxFeatureManifests,
@@ -10,7 +9,11 @@ const {
 } = require("../lib/linux-features.js");
 const { createPatchReport, enabledFeatureFailuresFromReport } = require("../lib/patch-report.js");
 const { patchExtractedApp } = require("../patches/runner.js");
-const { resolveOfficialAppRoot } = require("./official-linux-feature-runtime.js");
+const {
+  ensureExtractedOfficialWebview,
+  makeOfficialFeatureScratchDirectory,
+  resolveOfficialAppRoot,
+} = require("./official-linux-feature-runtime.js");
 
 const source = process.argv[2];
 if (!source || !fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) {
@@ -21,11 +24,12 @@ if (!source || !fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) {
   process.exit(2);
 }
 process.env.CODEX_UPSTREAM_APP_DIR = resolveOfficialAppRoot(source, process.argv[3]);
+ensureExtractedOfficialWebview(source, process.env.CODEX_UPSTREAM_APP_DIR);
 
 const featuresRoot = path.resolve(__dirname, "../../linux-features");
 const features = discoverLinuxFeatureManifests({ featuresRoot });
 const featureMap = new Map(features.map((feature) => [feature.id, feature]));
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "codex-official-feature-audit-"));
+const work = makeOfficialFeatureScratchDirectory("official-feature-audit-");
 const failures = [];
 let audited = 0;
 

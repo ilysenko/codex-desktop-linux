@@ -102,13 +102,15 @@ stage_community_branding() {
 verify_clean_asar_preserved() {
     local upstream_asar="$1"
     local output_asar="$2"
+    local label="$3"
+    local allow_required_core="${4:-false}"
     local feature_descriptor_count
     feature_descriptor_count="$(node "$SCRIPT_DIR/scripts/lib/linux-features.js" --patch-descriptor-count)"
     [ "$feature_descriptor_count" -eq 0 ] || return 0
     cmp -s "$upstream_asar" "$output_asar" && return 0
-    [ -n "${CODEX_PATCH_REPORT_RESOLVED:-}" ] &&
+    [ "$allow_required_core" = true ] && [ -n "${CODEX_PATCH_REPORT_RESOLVED:-}" ] &&
         patch_report_has_only_required_core_changes "$CODEX_PATCH_REPORT_RESOLVED" && return 0
-    error "Default build changed resources/app.asar outside a required core patch; refusing candidate"
+    error "Default build changed resources/$label outside an authorized patch; refusing candidate"
 }
 
 build_from_upstream_package() {
@@ -127,7 +129,12 @@ build_from_upstream_package() {
     patch_asar "$INSTALL_DIR"
     verify_clean_asar_preserved \
         "$UPSTREAM_APP_DIR/resources/app.asar" \
-        "$INSTALL_DIR/resources/app.asar"
+        "$INSTALL_DIR/resources/app.asar" \
+        "app.asar" true
+    verify_clean_asar_preserved \
+        "$UPSTREAM_APP_DIR/resources/webview.asar" \
+        "$INSTALL_DIR/resources/webview.asar" \
+        "webview.asar"
     run_linux_feature_stage_hooks "$UPSTREAM_APP_DIR"
     create_start_script
     stage_community_branding

@@ -171,7 +171,7 @@ test("runtime and overlay may share one chunk", () => {
 
 test("missing, ambiguous, mixed, and drifted contracts leave every asset unchanged", (t) => {
   const runtimeVariants = [
-    (source) => source.replace("gizmoEditor??", "gizmoEditorChanged??"),
+    (source) => source.replace("n.isEventStream&&", "n.isEventStream||"),
     (source) => source.replace(/requireResponseAcceptance/gu, "responseAcceptanceChanged"),
     (source) => source.replace("e.set(r.Mb,t,!0)", "e.set(r.Mb,t,drifted)"),
     (source) => source.replace("Lockdown mode blocks connector approvals", "Lockdown changed"),
@@ -281,54 +281,6 @@ test("already-patched validation rejects invalid full-module JavaScript byte-ide
   assert.equal(result.result.matched, 0);
   assert.equal(result.warnings.length, 1);
   assert.deepEqual(read(app), before);
-});
-
-test("current adaptation rejects missing, ambiguous, partial, and final-stage failures byte-identically", (t) => {
-  const descriptor = require("./patch.js").descriptors.find((entry) => entry.id === "selected-text-more-details");
-  const currentInput = "function current({startupSignal:a,requireDispatchAcceptance:b,...c}){}";
-
-  {
-    const app = appFixture(t, runtimeFixture() + currentInput);
-    fs.unlinkSync(app.overlay);
-    const before = fs.readFileSync(app.runtime, "utf8");
-    const result = warnings(() => descriptor.apply(app.root, enabledContext));
-    assert.equal(result.result.changed, 0);
-    assert.equal(result.warnings.length, 1);
-    assert.equal(fs.readFileSync(app.runtime, "utf8"), before);
-    assert.equal(fs.existsSync(app.overlay), false);
-  }
-
-  {
-    const app = appFixture(t, runtimeFixture() + currentInput + currentInput.replace("current", "duplicate"));
-    const before = read(app);
-    const result = warnings(() => descriptor.apply(app.root, enabledContext));
-    assert.equal(result.result.changed, 0);
-    assert.equal(result.warnings.length, 1);
-    assert.deepEqual(read(app), before);
-  }
-
-  {
-    const app = appFixture(t);
-    assert.equal(applySelectedTextMoreDetails(app.root, enabledContext).changed, 2);
-    fs.writeFileSync(app.overlay, restoreUpstream(fs.readFileSync(app.overlay, "utf8")));
-    const before = read(app);
-    const result = warnings(() => descriptor.apply(app.root, enabledContext));
-    assert.equal(result.result.changed, 0);
-    assert.equal(result.warnings.length, 1);
-    assert.deepEqual(read(app), before);
-  }
-
-  {
-    const brokenOverlay = overlayFixture().replace(
-      'id:"selectedTextOverlay.moreDetails"', 'id:"selectedTextOverlay.changed"',
-    );
-    const app = appFixture(t, runtimeFixture() + currentInput, brokenOverlay);
-    const before = read(app);
-    const result = warnings(() => descriptor.apply(app.root, enabledContext));
-    assert.equal(result.result.changed, 0);
-    assert.equal(result.warnings.length, 1);
-    assert.deepEqual(read(app), before);
-  }
 });
 
 // Evaluates rspack chunks with a minimal module runtime: n(id) evaluates a

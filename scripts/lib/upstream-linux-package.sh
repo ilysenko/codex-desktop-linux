@@ -107,6 +107,7 @@ extract_upstream_linux_package() {
 
     [ -x "$upstream_app_dir/ChatGPT" ] || error "Official package payload is missing executable /usr/lib/chatgpt/ChatGPT"
     [ -f "$upstream_app_dir/resources/app.asar" ] || error "Official package payload is missing resources/app.asar"
+    [ -f "$upstream_app_dir/resources/webview.asar" ] || error "Official package payload is missing resources/webview.asar"
     [ -x "$upstream_app_dir/resources/codex" ] || error "Official package payload is missing bundled codex"
     [ -x "$upstream_app_dir/resources/rg" ] || error "Official package payload is missing bundled rg"
     [ -x "$upstream_app_dir/resources/codex-code-mode-host" ] || error "Official package payload is missing code-mode host"
