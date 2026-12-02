@@ -159,6 +159,24 @@ selected_package="$(scripts/select-latest-package.sh "$selector_fixture/codex-de
 
 SCRIPT_DIR="$REPO_DIR"
 . scripts/lib/asar-patch.sh
+(
+    WORK_DIR="$selector_fixture/sidecar-work"
+    . scripts/lib/install-helpers.sh
+    candidate="$selector_fixture/sidecar-candidate"
+    mkdir -p "$WORK_DIR/webview.asar.unpacked/webview/assets" "$candidate/webview.asar.unpacked"
+    echo stale > "$candidate/webview.asar.unpacked/old"
+    echo archive > "$WORK_DIR/webview.asar"
+    echo codec > "$WORK_DIR/webview.asar.unpacked/webview/assets/codec.so"
+    stage_repacked_asar "$WORK_DIR/webview.asar" "$candidate/webview.asar"
+    [ "$(cat "$candidate/webview.asar.unpacked/webview/assets/codec.so")" = codec ] ||
+        fail "renderer codec missing from the staged archive"
+    [ ! -e "$candidate/webview.asar.unpacked/old" ] ||
+        fail "stale renderer asset survived archive replacement"
+    echo repacked > "$WORK_DIR/webview.asar"
+    stage_repacked_asar "$WORK_DIR/webview.asar" "$candidate/webview.asar"
+    [ ! -e "$candidate/webview.asar.unpacked" ] ||
+        fail "an archive without unpacked files retained a stale sidecar"
+) || fail "repacked renderer sidecars must match the installed archive"
 asar_report="$selector_fixture/patch-report.json"
 node - "$asar_report" <<'NODE'
 const fs = require("node:fs");
