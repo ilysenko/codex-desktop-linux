@@ -18,7 +18,7 @@ function makeDeb(root, options = {}) {
   // Extracting data must never run upstream maintainer scripts.
   fs.writeFileSync(path.join(control, "postinst"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
   for (const relative of [
-    "ChatGPT", "resources/app.asar", "resources/codex", "resources/rg",
+    "ChatGPT", "resources/app.asar", "resources/webview.asar", "resources/codex", "resources/rg",
     "resources/codex-code-mode-host", "resources/owl-electron-app.json", "resources/owl-app.ini",
   ]) {
     if (relative === options.missingPayload) continue;

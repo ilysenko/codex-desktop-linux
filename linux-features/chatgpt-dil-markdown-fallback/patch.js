@@ -7,6 +7,7 @@ const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/asset
 
 const MARKER = "function codexLinuxDilMarkdownFallback(";
 const IDENT = "[A-Za-z_$][\\w$]*";
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const MODULE_ID = /^[A-Za-z0-9_$]+$/;
 const MODULES_MARKER = "export const __webpack_modules__={";
 const RESPONSE_NEEDLES = ["model_dil_v2", "source_message_status", ".prepareDil(", "errorFallback:"];
@@ -49,19 +50,30 @@ function moduleAt(modules, index) {
 // JSX runtime and the original failure element are passed in from the reply.
 // The Markdown module is resolved only when a failure is rendered; any
 // resolution problem keeps the original upstream failure.
-function fallbackSource(requireName, markdownModule) {
+function fallbackSource(requireName, markdownModule, options = {}) {
   if (!MODULE_ID.test(markdownModule)) throw new Error("Invalid native ChatGPT Markdown module id");
-  return `${MARKER}codexLinuxDilProps){` +
+  const lazy = options.lazy === true;
+  const react = options.react;
+  const markdownChunk = options.markdownChunk;
+  if (lazy && (!IDENTIFIER.test(react) || !Number.isSafeInteger(markdownChunk))) {
+    throw new Error("Invalid lazy native ChatGPT Markdown contract");
+  }
+  const resolveView = lazy
+    ? `codexLinuxDilMarkdownView??=${react}.lazy(()=>${requireName}.e(${markdownChunk}).then(()=>({default:${requireName}("${markdownModule}").ChatGptMarkdown}))),codexLinuxView=codexLinuxDilMarkdownView`
+    : `codexLinuxView=${requireName}("${markdownModule}").ChatGptMarkdown`;
+  return `${lazy ? "let codexLinuxDilMarkdownView;" : ""}${MARKER}codexLinuxDilProps){` +
     "let codexLinuxDil=codexLinuxDilProps.reference?.model_dil_v2," +
     "codexLinuxMarkdown=codexLinuxDil?.fallbackMarkdown,codexLinuxView;" +
     "if(1!==codexLinuxDil?.fallbackMarkdownVersion||\"string\"!=typeof codexLinuxMarkdown||" +
     "0===codexLinuxMarkdown.trim().length)return codexLinuxDilProps.failure;" +
-    `try{codexLinuxView=${requireName}("${markdownModule}").ChatGptMarkdown}catch{}` +
+    `try{${resolveView}}catch{}` +
     "if(null==codexLinuxView)return codexLinuxDilProps.failure;" +
     "let codexLinuxJsx=codexLinuxDilProps.jsx.jsx;" +
-    "return codexLinuxJsx(\"div\",{\"data-dil-markdown-fallback\":\"\"," +
-    "children:codexLinuxJsx(codexLinuxView,{isStreaming:!1,textStyle:{kind:\"assistant-message\"}," +
-    "children:codexLinuxMarkdown})})}";
+    "let codexLinuxMarkdownChild=codexLinuxJsx(codexLinuxView,{isStreaming:!1,textStyle:{kind:\"assistant-message\"},children:codexLinuxMarkdown});" +
+    (lazy
+      ? `codexLinuxMarkdownChild=codexLinuxJsx(${react}.Suspense,{fallback:codexLinuxDilProps.failure,children:codexLinuxMarkdownChild});`
+      : "") +
+    "return codexLinuxJsx(\"div\",{\"data-dil-markdown-fallback\":\"\",children:codexLinuxMarkdownChild})}";
 }
 
 function replyContract(source) {
@@ -94,17 +106,31 @@ function replyContract(source) {
         `onAutoSafeUrls:${IDENT},dilComponents:${IDENT},loadPublicComponents:${IDENT},surface:${IDENT}\\}=${props}`,
     ));
     if (destructure != null && RESPONSE_NEEDLES.every((needle) => ownerSource.includes(needle))) {
-      owners.push({ reference: destructure[1] });
+      const reactAliases = new Set(
+        [...ownerSource.matchAll(new RegExp(`\\(0,(${IDENT})\\.use(?:Context|Ref|State)\\)\\(`, "g"))]
+          .map((match) => match[1]),
+      );
+      owners.push({ reference: destructure[1], react: reactAliases.size === 1 ? [...reactAliases][0] : null });
     }
   }
   if (owners.length !== 1) return null;
   const [, preparing, jsx, failure, failureProps] = fallback;
-  return { module, requireName, fallback, preparing, jsx, failure, failureProps, reference: owners[0].reference };
+  return {
+    module,
+    requireName,
+    fallback,
+    preparing,
+    jsx,
+    failure,
+    failureProps,
+    reference: owners[0].reference,
+    react: owners[0].react,
+  };
 }
 
-// The current reply chunk reaches the native Markdown factory through the
-// uniquely discovered async exporter chunk. A synchronous in-chunk require is
-// an obsolete upstream layout and must not satisfy this contract.
+// Some reply chunks preload the native Markdown exporter while the current
+// signed bundle emits it separately. Discovery always supplies the unique
+// exporter chunk; this check selects synchronous versus React-lazy rendering.
 function chunkLoadsMarkdownAsync(source, markdownChunk) {
   return Number.isSafeInteger(markdownChunk) &&
     new RegExp(`(?<![\\w$.])${IDENT}\\.e\\(${markdownChunk}\\)`).test(source);
@@ -117,20 +143,26 @@ function applyDilMarkdownFallback(source, markdownModule, markdownChunk) {
     const patchedFallbacks = source.split("jsx)(codexLinuxDilMarkdownFallback,{reference:").length - 1;
     if (markerCount === 1 && patchedFallbacks === 1 &&
         source.includes(`("${markdownModule}").ChatGptMarkdown`) &&
-        chunkLoadsMarkdownAsync(source, markdownChunk)) {
+        (chunkLoadsMarkdownAsync(source, markdownChunk) ||
+          source.includes(`.e(${markdownChunk}).then(()=>({default:`))) {
       return source;
     }
     throw new Error("Incomplete ChatGPT DIL Markdown fallback patch");
   }
   const contract = replyContract(source);
   if (contract == null) throw new Error("ChatGPT interactive reply fallback contract changed");
-  if (!chunkLoadsMarkdownAsync(source, markdownChunk)) {
-    throw new Error("Native ChatGPT Markdown async chunk is not loaded with the interactive reply chunk");
+  const preloaded = chunkLoadsMarkdownAsync(source, markdownChunk);
+  const { module, requireName, fallback, preparing, jsx, failure, failureProps, reference, react } = contract;
+  if (!preloaded && react == null) {
+    throw new Error("Interactive reply does not expose React for lazy native Markdown loading");
   }
-  const { module, requireName, fallback, preparing, jsx, failure, failureProps, reference } = contract;
   const replacement = `errorFallback:${preparing}?null:(0,${jsx}.jsx)(codexLinuxDilMarkdownFallback,` +
     `{reference:${reference},jsx:${jsx},failure:(0,${jsx}.jsx)(${failure},{${failureProps}})}),diagnostics:`;
-  return source.slice(0, module.bodyStart) + fallbackSource(requireName, markdownModule) +
+  return source.slice(0, module.bodyStart) + fallbackSource(requireName, markdownModule, {
+    lazy: !preloaded,
+    markdownChunk,
+    react,
+  }) +
     source.slice(module.bodyStart, fallback.index) + replacement +
     source.slice(fallback.index + fallback[0].length);
 }

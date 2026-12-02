@@ -3,7 +3,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {
-  findCodexRequestWebviewAsset,
   listWebviewScriptAssets,
 } = require("../../scripts/patches/lib/assets.js");
 const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
@@ -16,12 +15,10 @@ function warn(message, patchName) {
   console.warn(`WARN: ${message} - skipping ${patchName}`);
 }
 
-// Since 26.1029 the desktop main process no longer serves webview
-// `vscode://codex/<method>` fetches from a handler map: the message handler
-// forwards every `fetch` message to the authenticated fetch wrapper, which only
-// keeps the dictation route. Agent Workspaces answers its own methods in that
-// `case"fetch"` clause, before the fetch wrapper, with the same
-// `fetch-response` message the webview request client waits for.
+// The current webview request transport sends only the dictation route through
+// Electron. Extend that transport with one private leading-slash namespace;
+// the main-process fetch case answers it with the same `fetch-response` message
+// the client already waits for.
 const GLOBAL_STATE_GET_METHOD = "linux-agent-workspace-get-global-state";
 const GLOBAL_STATE_SET_METHOD = "linux-agent-workspace-set-global-state";
 const FETCH_ROUTE_MARKER = "/*codex-linux-agent-workspace-route*/";
@@ -177,8 +174,8 @@ function agentWorkspaceHandlersSource() {
 // arrow functions read and write that handler's global state.
 function agentWorkspaceFetchSource() {
   return `${FETCH_HELPER}codexLinuxRequest,codexLinuxReply){` +
-    'let codexLinuxUrl=codexLinuxRequest?.url;if("string"!=typeof codexLinuxUrl||!codexLinuxUrl.startsWith("vscode://codex/"))return!1;' +
-    'let codexLinuxHandlers=codexLinuxAgentWorkspaceHandlers.call(this),codexLinuxMethod=codexLinuxUrl.slice(15);' +
+    'let codexLinuxUrl=codexLinuxRequest?.url;if("string"!=typeof codexLinuxUrl||!codexLinuxUrl.startsWith("/linux-agent-workspace"))return!1;' +
+    'let codexLinuxHandlers=codexLinuxAgentWorkspaceHandlers.call(this),codexLinuxMethod=codexLinuxUrl.slice(1);' +
     "if(!Object.prototype.hasOwnProperty.call(codexLinuxHandlers,codexLinuxMethod))return!1;" +
     'try{let codexLinuxBody=codexLinuxRequest.body,codexLinuxParams="string"==typeof codexLinuxBody&&codexLinuxBody.length>0?JSON.parse(codexLinuxBody):{};' +
     "let codexLinuxResult=await codexLinuxHandlers[codexLinuxMethod](codexLinuxParams??{});" +
@@ -1638,7 +1635,10 @@ const SETTINGS_CONTRACTS = [
       const loader =
         `"${SETTINGS_SLUG}":${lazy}(async()=>{let[{createAgentWorkspacesSettings:codexLinuxCreate}]=await Promise.all([` +
         `import(${JSON.stringify(importPath)}),${require}.e(${request.chunkId})]);` +
-        `return codexLinuxCreate({React:${require}(${JSON.stringify(reactModuleId)}),post:${require}(${JSON.stringify(request.moduleId)}).${request.exportName}})}),`;
+        `return codexLinuxCreate({React:${require}(${JSON.stringify(reactModuleId)}),` +
+        `post:(codexLinuxMethod,{params:codexLinuxParams,signal:codexLinuxSignal,responsePriority:codexLinuxPriority}={})=>` +
+        `${require}(${JSON.stringify(request.moduleId)}).${request.exportName}.getInstance().post(` +
+        `"/"+codexLinuxMethod,JSON.stringify(codexLinuxParams??{}),void 0,codexLinuxSignal,codexLinuxPriority).then(({body})=>body)})}),`;
       return body.slice(0, route.index) + loader + body.slice(route.index);
     },
   },
@@ -1746,35 +1746,63 @@ function relativeImportPath(fromAsset, toAsset) {
   return relative.startsWith(".") ? relative : `./${relative}`;
 }
 
+// Resolve the current Electron fetch transport by its request/response
+// protocol and exported singleton class. Extend only its unique dictation
+// gate; filenames and minified module/class names are deliberately irrelevant.
+function currentRequestTransport(extractedDir) {
+  const assetsDir = webviewAssetsDir(extractedDir);
+  const pristine = new RegExp(
+    `if\\("/codex/dictation-stream-connect-info"!==(${IDENT})\\)return this\\.fetchJson\\(\\1,`,
+    "g",
+  );
+  const patched = new RegExp(
+    `if\\("/codex/dictation-stream-connect-info"!==(${IDENT})&&!\\1\\.startsWith\\("/linux-agent-workspace"\\)\\)return this\\.fetchJson\\(\\1,`,
+    "g",
+  );
+  const matches = [];
+  for (const assetName of listWebviewScriptAssets(extractedDir)) {
+    const filePath = path.join(assetsDir, assetName);
+    const source = fs.readFileSync(filePath, "utf8");
+    if (!["subscribe(\"fetch-response\"", "dispatchMessage(\"fetch\"", "async sendRequest("].every((needle) => source.includes(needle))) continue;
+    const chunk = source.match(/(?:^|[;\n])export const __rspack_esm_id(?:s=\[|=)(\d+)\]?;/);
+    if (chunk == null) continue;
+    for (const module of rspackModules(source)) {
+      const body = source.slice(module.start, module.end);
+      if (!["subscribe(\"fetch-response\"", "dispatchMessage(\"fetch\"", "async sendRequest("].every((needle) => body.includes(needle))) continue;
+      const exports = [...body.matchAll(new RegExp(`[,\\{](${IDENT}):\\(\\)=>(${REF})(?=[,}])`, "g"))]
+        .filter((entry) => !entry[2].includes(".") && body.includes(`class ${entry[2]}{`));
+      const before = [...body.matchAll(pristine)];
+      const after = [...body.matchAll(patched)];
+      if (exports.length !== 1 || before.length + after.length !== 1 || module.params.length !== 3) continue;
+      const gate = before[0] ?? after[0];
+      const replacement = gate[0].replace(
+        ")return this.fetchJson(",
+        `&&!${gate[1]}.startsWith("/linux-agent-workspace"))return this.fetchJson(`,
+      );
+      const patchedBody = before.length === 1 ? body.replace(gate[0], () => replacement) : body;
+      matches.push({
+        assetName,
+        filePath,
+        chunkId: Number(chunk[1]),
+        moduleId: module.id,
+        exportName: exports[0][1],
+        currentSource: source,
+        patchedSource: source.slice(0, module.start) + patchedBody + source.slice(module.end),
+      });
+    }
+  }
+  if (matches.length !== 1) {
+    throw new Error(`could not uniquely resolve current webview fetch transport (${matches.length})`);
+  }
+  return matches[0];
+}
+
 function collectAgentWorkspaceSettingsPatches(extractedDir) {
   const assetsDir = webviewAssetsDir(extractedDir);
   if (!fs.existsSync(assetsDir)) {
     throw new Error(`missing webview assets directory ${assetsDir}`);
   }
-  let request;
-  try {
-    request = findCodexRequestWebviewAsset(assetsDir);
-  } catch {
-    // Current rspack may wrap factories as `id:(function(...){...})`, a form
-    // the shared legacy locator does not parse. Resolve the same semantic
-    // request wrapper locally and require unique module/export ownership.
-    const matches = [];
-    for (const assetName of listWebviewScriptAssets(extractedDir)) {
-      const source = fs.readFileSync(path.join(assetsDir, assetName), "utf8");
-      if (!source.includes("vscode://codex/${")) continue;
-      const chunkId = source.match(/(?:^|[;\n])export const __rspack_esm_id(?:s=\[|=)(\d+)\]?;/)?.[1];
-      for (const module of rspackModules(source)) {
-        const body = source.slice(module.start, module.end);
-        if (!body.includes("vscode://codex/${") || module.params.length !== 3) continue;
-        const wrapper = uniqueMatch(body, new RegExp(`async function (${IDENT})\\(\\.\\.\\.${IDENT}\\)\\{[\\s\\S]{0,1200}?vscode://codex/\\$\\{`, "g"));
-        const exportName = wrapper && uniqueMatch(body, new RegExp(
-          `${escapeRegExp(module.params[2])}\\.d\\(${escapeRegExp(module.params[1])},\\{[\\s\\S]{0,300}?(${IDENT}):\\(\\)=>${escapeRegExp(wrapper[1])}(?=[,}])`, "g"));
-        if (chunkId && exportName) matches.push({ assetName, chunkId: Number(chunkId), moduleId: module.id, exportName: exportName[1] });
-      }
-    }
-    if (matches.length !== 1) throw new Error(`Could not find Codex request API asset in ${assetsDir}`);
-    [request] = matches;
-  }
+  const request = currentRequestTransport(extractedDir);
   const needles = [...SETTINGS_CONTRACTS.map(({ needle }) => needle), 'Symbol.for("react.transitional.element")'];
   const assets = [];
   for (const assetName of listWebviewScriptAssets(extractedDir)) {
@@ -1834,7 +1862,11 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
     }
   }
 
-  const patches = [];
+  const patches = [{
+    filePath: request.filePath,
+    currentSource: request.currentSource,
+    patchedSource: request.patchedSource,
+  }];
   for (const asset of assets) {
     const assetEdits = edits.get(asset.assetName);
     if (assetEdits == null) continue;
@@ -1858,7 +1890,7 @@ function patchAgentWorkspaceSettingsAssets(extractedDir) {
     let changed = previousSettingsSource !== settingsSource ? 1 : 0;
     for (const patch of patches) {
       fs.writeFileSync(patch.filePath, patch.patchedSource, "utf8");
-      changed += 1;
+      if (patch.currentSource !== patch.patchedSource) changed += 1;
     }
     return { matched: true, changed };
   } catch (error) {

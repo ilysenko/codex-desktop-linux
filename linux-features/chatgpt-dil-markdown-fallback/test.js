@@ -14,9 +14,9 @@ const {
   patchDilMarkdownFallback,
 } = require("./patch.js");
 
-// Reduced rspack chunks shaped like the current signed stable Linux webview:
-// the interactive reply chunk loads the unique async chunk that exports the
-// native Markdown module.
+// Reduced rspack chunks cover both a preloaded exporter and the current signed
+// layout where the interactive reply and native Markdown exporter are emitted
+// in separate chunks.
 const MARKDOWN_CHUNK = 168420;
 const REPLY = 'URlo(e,t,n){let a;n.d(t,{DilResponse:()=>nS});var r=n("ABep"),tG=n("Fail"),aJ=n("Prog");' +
   "function nS(e){let {experiment:x,assistantMessageId:y,reference:t,source:n,onAutoSafeUrls:u,dilComponents:a,loadPublicComponents:l,surface:s}=e;" +
@@ -31,6 +31,10 @@ const chunk = (id, ...modules) => `export const __rspack_esm_id=${id};export con
 const asyncChunk = (id, ...modules) => `export const __rspack_esm_ids=[${id}];` +
   `export const __webpack_modules__={${modules.join(",")}};`;
 const REPLY_CHUNK = chunk(62056, ASYNC_MARKDOWN, REPLY);
+const LAZY_REPLY = REPLY
+  .replace('var r=n("ABep")', 'var r=n("ABep"),i=n("React")')
+  .replace("function nS(e){", "function nS(e){(0,i.useState)(0);");
+const LAZY_REPLY_CHUNK = chunk(62056, LAZY_REPLY);
 
 const jsx = { jsx: (type, props) => ({ type, props }) };
 
@@ -105,23 +109,20 @@ test("patch targets only the failure branch at module scope and is idempotent", 
   ]) {
     assert.throws(() => applyDilMarkdownFallback(source, "UePh", MARKDOWN_CHUNK), /contract changed/);
   }
-  assert.throws(() => applyDilMarkdownFallback(chunk(1, REPLY), "UePh", MARKDOWN_CHUNK), /not loaded with the interactive reply chunk/);
-  assert.throws(() => applyDilMarkdownFallback(REPLY_CHUNK, "UePh", MARKDOWN_CHUNK + 1), /not loaded with the interactive reply chunk/);
+  assert.throws(() => applyDilMarkdownFallback(chunk(1, REPLY), "UePh", MARKDOWN_CHUNK), /does not expose React/);
+  assert.throws(() => applyDilMarkdownFallback(REPLY_CHUNK, "UePh", MARKDOWN_CHUNK + 1), /does not expose React/);
   assert.throws(() => applyDilMarkdownFallback(REPLY_CHUNK, '"bad"'), /Invalid/);
   assert.throws(() => applyDilMarkdownFallback(patched.replace("jsx)(codexLinuxDilMarkdownFallback,{", "jsx)(Other,{"), "UePh", MARKDOWN_CHUNK), /Incomplete/);
 });
 
-test("sync-only obsolete Markdown layout is rejected", () => {
-  const obsolete = chunk(62056, SYNC_MARKDOWN, REPLY);
+test("a separately emitted Markdown module is loaded lazily through React", () => {
+  const patched = applyDilMarkdownFallback(LAZY_REPLY_CHUNK, "UePh", MARKDOWN_CHUNK);
+  assert.match(patched, /i\.lazy\(\(\)=>n\.e\(168420\)\.then\(\(\)=>\(\{default:n\("UePh"\)\.ChatGptMarkdown\}\)\)\)/);
+  assert.match(patched, /i\.Suspense,\{fallback:codexLinuxDilProps\.failure/);
+  assert.equal(applyDilMarkdownFallback(patched, "UePh", MARKDOWN_CHUNK), patched);
   assert.throws(
-    () => applyDilMarkdownFallback(obsolete, "UePh", MARKDOWN_CHUNK),
-    /Markdown async chunk is not loaded/,
-  );
-  const obsoletePatched = applyDilMarkdownFallback(REPLY_CHUNK, "UePh", MARKDOWN_CHUNK)
-    .replace(ASYNC_MARKDOWN, SYNC_MARKDOWN);
-  assert.throws(
-    () => applyDilMarkdownFallback(obsoletePatched, "UePh", MARKDOWN_CHUNK),
-    /Incomplete ChatGPT DIL Markdown fallback patch/,
+    () => applyDilMarkdownFallback(chunk(62056, SYNC_MARKDOWN, REPLY), "UePh", MARKDOWN_CHUNK),
+    /does not expose React/,
   );
 });
 
@@ -228,7 +229,7 @@ test("exporters without the named export or with competing ids are rejected befo
     [asyncChunk(1, 'UePh(e,t,n){const x={ChatGptMarkdown:e_};n.d(t,{x:()=>x})}'), /found 1, 0, and 0/],
     [asyncChunk(1, 'UePh(e,t,n){let x="ChatGptMarkdown:()=>e_"}'), /found 1, 0, and 0/],
     [asyncChunk(1, EXPORTER, EXPORTER.replace("UePh", "Othr")), /found 1, 2, and 0/],
-    [asyncChunk(1, EXPORTER.replace("UePh", "Othr")), /not loaded with the interactive reply chunk/],
+    [asyncChunk(1, EXPORTER.replace("UePh", "Othr")), /does not expose React/],
   ]) {
     fs.writeFileSync(exporter, source);
     assert.throws(() => patchDilMarkdownFallback(root), expected);

@@ -274,7 +274,7 @@ function functionAt(source, start) {
     source: source.slice(start, end + 1) };
 }
 
-function containingFunction(source, marker, from = 0, to = source.length) {
+function functionsContainingMarker(source, marker, from = 0, to = source.length) {
   const functions = new Map();
   let index = source.indexOf(marker, from);
   while (index >= 0 && index < to) {
@@ -291,8 +291,13 @@ function containingFunction(source, marker, from = 0, to = source.length) {
     }
     index = source.indexOf(marker, index + 1);
   }
-  if (functions.size !== 1) throw new Error(`Expected one ${marker} function, found ${functions.size}`);
-  return [...functions.values()][0];
+  return [...functions.values()];
+}
+
+function containingFunction(source, marker, from = 0, to = source.length) {
+  const functions = functionsContainingMarker(source, marker, from, to);
+  if (functions.length !== 1) throw new Error(`Expected one ${marker} function, found ${functions.length}`);
+  return functions[0];
 }
 
 function containingNamedFunction(source, marker, from = 0, to = source.length) {
@@ -383,7 +388,7 @@ function quickChatContract(source, modules) {
   const offset = quick.start;
   const factoryHeader = uniqueMatch(quickText,
     `function (${IDENT})\\((${IDENT}),\\{projectId:${IDENT}=null,projectName:${IDENT}=null,` +
-      `preservePreviousSession:${IDENT}=!1,(?:previewSession:${IDENT},)?\\.\\.\\.${IDENT}\\}=\\{\\}\\)`,
+      `preservePreviousSession:${IDENT}=!1,(?:pageOwnerKey:${IDENT},)?(?:previewSession:${IDENT},)?\\.\\.\\.${IDENT}\\}=\\{\\}\\)`,
     "Quick Chat factory");
   const factory = functionAt(source, offset + factoryHeader.index);
   const scope = escapeRegExp(factoryHeader[2]);
@@ -394,7 +399,7 @@ function quickChatContract(source, modules) {
   const normalizationEnd = escapeRegExp(NORMALIZE_SPAN_END);
   const constructor = uniqueMatch(factory.source,
     `\\((?:${normalizationPrefix})?function\\((${IDENT}),\\{conversationId:${IDENT}=\\(0,${MEMBER}\\)\\(\\),contextSourceThread:${IDENT}=null,` +
-      `projectId:${IDENT}=null,projectName:${IDENT}=null,preservePreviousSession:${IDENT}=!1(?:,previewSession:${IDENT})?\\}=\\{\\}\\)\\{`,
+      `projectId:${IDENT}=null,projectName:${IDENT}=null,preservePreviousSession:${IDENT}=!1(?:,pageOwnerKey:${IDENT})?(?:,previewSession:${IDENT})?\\}=\\{\\}\\)\\{`,
     "Quick Chat session constructor");
   const constructorStart = factory.start + constructor.index + constructor[0].indexOf("function");
   const create = functionAt(source, constructorStart);
@@ -402,9 +407,15 @@ function quickChatContract(source, modules) {
   if (!afterCreate.startsWith(`)(${factoryHeader[2]},{contextSourceThread:`)) {
     throw new Error("Quick Chat session constructor call drifted");
   }
-  const session = uniqueMatch(create.source,
-    `(${IDENT})\\.set\\((${IDENT}),\\{contextSourceThread:${IDENT},conversationId:${IDENT},hasConversation:!1,`,
-    "Quick Chat session atom")[2];
+  const directSession = [...create.source.matchAll(new RegExp(
+    `(${IDENT})\\.set\\((${IDENT}),\\{contextSourceThread:${IDENT},conversationId:${IDENT},hasConversation:!1,`, "gu"))];
+  const helperSession = [...create.source.matchAll(new RegExp(
+    `let ${IDENT}=(${IDENT})\\.get\\((${IDENT})\\);[\\s\\S]{0,300}?\\{contextSourceThread:${IDENT},conversationId:${IDENT},hasConversation:!1,`, "gu"))];
+  const sessionMatches = directSession.length === 1 ? directSession : helperSession;
+  if (sessionMatches.length !== 1) {
+    throw new Error(`Expected one Quick Chat session atom, found ${sessionMatches.length}`);
+  }
+  const session = sessionMatches[0][2];
   const host = uniqueMatch(factory.source, `hostId:${IDENT}\\.get\\((${MEMBER}),${IDENT}\\)`, "source host atom")[1];
   const visibility = uniqueMatch(factory.source,
     `(${IDENT})\\(${scope},!1\\),\\(0,${MEMBER}\\)\\(${scope},\\{action:${MEMBER}\\.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED`,
@@ -466,8 +477,9 @@ function nativeSubmissionContract(source, modules) {
   const followText = moduleSource(source, follow);
   const lock = uniqueMatch(followText, lockPattern, "ChatGPT native submission locks");
   const sendCall = uniqueMatch(followText,
-    `await \\(0,(${IDENT})\\.submitChatGPTCompletion\\)\\(${escapeRegExp(lock[2])},\\{[^{}]*model:` +
-      `${escapeRegExp(lock[9])}\\.slug,[^{}]*thinkingEffort:${escapeRegExp(lock[9])}\\.thinkingEffort,`,
+    `await \\(0,(${IDENT})\\.submitChatGPTCompletion\\)\\(${escapeRegExp(lock[2])},\\{` +
+      `[\\s\\S]{0,1600}?model:${escapeRegExp(lock[9])}\\.slug,` +
+      `[\\s\\S]{0,1600}?thinkingEffort:${escapeRegExp(lock[9])}\\.thinkingEffort,`,
     "ChatGPT native submission call");
   const sendId = requiredModuleId(source, follow, sendCall[1]);
   const sendModule = modules.find((module) => module.id === sendId);
@@ -477,16 +489,34 @@ function nativeSubmissionContract(source, modules) {
     "ChatGPT submission export")[1];
   const send = namedFunction(source, exported, sendModule.start, sendModule.end);
   if (!send.source.includes("Lockdown mode blocks connector approvals") ||
-      !send.source.includes("extraDeveloperInstructions:") || !send.source.includes("messageMetadata:") ||
-      !send.source.includes("requireResponseAcceptance:") || !send.source.includes("isRequestCurrent:")) {
+      !send.source.includes("extraDeveloperInstructions:") || !send.source.includes("messageMetadata:")) {
     throw new Error("ChatGPT submission context contract drifted");
+  }
+  let dispatchModule = sendModule;
+  if (!send.source.includes("requireResponseAcceptance:") || !send.source.includes("isRequestCurrent:")) {
+    const rest = uniqueMatch(send.source, `,\\.\\.\\.(${IDENT})\\}\\)\\{`,
+      "ChatGPT submission rest input")[1];
+    const delegate = uniqueMatch(send.source,
+      `await \\(0,(${IDENT})\\.${IDENT}\\)\\(${escapeRegExp(lock[2])},\\{\\.\\.\\.${escapeRegExp(rest)},`,
+      "ChatGPT submission delegate");
+    const dispatchId = requiredModuleId(source, sendModule, delegate[1]);
+    dispatchModule = modules.find((module) => module.id === dispatchId);
+    if (dispatchModule == null) {
+      throw new Error("ChatGPT dispatch module is not part of the Quick Chat runtime chunk");
+    }
   }
   const blocked = uniqueMatch(send.source, `!${IDENT}&&${IDENT}\\.get\\((${MEMBER})\\)\\)throw new `,
     "ChatGPT submission guard")[1];
-  const dispatch = containingFunction(source, "gizmoEditor??", sendModule.start, sendModule.end);
-  if (!/\.isEventStream&&[A-Za-z_$][\w$]*\.requireResponseAcceptance[^;]{0,100}\?\.resolve\(null\)/u.test(dispatch.source)) {
-    throw new Error("ChatGPT response acceptance contract drifted");
+  // The native sender no longer normalizes gizmoEditor with `??`. Locate the
+  // nested dispatch owner through the unique response-acceptance resolution,
+  // not the same property in the outer sender's argument destructure.
+  const acceptancePattern = /\.isEventStream&&[A-Za-z_$][\w$]*\.requireResponseAcceptance[^;]{0,100}\?\.resolve\(null\)/u;
+  const dispatches = functionsContainingMarker(source, "requireResponseAcceptance", dispatchModule.start, dispatchModule.end)
+    .filter((owner) => acceptancePattern.test(owner.source));
+  if (dispatches.length !== 1) {
+    throw new Error(`Expected one ChatGPT response acceptance function, found ${dispatches.length}`);
   }
+  const [dispatch] = dispatches;
   const reference = (member) => memberReference(source, follow, member, modules);
   return { sendModule, dispatch, send: `${RUNTIME_REQUIRE}(${JSON.stringify(sendId)}).submitChatGPTCompletion`,
     blocked: memberReference(source, sendModule, blocked, modules), status: reference(lock[3]), busy: reference(lock[6]),
