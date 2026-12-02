@@ -136,35 +136,27 @@ function exportedBinding(source, owner, name) {
   return binding.exec(getters[0].slice(name.length + 1))?.[1] ?? null;
 }
 
-// Follow both export getters to find the class constructed by the factory.
+// The current host imports the transport namespace directly from the module
+// that exports the native local transport class.
 function factoryImportsNativeClass(source, factoryOffset, constructorRef, nativeClass, webSocketRef) {
   const modules = readRspackModules(source);
   if (modules == null) return false;
   const factoryModule = [...modules.values()].find(({ start, end }) => start <= factoryOffset && factoryOffset < end);
   if (factoryModule == null) return false;
-  const [factoryBinding, reexportName] = constructorRef.split(".");
+  const [factoryBinding, nativeExport] = constructorRef.split(".");
   const factoryImport = findModuleImport(source, factoryModule, factoryBinding);
   if (factoryImport == null) return false;
   // The current namespace is used only as a qualified reference after import.
   // Another bare occurrence can introduce a shadow binding around the factory.
   const factoryUses = bareBindingOffsets(source, factoryModule.start, factoryModule.end, factoryBinding);
   if (factoryUses.length !== 1 || factoryUses[0] !== factoryImport.bindingOffset) return false;
-  const reexportModule = modules.get(factoryImport.id);
-  if (reexportModule == null) return false;
-  const reexport = exportedBinding(source, reexportModule, reexportName);
-  if (reexport == null) return false;
-  const [nativeBinding, nativeExport] = reexport.split(".");
-  if (nativeExport == null) return false;
-  const nativeImport = findModuleImport(source, reexportModule, nativeBinding);
-  if (nativeImport == null ||
-      hasOtherModuleBindingUses(source, reexportModule, nativeBinding, nativeImport.bindingOffset)) {
-    return false;
-  }
-  const nativeModule = modules.get(nativeImport.id);
+  const nativeModule = modules.get(factoryImport.id);
   if (nativeModule == null || nativeClass.start < nativeModule.start || nativeClass.end >= nativeModule.end ||
+      !";}".includes(source[nativeClass.start - 1]) ||
       !isAtModuleScope(source, nativeModule, nativeClass.start) ||
       exportedBinding(source, nativeModule, nativeExport) !== nativeClass.name ||
-      hasOtherModuleBindingUses(source, nativeModule, nativeClass.name, nativeClass.start + "class ".length)) {
+      bareBindingOffsets(source, nativeModule.start, nativeModule.end, nativeClass.name)
+        .filter((offset) => isAtModuleScope(source, nativeModule, offset)).length !== 1) {
     return false;
   }
   const [webSocketBinding] = webSocketRef.split(".");

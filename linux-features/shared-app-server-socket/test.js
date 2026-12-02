@@ -1720,19 +1720,18 @@ test("attached CLI verifier preserves stock exec and signals", async () => {
 function syntheticCurrentBundle() {
   return [
     '(()=>{var modules={',
-    '1(e,t,r){"use strict";r.d(t,{Local:()=>NativeLocal});var n=r(4);',
+    '1(e,t,r){"use strict";r.d(t,{Ctor:()=>NativeLocal});var n=r(4);',
     'class NativeLocal{connect(){',
     'return new n.Cn({hostConfig:this.options.hostConfig,',
     'websocketUrl:"ws://localhost/rpc",createConnection:()=>null}).connect();}',
     'constructor(options){this.options=options}}},',
-    '2(e,t,r){"use strict";r.d(t,{Ctor:()=>native.Local});var native=r(1);},',
-    '3(e,t,r){var local=r(2);globalThis.create=function(e,h,o){let{isPackaged:p=!1,...rest}=e.options;',
+    '2(e,t,r){var local=r(1);globalThis.create=function(e,h,o){let{isPackaged:p=!1,...rest}=e.options;',
     'return new local.Ctor({...rest,hostConfig:h,getConfigOverrides:async()=>{',
     'let{overrides:a,windowsFrameworkRoot:b}=await o();return(0,x.y)(b),a}})}},',
     '4(e,t){t.Cn=FakeWebSocketTransport}',
     '};function load(id){const exports={};modules[id]({},exports,load);return exports}',
     'load.d=(exports,getters)=>{for(const [key,get] of Object.entries(getters))',
-    'Object.defineProperty(exports,key,{get})};load(3)})();',
+    'Object.defineProperty(exports,key,{get})};load(2)})();',
   ].join("");
 }
 
@@ -1747,7 +1746,7 @@ function writeHostBundles(t, chunks) {
   return { root, buildDir };
 }
 
-test("descriptor patches a renamed host bundle and reuses the native transport across module scopes", async (t) => {
+test("descriptor patches a renamed host bundle and reuses the directly exported native transport", async (t) => {
   const current = syntheticCurrentBundle();
   const unrelated = current.replace("isPackaged:p", "packed:p");
   const { root, buildDir } = writeHostBundles(t, {
@@ -1843,8 +1842,8 @@ test("descriptor rejects incomplete or drifted insertions without changing the h
     current + current,
     current.replace("getConfigOverrides:", "renamedField:"),
     current.replace('websocketUrl:"ws://localhost/rpc"', 'websocketUrl:"ws://different/rpc"'),
-    current.replace("Ctor:()=>native.Local", "Ctor:()=>function(options){return new native.Local(options)}"),
-    current.replace("Local:()=>NativeLocal", "Local:()=>function(options){return new NativeLocal(options)}"),
+    current.replace("Ctor:()=>NativeLocal", "Ctor:()=>function(options){return new NativeLocal(options)}"),
+    current.replace("Ctor:()=>NativeLocal", "Other:()=>NativeLocal"),
     patched.replace(patchedCall, "return new local.Ctor("),
     patched.replace("class CodexLinuxSharedAppServerSocketTransport", "class IncompleteTransport"),
     patched.replace("static createLinuxSharedSocket", "static incompleteMethod"),
@@ -1914,7 +1913,7 @@ test("descriptor rejects method-local, shadowed, and reassigned transport bindin
   const factoryShadowedByParameter = current
     .replace("globalThis.create=function", "register(local);function register(local){globalThis.create=function")
     .replace("return(0,x.y)(b),a}})}},", "return(0,x.y)(b),a}})}}},");
-  const barrelBindingReassigned = current.replace("var native=r(1);", "var native=r(1);native=r(1);");
+  const factoryBindingReassigned = current.replace("var local=r(1);", "var local=r(1);local=r(1);");
   const [{ apply }] = descriptors;
   const { root, buildDir } = writeHostBundles(t, {});
   const host = path.join(buildDir, "host.js");
@@ -1922,7 +1921,7 @@ test("descriptor rejects method-local, shadowed, and reassigned transport bindin
     adapterMovedIntoMethod,
     adapterShadowedByParameter,
     factoryShadowedByParameter,
-    barrelBindingReassigned,
+    factoryBindingReassigned,
   ]) {
     assert.notEqual(source, current);
     assert.doesNotThrow(() => new vm.Script(source));

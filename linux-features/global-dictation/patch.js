@@ -181,7 +181,7 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
 
     replace(
       new RegExp(
-        `function (${IDENT})\\((${IDENT})\\)\\{(?=if\\(${platformIs("win32")}&&${IDENT}\\(\\2\\)\\)return[\\s\\S]{0,220}?;let ${IDENT}=${IDENT}\\(\\2,process\\.platform,\\{allowUnmodified:!0\\}\\))`,
+        `function (${IDENT})\\((${IDENT})\\)\\{(?=[\\s\\S]{0,160}?if\\(${platformIs("win32")}&&${IDENT}\\(\\2\\)\\)return[\\s\\S]{0,220}?;let ${IDENT}=${IDENT}\\(\\2,process\\.platform,\\{allowUnmodified:!0\\}\\))`,
         "u",
       ),
       (_original, functionName, accelerator) =>

@@ -92,7 +92,7 @@ test("patches the utility fork only at a unique current anchor", () => {
 });
 
 test("keeps non-bridged spawn failures synchronous and rejects bridged connect failures", async () => {
-  const host = 'this.options.hostConfig.id;process.parentPort.on("message",e=>{});constructor(e,t){this.options=e,this.ioStatsTracker=t,this.stdoutMessageReader=null,this.spawnProcess()}spawnProcess(){let e=this.options.spawnCommand??this.options.executablePath,t=h.K.resolve(e,{env:this.options.env})??e,r=this.options.spawnArgs??this.options.args,i=(0,n.spawn)(t,r,{stdio:["pipe","pipe","pipe"],env:this.options.env,cwd:this.options.cwd});if(!i.pid)throw Error(`Failed to spawn Codex CLI`)};let n="local"===this.options.hostConfig.kind&&null==t.spawnCommand&&null==this.options.startupCommand?await this.options.getAppServerArgs?.(t.executablePath):void 0;return this.kind="stdio",new G({...t,args:[...t.args,...n??[]]},this.ioStatsTracker)';
+  const host = 'this.options.hostConfig.id;process.parentPort.on("message",e=>{});constructor(e,t){this.options=e,this.ioStatsTracker=t,this.stdoutMessageReader=null,this.spawnProcess()}spawnProcess(){let e=this.options.spawnCommand??this.options.executablePath,t=p.K.resolve(e,{env:this.options.env})??e,r=this.options.spawnArgs??this.options.args,i=(0,n.spawn)(t,r,{stdio:["pipe","pipe","pipe"],env:this.options.env,cwd:this.options.cwd});if(!i.pid)throw Error(`Failed to spawn Codex CLI`)};let n="local"===this.options.hostConfig.kind&&null==t.spawnCommand&&null==this.options.startupCommand?await this.options.getAppServerArgs?.(t.executablePath):void 0;return this.kind="stdio",new Q({...t,args:[...t.args,...n??[]]},this.ioStatsTracker)';
   const patched = patchHost(host);
   assert.ok(patched);
   assert.match(patched, /bridge-utility\.js/);
@@ -105,11 +105,11 @@ test("keeps non-bridged spawn failures synchronous and rejects bridged connect f
   const bridge = { spawn: async () => { bridgeCalls++; throw failure; } };
   const load = (name) => name === "node:path" ? { join: () => "bridge" } : bridge;
   const connectionFailure = Error("Failed to spawn Codex CLI");
-  const G = class { constructor() { throw connectionFailure; } };
-  const connect = new Function("t", "G", "h", "require", `return (async function(){${body}}).call(this)`); // eslint-disable-line no-new-func
+  const Q = class { constructor() { throw connectionFailure; } };
+  const connect = new Function("t", "Q", "p", "require", `return (async function(){${body}}).call(this)`); // eslint-disable-line no-new-func
   const launch = { executablePath: "/codex", args: [], env: {} };
   const invoke = (hostConfig, options = {}, overrides = {}) => connect.call(
-    { options: { hostConfig, ...options } }, { ...launch, ...overrides }, G, { K: { resolve: () => null } }, load,
+    { options: { hostConfig, ...options } }, { ...launch, ...overrides }, Q, { K: { resolve: () => null } }, load,
   );
   for (const [hostConfig, options, overrides] of [
     [{ kind: "ssh", id: "local" }, {}, {}],
@@ -121,7 +121,7 @@ test("keeps non-bridged spawn failures synchronous and rejects bridged connect f
   await assert.rejects(invoke({ kind: "local", id: "local" }), (error) => error === failure);
   assert.equal(bridgeCalls, 1);
   for (const [before, after] of [
-    ['h.K.resolve(e,{env:this.options.env})', 'h.X.resolve(e,{env:this.options.env})'],
+    ['p.K.resolve(e,{env:this.options.env})', 'p.X.resolve(e,{env:this.options.env})'],
     ['this.options.startupCommand?', 'this.options.renamedStartup?'],
     ['this.options.hostConfig.kind&&null==t.spawnCommand', 'this.options.hostConfig.type&&null==t.spawnCommand'],
     ['this.spawnProcess()', 'this.spawnChanged()'],

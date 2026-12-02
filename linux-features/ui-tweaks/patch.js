@@ -71,7 +71,7 @@ function currentReasoningLabelsDescriptor() {
 
 function currentUiFontSizeDescriptor() {
   const legacy = uiFontSize.descriptors[0];
-  const expected = { build: 6, webview: 2 };
+  const expected = { build: 4, webview: 2 };
   return {
     ...legacy,
     apply(extractedDir, context) {

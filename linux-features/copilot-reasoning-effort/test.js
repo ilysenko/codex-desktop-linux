@@ -54,7 +54,7 @@ function currentFilteredCopilotReasoningEffortModelListFixture() {
 
 function currentCopilotReasoningEffortDropdownFixture() {
   return [
-    'function composer(){let ov=lock,n4=[{model:{model:nH},disabledReason:null}],oy=nc?.authMethod==="copilot"||n4?.find(e=>{let{model:l}=e;return l.model===nH})?.disabledReason!=null,ts=ov||"error"===nV,tr=ov||oy||n_?.lockedReasoningEffort!=null;return(0,r.jsx)(M,{modelOptionsDisabled:ts,reasoningEffortDisabled:tr,showReasoningEffortControls:!0})}',
+    'function composer(){let ov=lock,n4=[{model:{model:nH},disabledReason:null}],oy=nc?.authMethod==="copilot"||n4?.find(e=>{let{model:l}=e;return l.model===nH})?.disabledReason!=null,ts=ov||"error"===nV;return(0,r.jsx)(M,{modelOptionsDisabled:ts,reasoningEffortDisabled:ov||oy,showReasoningEffortControls:!0})}',
     "function unrelatedGate(){let q=a&&b&&!0;return q}",
   ].join("");
 }
@@ -204,8 +204,7 @@ test("allows Copilot auth to use the current app effort controls", () => {
   );
 
   assert.match(dropdownPatched, /oy=\/\*codexLinuxCopilotReasoningEffortUi\*\/n4\?\.find/);
-  assert.match(dropdownPatched, /tr=ov\|\|oy\|\|/);
-  assert.match(dropdownPatched, /reasoningEffortDisabled:tr/);
+  assert.match(dropdownPatched, /reasoningEffortDisabled:ov\|\|oy/);
   assert.doesNotMatch(dropdownPatched, /authMethod==="copilot"/);
   assert.match(dropdownPatched, /let q=a&&b&&!0;/);
   assert.match(slashPatched, /let H=j&&R&&!0\/\*codexLinuxCopilotReasoningEffortUi\*\/;/);
@@ -220,9 +219,9 @@ test("allows Copilot auth to use the current app effort controls", () => {
 test("dropdown gate that no longer reaches the dropdown is rejected byte-identically", () => {
   const base = currentCopilotReasoningEffortDropdownFixture();
   const cases = [
-    [base.replace("tr=ov||oy||", "tr=ov||z||"), /dropdown gate/],
-    [base.replace("reasoningEffortDisabled:tr", "effortDisabled:tr"), /dropdown gate/],
-    [base.replace("tr=ov||oy||", "tr=ov||oy||").replace("ts=ov||", "ts=ov||oy||"), /dropdown gate/],
+    [base.replace("reasoningEffortDisabled:ov||oy", "reasoningEffortDisabled:ov||z"), /dropdown gate/],
+    [base.replace("reasoningEffortDisabled:ov||oy", "effortDisabled:ov||oy"), /dropdown gate/],
+    [base.replace("modelOptionsDisabled:ts", "modelOptionsDisabled:ts,other:{reasoningEffortDisabled:ov||oy}"), /duplicate/],
     [base.replace('nc?.authMethod==="copilot"||', ""), /reasoning effort gate/],
     [base + base, /duplicate current compiled Copilot reasoning effort gates/],
   ];

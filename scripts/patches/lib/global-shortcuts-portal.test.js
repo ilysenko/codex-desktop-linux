@@ -37,7 +37,7 @@ test("shared backend fails closed for missing and ambiguous lifecycle anchors", 
     assert.throws(() => installPortalBackend(input));
   }
   const misleading = "function unrelated(e){if(wrongCheck(e)||otherCheck(e))return;}" + source;
-  assert.equal(registrationContract(misleading).bareModifier, "Rk");
+  assert.equal(registrationContract(misleading).bareModifier, "uV");
   const retiredWithoutRegistrationCallback = source.replace(
     "o=null==i?t:{onRegistrationChanged:t.onRegistrationChanged,onPressed:",
     "o=null==i?t:{onPressed:",
