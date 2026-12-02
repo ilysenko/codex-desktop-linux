@@ -397,8 +397,9 @@ pub(crate) fn validate_text_with_keymap(keymap: &[u8], text: &str) -> Result<()>
     bytes.push(0);
     let map = Keymap::parse(bytes)?;
     let groups = map.first_levels(Instant::now() + READ_TIMEOUT)?;
-    let keysyms = crate::remote_desktop::keysyms_for_text(text)?;
-    validate_groups(text, &keysyms, &groups)
+    let text = crate::remote_desktop::fold_crlf(text);
+    let keysyms = crate::remote_desktop::keysyms_for_text(&text)?;
+    validate_groups(&text, &keysyms, &groups)
 }
 
 #[cfg(test)]

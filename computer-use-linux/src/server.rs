@@ -13,7 +13,7 @@ use crate::diagnostics::{
 use crate::diagnostics_cache::DiagnosticsCache;
 use crate::gnome_extension::{setup_window_targeting_report, WindowTargetingSetupReport};
 use crate::remote_desktop::{
-    click as portal_click, drag as portal_drag, keysyms_for_text, press_key_chord,
+    click as portal_click, drag as portal_drag, fold_crlf, keysyms_for_text, press_key_chord,
     press_keycode_chord, scroll as portal_scroll, start_portal_keyboard_session,
     start_portal_pointer_session, type_text_with_keysyms, InputOperationGuard, PointerButton,
     PortalKey, PortalKeyboardSession, PortalPointerSession, PortalRefusal, ScrollDirection,
@@ -4321,11 +4321,12 @@ impl ComputerUseLinux {
                     .portal_keyboard_target(&window_target, focus.as_ref())
                     .await
                     .map_err(|error| format!("{error:#}"))?;
-                let keysyms = keysyms_for_text(&params.text)
+                let text = fold_crlf(&params.text);
+                let keysyms = keysyms_for_text(&text)
                     .map_err(|error| format!("Literal text was not sent: {error:#}"))?;
                 if self.is_gnome_wayland_session() {
                     if let Err(error) =
-                        crate::keyboard_keymap::validate_gnome_text(&params.text, &keysyms).await
+                        crate::keyboard_keymap::validate_gnome_text(&text, &keysyms).await
                     {
                         let message = format!("Literal text was not sent: {error:#}");
                         if let Some(missing) = atspi_fallback_trigger(&error) {
