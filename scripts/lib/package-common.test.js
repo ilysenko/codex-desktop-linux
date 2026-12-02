@@ -235,7 +235,11 @@ test("Chronicle-only packaging retains the shared backend for updater rebuilds",
 });
 
 const shortcutPatchIds = {
-  "global-dictation": ["linux-global-dictation-main-process", "linux-global-dictation-settings"],
+  "global-dictation": [
+    "linux-global-dictation-main-process",
+    "linux-global-dictation-hyprland-overlay",
+    "linux-global-dictation-settings",
+  ],
   "wayland-global-shortcuts": ["wayland-global-shortcuts-actions"],
 };
 

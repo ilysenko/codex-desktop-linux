@@ -311,7 +311,7 @@ test("Community profile isolation is validated alone against the signed package"
   const signedBaseline = job(workflow, "signed-baseline");
   assert.match(
     signedBaseline,
-    /Test profile isolation, Computer Use and account menu against the signed bundle/,
+    /Test profile isolation, Computer Use, account menu and Global Dictation against the signed bundle/,
   );
   assert.match(
     signedBaseline,
@@ -336,9 +336,13 @@ test("Community profile isolation is validated alone against the signed package"
     "linux-features/computer-use-linux/current-signed.test.js",
     "linux-features/computer-use-linux/native-applications.test.js",
     "linux-features/account-switcher/test.js",
+    "linux-features/global-dictation/test.js",
   ]) {
     assert.ok(testPaths.includes(file), `${file} must run in the signed baseline`);
   }
+  assert.match(signedBaseline, /Build Global Dictation alone from the signed package/);
+  assert.match(signedBaseline, /runs-on: .*matrix\.architecture == 'arm64'.*'ubuntu-24\.04-arm'/);
+  assert.match(signedBaseline, /--require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay/);
 });
 
 test("official Linux metadata expires after seven days", () => {
