@@ -3,6 +3,10 @@
 const identifier = "[A-Za-z_$][\\w$]*";
 const dockIconResourceHelper = "codexLinuxDockIconResourcePath";
 const dockIconPatchMarker = "codexLinuxDockIcon";
+const DOCK_ICON_WEBVIEW_ASSET_NEEDLES = Object.freeze([
+  'queryKey:["dock-icon-previews"]',
+  "getDockIconPreviews?.()",
+]);
 
 function matches(source, pattern) {
   if (typeof source !== "string") return [];
@@ -69,6 +73,79 @@ function dockIconConfig(context) {
 
 function dockIconEnabled(context) {
   return dockIconConfig(context).enabled === true;
+}
+
+// The preview query is duplicated into the settings route and its lazy chunk.
+// Match the complete query/visibility pair by behavior, then require the
+// minified query, atom and store aliases to agree before extending Linux.
+function dockIconPreviewQueryPattern() {
+  return new RegExp(
+    `(?<query>${id})=\\(0,(?<atom>${id})\\.${id}\\)\\((?<store>${id}\\.${id}),\\(\\)=>\\(\\{` +
+      'queryKey:\\["dock-icon-previews"\\],queryFn:async\\(\\)=>\\{' +
+      `let (?<preview>${id})=(?<services>${id})\\.appServices\\.appInfo\\.getDockIconPreviews\\?\\.\\(\\);` +
+      `return null==\\k<preview>\\?null:\\(0,(?<serializer>${id})\\.${id}\\)\\(\\k<preview>\\)\\},` +
+      `networkMode:"always",staleTime:(?<time>${id})\\.${id}\\.INFINITE,gcTime:1/0\\}\\)\\)`,
+    "g",
+  );
+}
+
+function dockIconVisibilityPattern(patched) {
+  const platformGate = patched
+    ? `!\\["macOS","linux"\\]\\.includes\\(\\k<get>\\((?<platform>${id}\\.${id})\\)\\)`
+    : `"macOS"!==\\k<get>\\((?<platform>${id}\\.${id})\\)`;
+  return new RegExp(
+    `(?<result>${id})=\\(0,(?<atom>${id})\\.${id}\\)\\((?<store>${id}\\.${id}),` +
+      `\\(\\{get:(?<get>${id})\\}\\)=>\\{if\\("prod"===(?<flavor>${id}\\.${id})\\.Agent\\|\\|${platformGate}\\)return null;` +
+      `let\\{data:(?<data>${id}),isPending:(?<pending>${id})\\}=\\k<get>\\((?<query>${id})\\);` +
+      `return \\k<pending>\\?void 0:\\k<data>\\?\\?null\\}\\)`,
+    "g",
+  );
+}
+
+function dockIconWebviewContract(source) {
+  if (typeof source !== "string" ||
+      DOCK_ICON_WEBVIEW_ASSET_NEEDLES.some((needle) => !source.includes(needle))) {
+    return { state: "drifted" };
+  }
+  const queries = matches(source, dockIconPreviewQueryPattern());
+  const current = matches(source, dockIconVisibilityPattern(false));
+  const patched = matches(source, dockIconVisibilityPattern(true));
+  const visibility = current[0] ?? patched[0];
+  const aliasesAgree = queries.length === 1 && visibility != null &&
+    queries[0].groups.query === visibility.groups.query &&
+    queries[0].groups.atom === visibility.groups.atom &&
+    queries[0].groups.store === visibility.groups.store;
+  if (aliasesAgree && current.length === 1 && patched.length === 0) {
+    return { state: "current", match: current[0] };
+  }
+  if (aliasesAgree && current.length === 0 && patched.length === 1) {
+    return { state: "patched" };
+  }
+  return { state: "drifted" };
+}
+
+function applyDockIconWebviewPatch(source, context) {
+  if (!dockIconEnabled(context)) return source;
+  const contract = dockIconWebviewContract(source);
+  if (contract.state === "patched") return source;
+  if (contract.state !== "current") {
+    console.warn(
+      "WARN: Could not find the unique current Dock icon preview visibility contract - skipping Dock icon webview patch",
+    );
+    return source;
+  }
+  const { get, platform } = contract.match.groups;
+  const currentGate = `"macOS"!==${get}(${platform})`;
+  const patchedGate = `!["macOS","linux"].includes(${get}(${platform}))`;
+  const replacement = contract.match[0].replace(currentGate, patchedGate);
+  const result = replaceMatch(source, contract.match, replacement);
+  if (dockIconWebviewContract(result).state !== "patched") {
+    console.warn(
+      "WARN: Could not validate the complete Dock icon webview patch - leaving the asset unchanged",
+    );
+    return source;
+  }
+  return result;
 }
 
 function replaceMatch(source, match, replacement) {
@@ -184,11 +261,25 @@ const descriptors = [
     enabled: dockIconEnabled,
     apply: applyDockIconMainPatch,
   },
+  {
+    id: "appearance-dock-icon-settings-row",
+    phase: "webview-asset",
+    order: 20_950,
+    ciPolicy: "optional",
+    enabled: dockIconEnabled,
+    assetNeedles: DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+    missingDescription: "current Dock icon preview visibility bundles",
+    skipDescription: "Dock icon settings row patch",
+    apply: applyDockIconWebviewPatch,
+  },
 ];
 
 module.exports = {
+  DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+  applyDockIconWebviewPatch,
   applyDockIconMainPatch,
   descriptors,
   dockIconConfig,
   dockIconEnabled,
+  dockIconWebviewContract,
 };

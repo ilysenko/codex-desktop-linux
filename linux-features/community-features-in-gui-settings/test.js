@@ -22,6 +22,7 @@ const { gentooFeaturePlan, validateGentooFeatureSnapshot,
   renderGentooEbuild } = require("../../scripts/lib/gentoo-feature-support.js");
 const { applyExtractedAppPatchDescriptors } = require("../../scripts/patches/engine.js");
 const { createPatchReport, enabledFeatureFailuresFromReport } = require("../../scripts/lib/patch-report.js");
+const { dockIconWebviewContract } = require("../ui-tweaks/patches/dock-icon.js");
 
 function temporary(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "community-features-in-gui-settings-test-"));
@@ -697,7 +698,7 @@ test("signed General settings chunk composes every Linux settings insertion in b
   ];
   const markers = [`function ${UI}(`, "function codexLinuxStartMinimizedSetting(", "function codexLinuxReasoningVisibilitySetting(",
     "codex-linux-read-aloud-settings-mount", "codexLinuxManualFontInput",
-    "codexLinuxUiTweaksSuggestedPromptsSettingsEligible"];
+    "codexLinuxUiTweaksSuggestedPromptsSettingsEligible", '["macOS","linux"].includes'];
   for (const order of [steps, [...steps].reverse()]) {
     // Only the settings chunk is copied; one synthetic locale catalog satisfies
     // the translation steps of the start-minimized and reasoning rows.
@@ -716,7 +717,7 @@ test("signed General settings chunk composes every Linux settings insertion in b
       for (const step of order) step(app);
       assert.equal(fs.readFileSync(path.join(app, "webview", "assets", name), "utf8"), patched);
       for (const marker of markers) assert.ok(patched.includes(marker), marker);
-      assert.match(patched, /return"macOS"!==([\w$]+)&&"linux"!==\1/);
+      assert.equal(dockIconWebviewContract(patched).state, "patched");
       assert.equal(patched.split(`(0,${nativeContract.jsx}.jsx)(${UI},{})`).length, 2);
       const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: patched, encoding: "utf8" });
       assert.equal(check.status, 0, check.stderr);

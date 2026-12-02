@@ -16,10 +16,14 @@ const {
   stageEnabledLinuxFeatureInstall,
 } = require("../../scripts/lib/linux-features.js");
 const {
+  DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+  applyDockIconWebviewPatch,
   applyDockIconMainPatch,
   descriptors,
   dockIconEnabled,
+  dockIconWebviewContract,
 } = require("./patches/dock-icon.js");
+const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
 
 // Current official rspack/SWC main-process shape: Dock icon ownership lives in
 // the unified window manager and its macOS appearance observer.
@@ -46,6 +50,13 @@ const currentTraySource =
   'let U9=null,K9=!1;async function q9(e){let t=e.buildFlavor,n=await r8e(t,e.repoRoot),i=new d.Tray(n.defaultIcon,"win32"===process.platform&&d.app.isPackaged?function(e){switch(e){case o.i.Prod:return"tray-guid"}}(t):void 0);if(!K9)return i.destroy(),null;let a=new z0e(i,e.onOpenMainWindow);return(U9=a,await a.waitForReady()&&U9===a)?a:(U9===a&&(U9=null,a.destroy()),null)}';
 
 const currentMainSource = currentAppInfoSource + currentRuntimeSource + currentTraySource;
+const currentWebviewSource = [
+  'let c=(0,a.RD)(l.u,()=>({queryKey:["dock-icon-previews"],queryFn:async()=>{',
+  'let e=o.appServices.appInfo.getDockIconPreviews?.();return null==e?null:(0,r.P)(e)},',
+  'networkMode:"always",staleTime:d.D.INFINITE,gcTime:1/0})),',
+  'u=(0,a.un)(l.u,({get:e})=>{if("prod"===s.x1u.Agent||"macOS"!==e(n.IU))return null;',
+  'let{data:t,isPending:i}=e(c);return i?void 0:t??null});',
+].join("");
 const retiredMainSource = currentAppInfoSource + [
   'function oldDock({isMacOS:_,repoRoot:h}){let D=(0,g.join)(h,"electron","src","icons"),',
   'L=e=>{if("app-default"!==e)return;d.app.dock?.setIcon(d.nativeImage.createEmpty())};return _?L:()=>{}}',
@@ -171,17 +182,60 @@ test("Dock icon descriptors remain disabled until the nested tweak is enabled", 
     const dockDescriptors = loadLinuxFeaturePatchDescriptors().filter((descriptor) =>
       descriptor.id.includes(":appearance-dock-icon-"),
     );
-    assert.equal(dockDescriptors.length, 1);
+    assert.deepEqual(
+      dockDescriptors.map((descriptor) => descriptor.id),
+      [
+        "feature:ui-tweaks:appearance-dock-icon-main-process",
+        "feature:ui-tweaks:appearance-dock-icon-settings-row",
+      ],
+    );
     assert.equal(dockDescriptors.every((descriptor) => descriptor.enabled({}) === false), true);
   });
   withFeatureConfig(dockConfig(true), () => {
     const dockDescriptors = loadLinuxFeaturePatchDescriptors().filter((descriptor) =>
       descriptor.id.includes(":appearance-dock-icon-"),
     );
-    assert.equal(dockDescriptors.length, 1);
+    assert.equal(dockDescriptors.length, 2);
     assert.equal(dockDescriptors.every((descriptor) => descriptor.enabled({}) === true), true);
   });
   assert.equal(dockIconEnabled({}), false);
+});
+
+test("webview patch exposes Dock previews on Linux through the complete semantic owner", () => {
+  const context = { feature: { manifest: require("./feature.json"), settings: { tweaks: {
+    appearance: { dockIcon: { enabled: true } },
+  } } } };
+  assert.equal(dockIconWebviewContract(currentWebviewSource).state, "current");
+  const patched = applyDockIconWebviewPatch(currentWebviewSource, context);
+  assert.notEqual(patched, currentWebviewSource);
+  assert.equal(dockIconWebviewContract(patched).state, "patched");
+  assert.match(patched, /!\["macOS","linux"\]\.includes\(e\(n\.IU\)\)/);
+  assert.equal(applyDockIconWebviewPatch(patched, context), patched);
+  assert.equal(applyDockIconWebviewPatch(currentWebviewSource, {
+    feature: { manifest: require("./feature.json") },
+  }), currentWebviewSource);
+});
+
+test("webview patch rejects missing, duplicate, mixed, and cross-owner contracts byte-identically", () => {
+  const context = { feature: { manifest: require("./feature.json"), settings: { tweaks: {
+    appearance: { dockIcon: { enabled: true } },
+  } } } };
+  const patched = applyDockIconWebviewPatch(currentWebviewSource, context);
+  const drifted = [
+    currentWebviewSource.replace('queryKey:["dock-icon-previews"]', 'queryKey:["changed"]'),
+    currentWebviewSource.replace("getDockIconPreviews?.()", "getChangedPreviews?.()"),
+    currentWebviewSource.replace('"macOS"!==e(n.IU)', '"changed"!==e(n.IU)'),
+    currentWebviewSource.replace("=e(c);return", "=e(otherQuery);return"),
+    currentWebviewSource.replace("u=(0,a.un)(l.u", "u=(0,other.un)(l.u"),
+    currentWebviewSource + currentWebviewSource,
+    currentWebviewSource + patched,
+  ];
+  for (const source of drifted) {
+    const result = captureWarns(() => applyDockIconWebviewPatch(source, context));
+    assert.equal(result.value, source);
+    assert.equal(dockIconWebviewContract(source).state, "drifted");
+    assert.match(result.warnings.join("\n"), /unique current Dock icon preview visibility contract/);
+  }
 });
 
 test("ui-tweaks keeps the Dock cleanup hook staged while the nested tweak is disabled", () => {
@@ -351,7 +405,7 @@ test("main patch rejects drift at every official-package insertion point byte-id
   assert.equal(captureWarns(() => applyDockIconMainPatch(duplicate)).value, duplicate);
 });
 
-test("main and settings repairs apply to unique semantic anchors in the signed bundle", {
+test("main and settings repairs apply to the signed bundle through semantic anchors", {
   skip: process.env.CODEX_SIGNED_EXTRACTED_APP == null,
 }, () => {
   const extractedApp = process.env.CODEX_SIGNED_EXTRACTED_APP;
@@ -377,6 +431,23 @@ test("main and settings repairs apply to unique semantic anchors in the signed b
   assert.equal(applyDockIconMainPatch(mainPatched), mainPatched);
   assert.match(mainPatched, /function codexLinuxDockIconResourcePath/);
   assert.match(mainPatched, /var codexLinuxDockIcon=1/);
+
+  const settingsCandidates = findWebviewAssetsContaining(
+    extractedApp,
+    DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+  );
+  assert.equal(settingsCandidates.length, 2, "expected both signed Dock preview visibility owners");
+  const context = { feature: { manifest: require("./feature.json"), settings: { tweaks: {
+    appearance: { dockIcon: { enabled: true } },
+  } } } };
+  for (const assetName of settingsCandidates) {
+    const source = fs.readFileSync(path.join(extractedApp, "webview", "assets", assetName), "utf8");
+    assert.equal(dockIconWebviewContract(source).state, "current", assetName);
+    const patched = applyDockIconWebviewPatch(source, context);
+    assert.notEqual(patched, source, assetName);
+    assert.equal(dockIconWebviewContract(patched).state, "patched", assetName);
+    assert.equal(applyDockIconWebviewPatch(patched, context), patched, assetName);
+  }
 
   const { root, install, result } = runStage();
   try {
