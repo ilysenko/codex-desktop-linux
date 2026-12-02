@@ -160,6 +160,16 @@ resolve_asar_command() {
     printf '%s\n' "$asar_cli"
 }
 
+stage_repacked_asar() {
+    local packed="$1"
+    local destination="$2"
+    mv "$packed" "$destination"
+    remove_tree_safely "$destination.unpacked"
+    if [ -d "$packed.unpacked" ]; then
+        mv "$packed.unpacked" "$destination.unpacked"
+    fi
+}
+
 patch_asar() {
     local app_dir="$1"
     local resources_dir="$app_dir/resources"
@@ -255,11 +265,7 @@ NODE
         "${asar_pack_command[@]}"
         "${asar_command[@]}" list --is-pack "$WORK_DIR/app.asar" > "$WORK_DIR/app.asar.output-layout"
         node "$SCRIPT_DIR/scripts/patches/lib/asar-layout.js" verify "$WORK_DIR/app.asar.upstream-layout" "$WORK_DIR/app.asar.output-layout"
-        mv "$WORK_DIR/app.asar" "$app_asar"
-        if [ -d "$WORK_DIR/app.asar.unpacked" ]; then
-            remove_tree_safely "$resources_dir/app.asar.unpacked"
-            mv "$WORK_DIR/app.asar.unpacked" "$resources_dir/app.asar.unpacked"
-        fi
+        stage_repacked_asar "$WORK_DIR/app.asar" "$app_asar"
     fi
     if [ "$webview_changed" = true ]; then
         node "$SCRIPT_DIR/scripts/patches/lib/asar-layout.js" \
@@ -272,7 +278,7 @@ NODE
         "${asar_pack_command[@]}"
         "${asar_command[@]}" list --is-pack "$WORK_DIR/webview.asar" > "$WORK_DIR/webview.asar.output-layout"
         node "$SCRIPT_DIR/scripts/patches/lib/asar-layout.js" verify "$WORK_DIR/webview.asar.upstream-layout" "$WORK_DIR/webview.asar.output-layout"
-        mv "$WORK_DIR/webview.asar" "$webview_asar"
+        stage_repacked_asar "$WORK_DIR/webview.asar" "$webview_asar"
     fi
     patched_sha="$(sha256sum "$app_asar" | awk '{print $1}')"
     patched_webview_sha="$(sha256sum "$webview_asar" | awk '{print $1}')"
