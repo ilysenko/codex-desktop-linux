@@ -268,8 +268,9 @@ jobs:
       - name: Build Global Dictation alone from the signed package
         run: |
           set -euo pipefail
-          build_dir="$(mktemp -d)"
+          build_dir="$(mktemp -d "$RUNNER_TEMP/global-dictation.XXXXXX")"
           trap 'rm -rf "$build_dir"' EXIT
+          export TMPDIR="$RUNNER_TEMP"
           export CODEX_LINUX_FEATURES_CONFIG="$build_dir/features.json"
           export CODEX_INSTALL_DIR="$build_dir/app"
           printf '%s\n' '{"enabled":["global-dictation"]}' > "$CODEX_LINUX_FEATURES_CONFIG"

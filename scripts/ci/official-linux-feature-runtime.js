@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -38,25 +39,78 @@ function extractAsar(archive, destination) {
   }
 }
 
-function ensureExtractedOfficialWebview(extractedAsar, appRoot, extractor = extractAsar) {
+function officialFeatureScratchRoot(env = process.env, home = os.homedir()) {
+  const cacheHome = env.XDG_CACHE_HOME || path.join(home, ".cache");
+  const root = path.resolve(cacheHome, "codex-desktop-dev");
+  fs.mkdirSync(root, { recursive: true });
+  return root;
+}
+
+function makeOfficialFeatureScratchDirectory(prefix, options = {}) {
+  const root = options.root ?? officialFeatureScratchRoot(options.env, options.home);
+  fs.mkdirSync(root, { recursive: true });
+  return fs.mkdtempSync(path.join(root, prefix));
+}
+
+function safeTreeManifest(root) {
+  const entries = [];
+  const visit = (directory, relativeDirectory = "") => {
+    const children = fs.readdirSync(directory, { withFileTypes: true })
+      .sort((left, right) => left.name.localeCompare(right.name, "en"));
+    for (const entry of children) {
+      const relative = path.join(relativeDirectory, entry.name);
+      const absolute = path.join(directory, entry.name);
+      const stat = fs.lstatSync(absolute);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Official webview tree contains an unsafe symlink: ${absolute}`);
+      }
+      if (stat.isDirectory()) {
+        entries.push([relative, "directory"]);
+        visit(absolute, relative);
+      } else if (stat.isFile()) {
+        entries.push([
+          relative,
+          "file",
+          crypto.createHash("sha256").update(fs.readFileSync(absolute)).digest("hex"),
+        ]);
+      } else {
+        throw new Error(`Official webview tree contains an unsupported entry: ${absolute}`);
+      }
+    }
+  };
+  visit(root);
+  return entries;
+}
+
+function ensureExtractedOfficialWebview(
+  extractedAsar,
+  appRoot,
+  extractor = extractAsar,
+  scratchOptions = {},
+) {
   const extractedRoot = path.resolve(extractedAsar);
   const webview = path.join(extractedRoot, "webview");
   const existing = fs.lstatSync(webview, { throwIfNoEntry: false });
-  if (existing != null) {
-    if (!existing.isDirectory() || existing.isSymbolicLink()) {
-      throw new Error(`Extracted official webview root is unsafe: ${webview}`);
-    }
-    return false;
+  if (existing != null && (!existing.isDirectory() || existing.isSymbolicLink())) {
+    throw new Error(`Extracted official webview root is unsafe: ${webview}`);
   }
 
   const archive = path.join(appRoot, "resources", "webview.asar");
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "codex-official-webview-"));
+  const temporary = makeOfficialFeatureScratchDirectory("official-webview-", scratchOptions);
   try {
     extractor(archive, temporary);
     const stagedWebview = path.join(temporary, "webview");
     const stagedStat = fs.lstatSync(stagedWebview, { throwIfNoEntry: false });
     if (!stagedStat?.isDirectory() || stagedStat.isSymbolicLink()) {
       throw new Error("Verified webview.asar is missing a safe webview root");
+    }
+    if (existing != null) {
+      const expected = safeTreeManifest(stagedWebview);
+      const actual = safeTreeManifest(webview);
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+        throw new Error("Existing extracted webview does not match the verified webview.asar");
+      }
+      return false;
     }
     fs.cpSync(stagedWebview, webview, { recursive: true, errorOnExist: true });
     return true;
@@ -84,6 +138,8 @@ function resolveOfficialAppRoot(extractedAsar, explicitAppRoot) {
 
 module.exports = {
   ensureExtractedOfficialWebview,
+  makeOfficialFeatureScratchDirectory,
+  officialFeatureScratchRoot,
   requireSafeOfficialAppRoot,
   resolveOfficialAppRoot,
 };

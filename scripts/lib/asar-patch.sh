@@ -40,6 +40,43 @@ process.exit(valid ? 0 : 1);
 NODE
 }
 
+# Hash an extracted archive tree by relative path, entry type, mode and content.
+# Timestamps are intentionally excluded: archive classification must remain
+# correct on filesystems with coarse mtimes and when clocks move backwards.
+asar_tree_content_digest() {
+    local root="$1"
+    local excluded_root="${2:-}"
+    node - "$root" "$excluded_root" <<'NODE'
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const [root, excludedRoot] = process.argv.slice(2);
+const digest = crypto.createHash("sha256");
+const visit = (directory, relativeDirectory = "") => {
+  const entries = fs.readdirSync(directory, { withFileTypes: true })
+    .sort((left, right) => left.name.localeCompare(right.name, "en"));
+  for (const entry of entries) {
+    const relative = path.join(relativeDirectory, entry.name);
+    if (excludedRoot && (relative === excludedRoot || relative.startsWith(`${excludedRoot}${path.sep}`))) {
+      continue;
+    }
+    const absolute = path.join(directory, entry.name);
+    const stat = fs.lstatSync(absolute);
+    const type = stat.isDirectory() ? "directory" : stat.isFile() ? "file" :
+      stat.isSymbolicLink() ? "symlink" : "unsupported";
+    if (type === "unsupported") throw new Error(`Unsupported extracted ASAR entry: ${absolute}`);
+    digest.update(`${type}\0${relative}\0${stat.mode & 0o777}\0`);
+    if (type === "directory") visit(absolute, relative);
+    else if (type === "file") digest.update(fs.readFileSync(absolute));
+    else digest.update(fs.readlinkSync(absolute));
+    digest.update("\0");
+  }
+};
+visit(path.resolve(root));
+process.stdout.write(digest.digest("hex"));
+NODE
+}
+
 record_patch_report_asar_hashes() {
     local patch_report="$1"
     local upstream_sha="$2"
@@ -138,6 +175,8 @@ patch_asar() {
     local patched_webview_sha
     local app_changed
     local webview_changed
+    local app_tree_before
+    local webview_tree_before
     local -a asar_command
     local -a asar_pack_command
 
@@ -172,8 +211,9 @@ NODE
         cp -a "$resources_dir/app.asar.unpacked/." "$WORK_DIR/app-extracted/"
     fi
 
+    app_tree_before="$(asar_tree_content_digest "$WORK_DIR/app-extracted" webview)"
+    webview_tree_before="$(asar_tree_content_digest "$WORK_DIR/app-extracted/webview")"
     mkdir -p "$(dirname "$patch_report_json")"
-    touch "$WORK_DIR/patch-start"
     node "$SCRIPT_DIR/scripts/patch-linux-window-ui.js" \
         --report-json "$patch_report_json" \
         --enforce-critical \
@@ -182,19 +222,25 @@ NODE
 
     app_changed=false
     webview_changed=false
-    if find "$WORK_DIR/app-extracted" -path "$WORK_DIR/app-extracted/webview" -prune -o -type f -newer "$WORK_DIR/patch-start" -print -quit | grep -q .; then
+    if [ "$(asar_tree_content_digest "$WORK_DIR/app-extracted" webview)" != "$app_tree_before" ]; then
         app_changed=true
     fi
-    if find "$WORK_DIR/app-extracted/webview" -type f -newer "$WORK_DIR/patch-start" -print -quit | grep -q .; then
+    if [ "$(asar_tree_content_digest "$WORK_DIR/app-extracted/webview")" != "$webview_tree_before" ]; then
         webview_changed=true
     fi
 
     if ! patch_report_has_changes "$patch_report_json"; then
+        if [ "$app_changed" = true ] || [ "$webview_changed" = true ]; then
+            error "ASAR contents changed without an applied patch-report entry"
+        fi
         info "No ASAR descriptor changed the current bundle; preserving official app.asar byte-for-byte"
         record_patch_report_asar_hashes "$patch_report_json" "$upstream_sha" "$upstream_sha" true
         record_patch_report_webview_hashes "$patch_report_json" "$upstream_webview_sha" "$upstream_webview_sha" true
         CODEX_PATCH_REPORT_RESOLVED="$patch_report_json"
         return 0
+    fi
+    if [ "$app_changed" = false ] && [ "$webview_changed" = false ]; then
+        error "Patch report recorded applied descriptors without an ASAR content change"
     fi
 
     mv "$WORK_DIR/app-extracted/webview" "$WORK_DIR/webview-extracted/webview"

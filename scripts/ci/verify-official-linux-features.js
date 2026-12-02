@@ -2,7 +2,6 @@
 "use strict";
 
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const {
   discoverLinuxFeatureManifests,
@@ -12,6 +11,7 @@ const { createPatchReport, enabledFeatureFailuresFromReport } = require("../lib/
 const { patchExtractedApp } = require("../patches/runner.js");
 const {
   ensureExtractedOfficialWebview,
+  makeOfficialFeatureScratchDirectory,
   resolveOfficialAppRoot,
 } = require("./official-linux-feature-runtime.js");
 
@@ -29,7 +29,7 @@ ensureExtractedOfficialWebview(source, process.env.CODEX_UPSTREAM_APP_DIR);
 const featuresRoot = path.resolve(__dirname, "../../linux-features");
 const features = discoverLinuxFeatureManifests({ featuresRoot });
 const featureMap = new Map(features.map((feature) => [feature.id, feature]));
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "codex-official-feature-audit-"));
+const work = makeOfficialFeatureScratchDirectory("official-feature-audit-");
 const failures = [];
 let audited = 0;
 

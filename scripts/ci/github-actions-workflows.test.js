@@ -94,6 +94,7 @@ test("official Linux validation runs fully on every pull request but not hourly"
   assert.match(workflow, /^      - \.github\/workflows\/upstream-build-app\.yml$/m);
   const signedBaseline = job(workflow, "signed-baseline");
   assert.match(signedBaseline, /architecture: \[amd64, arm64\]/);
+  assert.match(signedBaseline, /runs-on: .*matrix\.architecture == 'arm64'.*'ubuntu-24\.04-arm'/);
   assert.match(signedBaseline, /name: Build required default baseline/);
   assert.match(signedBaseline, /report\.enabledFeatures\.length !== 0/);
   assert.match(signedBaseline, /requiredPatchNamesForProfile\("upstream-build"\)/);
@@ -353,6 +354,7 @@ test("Community profile isolation is validated alone against the signed package"
   }
   assert.match(signedBaseline, /Build Global Dictation alone from the signed package/);
   assert.match(signedBaseline, /runs-on: .*matrix\.architecture == 'arm64'.*'ubuntu-24\.04-arm'/);
+  assert.match(signedBaseline, /mktemp -d "\$RUNNER_TEMP\/global-dictation\.XXXXXX"/);
   assert.match(signedBaseline, /--require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay/);
 });
 

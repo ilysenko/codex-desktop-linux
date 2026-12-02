@@ -119,6 +119,96 @@ test("the signed baseline owns approved quit completion and shell startup", {
   );
 });
 
+test("the signed fork placement path no longer depends on retired sidebar rollouts", {
+  skip: process.env.CODEX_SIGNED_EXTRACTED_APP == null,
+}, () => {
+  const buildDir = path.join(process.env.CODEX_SIGNED_EXTRACTED_APP, ".vite", "build");
+  const chunks = fs.readdirSync(buildDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+    .map((entry) => ({
+      name: entry.name,
+      source: fs.readFileSync(path.join(buildDir, entry.name), "utf8"),
+    }));
+  const retiredGates = [
+    "sidebarCustomSectionsEnabled",
+    "useAppServerCustomSections",
+    "codex-app-server-custom-sections",
+  ];
+  for (const gate of retiredGates) {
+    assert.equal(
+      chunks.some(({ source }) => source.includes(gate)),
+      false,
+      `Retired fork-placement gate returned: ${gate}`,
+    );
+  }
+
+  const owners = chunks.filter(({ source }) =>
+    source.includes('"codex-sidebar-sort-mode-v1"') &&
+    source.includes('"flat-project-sidebar-preferences-v1"') &&
+    source.includes("readPlacement:"));
+  assert.equal(
+    owners.length,
+    1,
+    `Expected one current fork placement owner; found ${owners.map(({ name }) => name).join(", ")}`,
+  );
+  const [{ source }] = owners;
+  const identifier = "[A-Za-z_$][\\w$]*";
+  const headers = [...source.matchAll(new RegExp(
+    `readPlacement:(?<thread>${identifier})=>\\{`,
+    "gu",
+  ))];
+  assert.equal(headers.length, 1, "Expected one readPlacement implementation in its semantic owner");
+  const header = headers[0];
+  const bodyOpen = header.index + header[0].length - 1;
+  const bodyClose = findMatchingBrace(source, bodyOpen);
+  assert.ok(bodyClose > bodyOpen, "Expected a complete readPlacement implementation");
+  const body = source.slice(bodyOpen, bodyClose + 1);
+  assert.doesNotMatch(body, /execution-config-loading|getReadyClient|checkGate/u);
+
+  const storageContract = new RegExp(
+    `(?<sort>${identifier})\\.safeParse\\((?<context>${identifier})\\.storage\\.readValue\\("codex-sidebar-sort-mode-v1"\\)\\)\\.data,` +
+      `(?<preferences>${identifier})=(?<schemas>${identifier})\\.Ikc\\(\\{projectSortMode:\\k<sort>\\.optional\\(\\)\\}\\)\\.safeParse\\(\\k<context>\\.storage\\.readValue\\("flat-project-sidebar-preferences-v1"\\)\\)\\.data`,
+    "u",
+  ).exec(body);
+  assert.ok(storageContract, "Expected direct placement storage reads");
+  const sections = new RegExp(
+    `(?<sections>${identifier})\\(${storageContract.groups.context}\\)\\.state`,
+    "u",
+  ).exec(body)?.groups.sections;
+  assert.ok(sections, "Expected the optional saved-section lookup");
+
+  const storageReads = [];
+  const values = new Map([
+    ["codex-sidebar-sort-mode-v1", "manual"],
+    ["flat-project-sidebar-preferences-v1", { projectSortMode: "automatic" }],
+  ]);
+  const context = {
+    storage: { readValue(key) { storageReads.push(key); return values.get(key); } },
+    accountId: () => null,
+    hasDesktopRuntime: false,
+  };
+  const sortSchema = {
+    optional: () => ({}),
+    safeParse: (value) => ({ data: value }),
+  };
+  const schemas = { Ikc: () => ({ safeParse: (value) => ({ data: value }) }) };
+  const readPlacement = Function(
+    storageContract.groups.sort,
+    storageContract.groups.schemas,
+    storageContract.groups.context,
+    sections,
+    `return (${header.groups.thread}=>${body})`,
+  )(sortSchema, schemas, context, () => assert.fail("section lookup must stay lazy"));
+  assert.deepEqual(readPlacement("source-thread"), {
+    prependToManualProject: true,
+    customSection: null,
+  });
+  assert.deepEqual(storageReads, [
+    "codex-sidebar-sort-mode-v1",
+    "flat-project-sidebar-preferences-v1",
+  ]);
+});
+
 test("runner context exposes enabled feature IDs", () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "runner-context-"));
   try {
