@@ -7,34 +7,39 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 require("./selected-text-more-details-trace.test.js");
-const { BINDINGS_EXPORT, OPEN_EXPORT, AVAILABLE_EXPORT, RUNTIME_MARKER, OVERLAY_MARKER, REGISTRY_KEY, enabled,
-  restoreUpstream, runtimeSource, patchSources, applySelectedTextMoreDetails, descriptors } =
+const { BINDINGS_EXPORT, OPEN_EXPORT, AVAILABLE_EXPORT, RUNTIME_MARKER, OVERLAY_MARKER, REGISTRY_KEY,
+  NATIVE_TRACE_HELPER_MARKER, enabled, chunkModules, restoreUpstream, runtimeContract, runtimeSource, patchSources,
+  applySelectedTextMoreDetails, descriptors } =
   require("./patches/selected-text-more-details.js");
 
 // Synthetic rspack chunks with the current official module shapes: the Quick
 // Chat owner, the ChatGPT sender, its native follow-up submitter, and the
 // selected-text overlay whose toolbar module owns the More details action.
 const quickModule = 'quick(e,t,n){n.d(t,{G2:()=>V,ZE:()=>Q});var a=n("cap"),s=n("hosts"),I=n("accounts"),' +
-  'y=n("ids"),r=n("store");async function P(e,{sourceThread:{threadId:t,hostId:n}}){let u=e.get(I.p);' +
-  'if(null==u)return null;let d=()=>{if(e.get(I.p)!==u)throw new DOMException("Context window or account changed",' +
-  '"AbortError")};return d(),null}async function D(e,{sourceThread:t}){let i=await P(e,{sourceThread:t});' +
-  'return null==i?["Codex conversation context"]:[`Reply to the user query using the following additional context ' +
-  'from their Codex conversation:\n\n${i}`]}var L=n("dock"),M=n("telemetry");let F=(0,r.vP)(!1),' +
-  'q=(0,r.m3)("has-opened-quick-chat-v1",!1),$=(0,r.vP)(null),Y=(0,r.vP)(null);function V(e,{projectId:t=null,' +
-  'projectName:n=null,preservePreviousSession:r=!1,...i}={}){var o;let l;if(!e.get(a.G,{name:"chatgpt.quick-chat"}).isCapable)' +
+  'y=n("ids"),r=n("store");var L=n("dock"),M=n("telemetry");let F=(0,r.vP)(!1),' +
+  'q=(0,r.m3)("has-opened-quick-chat-v1",!1),$=(0,r.vP)(null),Y=(0,r.vP)(null);function B(e,t){e.set($,t)}' +
+  'function V(e,{projectId:t=null,projectName:n=null,preservePreviousSession:r=!1,pageOwnerKey:c,previewSession:p,...i}={}){' +
+  'var o;let l;if(!e.get(a.G,{name:"chatgpt.quick-chat"}).isCapable)' +
   'return;(function(e,{conversationId:t=(0,y.co)(),contextSourceThread:n=null,projectId:r=null,projectName:i=null,' +
-  'preservePreviousSession:a=!1}={}){(0,L.Nk)(e,0);let s=e.get($);a||s?.conversationId===t||es(e,s),e.set($,' +
-  '{contextSourceThread:n,conversationId:t,hasConversation:!1,projectId:r,projectName:i,title:null}),e.set(Y,null)})' +
+  'preservePreviousSession:a=!1,pageOwnerKey:c,previewSession:p}={}){(0,L.Nk)(e,0);let s=e.get($);a||s?.conversationId===t||es(e,s),' +
+  'B(e,{contextSourceThread:n,conversationId:t,hasConversation:!1,pageOwnerKey:c,previewId:p?.previewId,projectId:r,' +
+  'projectName:i,title:null}),e.set(Y,null)})' +
   '(e,{contextSourceThread:(o=e,null==(l=o.get(a.current))?null:{threadId:l,hostId:o.get(s.qX,l)}),projectId:t,' +
-  'projectName:n,preservePreviousSession:r}),ea(e,!1),(0,M.yR)(e,{action:M.Zs.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED,' +
-  '...i})}function Q(e,t){return D(e,{isBackgroundSubagentsEnabled:!0,sourceThread:t})}function ea(e,t){let n=!e.get(q);' +
-  'e.set(q,!0),e.set(F,!0)}function es(e,t){null!=t&&e.set(Y,null)}}';
-const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var p=n("lockdown"),eo=n("service");' +
-  'async function tr(e,{requestInput:t,isRequestCurrent:h,extraDeveloperInstructions:w=[],messageMetadata:j,' +
-  'requireResponseAcceptance:eI,toolApproval:ea,conversationId:g,...rest}){let eb=null!=ea;if(!eb&&e.get(p.Nk))throw new ' +
-  'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return ts(e,{conversationId:g,' +
-  'requireResponseAcceptance:eI,isRequestCurrent:h,extraDeveloperInstructions:w,messageMetadata:j,...rest})}' +
-  'function ts(e,t){let c=t.gizmoEditor??e.get(tn,t.conversationId),i={cacheStatus:"missing",clientPrepareState:"none",' +
+  'projectName:n,preservePreviousSession:r,pageOwnerKey:c,previewSession:p}),ea(e,!1),' +
+  '(0,M.yR)(e,{action:M.Zs.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED,...i})}' +
+  'function Q(e,t){return async function(e,{isBackgroundSubagentsEnabled:t,sourceThread:n}){let i=await async function' +
+  '(e,{sourceThread:{threadId:t,hostId:n}}){let u=e.get(I.p);if(null==u)return null;let d=()=>{if(e.get(I.p)!==u)' +
+  'throw new DOMException("Context window or account changed","AbortError")};return d(),null}(e,{sourceThread:n});' +
+  'return null==i?["Codex conversation context"]:[`Reply to the user query using the following additional context ' +
+  'from their Codex conversation:\n\n${i}`]}(e,{isBackgroundSubagentsEnabled:!0,sourceThread:t})}' +
+  'function ea(e,t){let n=!e.get(q);e.set(q,!0),e.set(F,!0)}function es(e,t){null!=t&&e.set(Y,null)}}';
+const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var p=n("lockdown"),D=n("dispatch");' +
+  'async function tr(e,{requestInput:t,extraDeveloperInstructions:w=[],messageMetadata:j,' +
+  'toolApproval:ea,conversationId:g,...rest}){let eb=null!=ea;if(!eb&&e.get(p.Nk))throw new ' +
+  'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return await (0,D.S)(e,' +
+  '{...rest,conversationId:g,extraDeveloperInstructions:w,messageMetadata:j})}}';
+const dispatchModule = 'dispatch(e,t,n){n.d(t,{S:()=>ts});var eo=n("service");' +
+  'function ts(e,t){let c=e.get(tn,t.conversationId),i={cacheStatus:"missing",clientPrepareState:"none",' +
   'inFlightPrepared:null};return(async()=>{t.first&&c.onModelMessage(t.first);t.recovered&&c.onModelMessage(t.recovered);' +
   'let l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},onPrepareRequestStart:()=>{},' +
   'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&t.requireResponseAcceptance&&c?.resolve(null)},onTiming:e=>{},' +
@@ -54,7 +59,7 @@ function chunk(id, modules) {
 }
 
 function runtimeFixture(replace = (source) => source) {
-  return chunk(1, [quickModule, senderModule, followModule, ...runtimeStubModules].map(replace));
+  return chunk(1, [quickModule, senderModule, dispatchModule, followModule, ...runtimeStubModules].map(replace));
 }
 
 const overlayModule = 'overlay(e,t,n){n.d(t,{O:()=>S});var i=n("jsx"),r=n("memo"),l=n("store"),p=n("scopes"),' +
@@ -157,7 +162,7 @@ test("More details discovers renamed minified symbols and module ids", () => {
 });
 
 test("runtime and overlay may share one chunk", () => {
-  const combined = chunk(3, [quickModule, senderModule, followModule, ...runtimeStubModules, overlayModule,
+  const combined = chunk(3, [quickModule, senderModule, dispatchModule, followModule, ...runtimeStubModules, overlayModule,
     toolbarModule, ...overlayStubModules]);
   const result = patchSources({ "3.js": combined });
   const patched = result.chunks["3.js"];
@@ -662,9 +667,20 @@ test("More details matches the complete signed official bundle", {
   const again = warnings(() => descriptor.apply(copy, enabledContext));
   assert.deepEqual(again.warnings, []);
   assert.equal(again.result.changed, 0);
+  let runtimeTargets = 0;
   for (const target of result.result.targets) {
     const patched = fs.readFileSync(path.join(copy, target), "utf8");
     const original = fs.readFileSync(path.join(process.env.CODEX_SIGNED_EXTRACTED_APP, target), "utf8");
     assert.equal(restoreUpstream(patched), original);
+    if (!original.includes("has-opened-quick-chat-v1")) continue;
+    runtimeTargets += 1;
+    // The traced ChatGPT dispatch lives in its own module; the trace helper it
+    // calls must be declared in that module, not in the exported sender.
+    const contract = runtimeContract(original);
+    const helper = `/*${NATIVE_TRACE_HELPER_MARKER}*/function codexLinuxQuickChatTraceCallback(`;
+    const owners = chunkModules(patched).filter((module) =>
+      patched.slice(module.start, module.end).includes(helper));
+    assert.deepEqual(owners.map((module) => module.id), [contract.dispatchModule.id]);
   }
+  assert.equal(runtimeTargets, 1);
 });

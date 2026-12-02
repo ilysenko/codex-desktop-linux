@@ -57,8 +57,8 @@ runtime or merge dependencies, no launcher hook, and no OpenRC/systemd service.
 Its Node.js code runs only in the regular-user builder, which already needs
 Node.js for ASAR patching; the installed view runs inside upstream Electron.
 
-The catalog is embedded in `resources/app.asar` and Portage installs that accepted
-ASAR unchanged. Gentoo has no minimal update-builder, so the deb/RPM/pacman
+The catalog is embedded in `resources/webview.asar`, the official renderer
+archive, and Portage installs that accepted ASAR unchanged. Gentoo has no minimal update-builder, so the deb/RPM/pacman
 snapshot hook is deliberately **not** registered for `ebuild`. It would have
 nothing to preserve and does not justify a Node.js runtime dependency.
 `make update-native` fast-forwards the source checkout and rebuilds the catalog
@@ -161,7 +161,7 @@ unknown status. Cycle references remain visible but do not expand recursively.
 
 Native deb/RPM/pacman package hooks write a generated `catalog.json` into this
 feature's directory in the minimal update-builder. This snapshot comes from the
-actual built ASAR: all public repository entries plus enabled local entries.
+actual built `resources/webview.asar`: all public repository entries plus enabled local entries.
 Disabled public descriptions survive rebuilds without shipping their
 implementations. Nothing is written back to the source checkout.
 
@@ -258,9 +258,12 @@ permissions still follow each feature's README.
 
 ```bash
 node --test linux-features/community-features-in-gui-settings/test.js
-CODEX_SIGNED_EXTRACTED_APP=/path/to/extracted/app.asar \
+CODEX_SIGNED_EXTRACTED_APP=/path/to/extracted/app \
   node --test linux-features/community-features-in-gui-settings/test.js
 ```
+
+Extract both official `resources/app.asar` and `resources/webview.asar` into the
+same directory for the signed-bundle test.
 
 The official webview is an rspack build. The patch finds the General settings
 chunk by its macOS menu-bar message and preference key, then resolves the native

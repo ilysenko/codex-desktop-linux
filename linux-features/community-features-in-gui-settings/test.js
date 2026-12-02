@@ -14,7 +14,7 @@ const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/asset
 const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
 const { buildFeatureTree, renderCommunityFeaturesInGuiSettings } = require("./runtime.js");
 const { loadLocaleResources, createTranslator } = require("./i18n.js");
-const { CATALOG_ASSET, CATALOG_NAME, SNAPSHOT_NAME, buildCatalog, validateCatalog,
+const { CATALOG_ARCHIVE, CATALOG_ASSET, CATALOG_NAME, SNAPSHOT_NAME, buildCatalog, validateCatalog,
   readCatalogFromAsar, prepareUpdateBuilderCatalog } = require("./catalog.js");
 const { loadLinuxFeaturePatchDescriptors, enabledLinuxFeaturePackageHooks,
   stageEnabledLinuxFeatureInstall } = require("../../scripts/lib/linux-features.js");
@@ -1107,7 +1107,7 @@ test("native hooks generate builder snapshots and remove only the staged legacy 
     fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
     fs.writeFileSync(path.join(feature, "keep.txt"), "unrelated owned resource");
     fs.writeFileSync(manifestFile, `install.sh\nlinux-features/community-features-in-gui-settings/${SNAPSHOT_NAME}\n`);
-    writeAsar(path.join(app, "resources/app.asar"), catalog);
+    writeAsar(path.join(app, CATALOG_ARCHIVE), catalog);
     const run = spawnSync("bash", [path.join(__dirname, "package.sh")], {
       env: { ...process.env, PACKAGE_FORMAT: format, PACKAGE_APP_DIR: app }, encoding: "utf8",
     });
@@ -1144,11 +1144,30 @@ test("native packaging rejects disabled private metadata before changing staged 
   fs.writeFileSync(path.join(feature, CATALOG_NAME), "unchanged staged snapshot");
   fs.writeFileSync(path.join(feature, SNAPSHOT_NAME), "legacy snapshot");
   fs.writeFileSync(manifestFile, "unchanged\n");
-  writeAsar(path.join(app, "resources/app.asar"), catalog);
+  writeAsar(path.join(app, CATALOG_ARCHIVE), catalog);
   assert.throws(() => prepareUpdateBuilderCatalog(app), /disabled local metadata/);
   assert.equal(fs.readFileSync(manifestFile, "utf8"), "unchanged\n");
   assert.equal(fs.readFileSync(path.join(feature, CATALOG_NAME), "utf8"), "unchanged staged snapshot");
   assert.equal(fs.readFileSync(path.join(feature, SNAPSHOT_NAME), "utf8"), "legacy snapshot");
+});
+
+test("native packaging reads the catalog from the official webview archive, not app.asar", (t) => {
+  const f = fixture(t), catalog = buildCatalog(f.context);
+  const app = path.join(temporary(t), "app"), builder = path.join(app, "update-builder");
+  const feature = path.join(builder, "linux-features/community-features-in-gui-settings");
+  const manifestFile = path.join(builder, ".codex-linux/update-builder-manifest.txt");
+  fs.mkdirSync(path.join(app, "resources"), { recursive: true });
+  fs.mkdirSync(feature, { recursive: true });
+  fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
+  fs.writeFileSync(manifestFile, "install.sh\n");
+  assert.equal(CATALOG_ARCHIVE, "resources/webview.asar");
+  // A stale catalog in app.asar must not be read: the official package keeps
+  // the renderer, and therefore the generated catalog, in webview.asar.
+  writeAsar(path.join(app, "resources/app.asar"), { schemaVersion: 1, sourceCommit: "stale", features: [] });
+  assert.throws(() => prepareUpdateBuilderCatalog(app), /ENOENT.*webview\.asar/);
+  writeAsar(path.join(app, CATALOG_ARCHIVE), catalog);
+  assert.equal(prepareUpdateBuilderCatalog(app), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(feature, CATALOG_NAME), "utf8")), catalog);
 });
 
 test("malformed ASAR/catalog snapshots fail before writing builder files", (t) => {
@@ -1229,7 +1248,7 @@ test("Gentoo source rebuilds refresh the ASAR catalog without persisting a build
     fs.mkdirSync(path.join(app, "resources"), { recursive: true });
     fs.mkdirSync(state, { recursive: true });
     const catalog = buildCatalog(context);
-    const asar = path.join(app, "resources/app.asar");
+    const asar = path.join(app, CATALOG_ARCHIVE);
     writeAsar(asar, catalog);
     fs.writeFileSync(path.join(state, "build-info.json"), JSON.stringify({ linuxFeatures: { enabled } }));
     const report = { enabledFeatures: enabled, patches: [{ name: `feature:${id}:general-list`,
