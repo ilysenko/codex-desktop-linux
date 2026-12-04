@@ -1807,7 +1807,11 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
   const assets = [];
   for (const assetName of listWebviewScriptAssets(extractedDir)) {
     if (assetName === SETTINGS_ASSET) continue;
-    const source = fs.readFileSync(path.join(assetsDir, assetName), "utf8");
+    // Settings modules can share the transport chunk. Discover their offsets
+    // after the transport edit so both edits survive in the packaged file.
+    const source = assetName === request.assetName
+      ? request.patchedSource
+      : fs.readFileSync(path.join(assetsDir, assetName), "utf8");
     if (needles.some((needle) => source.includes(needle))) {
       assets.push({ assetName, source, modules: rspackModules(source) });
     }
@@ -1862,7 +1866,7 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
     }
   }
 
-  const patches = [{
+  const patches = edits.has(request.assetName) ? [] : [{
     filePath: request.filePath,
     currentSource: request.currentSource,
     patchedSource: request.patchedSource,
@@ -1874,7 +1878,8 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
     for (const { module, text } of [...assetEdits.values()].sort((a, b) => b.module.start - a.module.start)) {
       patchedSource = patchedSource.slice(0, module.start) + text + patchedSource.slice(module.end);
     }
-    patches.push({ filePath: path.join(assetsDir, asset.assetName), currentSource: asset.source, patchedSource });
+    const currentSource = asset.assetName === request.assetName ? request.currentSource : asset.source;
+    patches.push({ filePath: path.join(assetsDir, asset.assetName), currentSource, patchedSource });
   }
   return { patches, request };
 }

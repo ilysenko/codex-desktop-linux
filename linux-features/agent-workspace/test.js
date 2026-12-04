@@ -2259,6 +2259,23 @@ test("settings search dispatches every navigation section after Agent Workspaces
   }
 });
 
+test("shared transport and catalog chunk retains both patches on repeated builds", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-shared-chunk-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { assetsDir } = writeSyntheticExtractedApp(root);
+  const name = "async/24191.7b05d5cf83.js";
+  fs.writeFileSync(path.join(assetsDir, "async/91641.b7e1e9981c.js"), rspackChunk(91641, routeModule()));
+  fs.writeFileSync(path.join(assetsDir, name), rspackChunk(24191, codexRequestModule(), catalogItemsModule()));
+  for (let pass = 0; pass < 2; pass++) {
+    const result = patchAgentWorkspaceSettingsAssets(root);
+    assert.equal(result.matched, true);
+    const chunk = readAsset(assetsDir, name);
+    assert.ok(chunk.includes('t.startsWith("/linux-agent-workspace")'));
+    assert.ok(chunk.includes('{slug:"agent-workspaces"}'));
+    if (pass === 1) assert.equal(result.changed, 0);
+  }
+});
+
 test("settings asset patches add every rspack settings contract to each module copy", async (t) => {
   const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-settings-"));
   t.after(() => fs.rmSync(tempApp, { recursive: true, force: true }));
