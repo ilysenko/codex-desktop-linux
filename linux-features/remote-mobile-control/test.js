@@ -419,6 +419,12 @@ function syntheticOutboundTabGateBundle() {
   return 'function Uo(e){let t=(0,a.tR)(e(l.V,{enabled:!1}).data?.platform),n=e(d.h9),s=null!=n&&(0,h.Zi)({remoteControlConnectionsState:n,slingshotEnabled:e(c.P,m.i2)}),o=[];if(o.push(x("ssh",t)),(e(d.K)?.length??0)>0&&o.push(x("wsl",t)),s&&!e(c.P,m.K0)&&o.push(x("access-other-devices",t)),s&&1){o.push(x("control-this-mac",t))}return o}';
 }
 
+// The Connections settings page keeps its own negated outbound hide gate. Its
+// tab list and both "Control other devices" panels read that local gate.
+function syntheticOutboundSettingsGateBundle() {
+  return 'function Ws(tT,nX,ss,ed){let nk=0,n$=!tT,nW=null==nX,n0=n$&&(nX||!1),n1=nX&&!0,t_=[],tt;if(t_[203]!==n0||t_[204]!==n1){let e=[];n1&&e.push("control-this-mac"),n0&&e.push("access-other-devices"),e.push("ssh"),tt=e}let tm=n$&&"access-other-devices"===ss&&ed?"devices":null,tg=n$&&"access-other-devices"===ss&&!ed?"authorize":null;return[tt,tm,tg]}';
+}
+
 function syntheticCurrentAppServerManagerSignalsBundle() {
   return [
     "function Of({resumeState:a,threadRuntimeStatus:o,threadSummary:r}){return{threadRuntimeStatus:a===`needs_resume`||o?.type===`notLoaded`?r?.threadRuntimeStatus??o??null:o??r?.threadRuntimeStatus??null,resumeState:a}}",
@@ -1067,7 +1073,7 @@ function writeRspackRemoteMobileApp(tempApp, overrides = {}) {
     visibility: syntheticCurrentUsePluginVisibilityBundle(),
     visibilityCopy: syntheticCurrentUsePluginVisibilityBundle().replace("slingshotEnabled:t}){return t&&", "slingshotEnabled:n}){return n&&"),
     settings: syntheticCurrentRevokeSetupResetBundle() + syntheticRemoteConnectionsSettingsCopyBundle() +
-      syntheticOutboundTabGateBundle() + syntheticCurrentSettingsRefreshBundle(),
+      syntheticOutboundTabGateBundle() + syntheticOutboundSettingsGateBundle() + syntheticCurrentSettingsRefreshBundle(),
     mobileSetup: syntheticMobileSetupDialogCopyBundle() + syntheticMobileSetupDialogComputerUseBundle(),
     bridge: syntheticCurrentAppMainEnablementBridgeBundle(),
     activeStatus: syntheticAppMainActiveStatusBundle(),
@@ -1115,7 +1121,8 @@ test("remote mobile control feature exposes opt-in main-bundle and webview patch
       "linux-remote-control-load-gate": syntheticRemoteConnectionVisibilityBundle(),
       "linux-remote-control-visibility": syntheticCurrentUsePluginVisibilityBundle(),
       "linux-remote-control-copy": syntheticMobileSetupDialogCopyBundle(),
-      "linux-remote-control-settings-ux": syntheticOutboundTabGateBundle() + syntheticCurrentSettingsRefreshBundle(),
+      "linux-remote-control-settings-ux":
+        syntheticOutboundTabGateBundle() + syntheticOutboundSettingsGateBundle() + syntheticCurrentSettingsRefreshBundle(),
       "linux-remote-control-client-revoke-setup-reset": syntheticCurrentRevokeSetupResetBundle(),
       "linux-remote-connections-refresh": syntheticCurrentSettingsRefreshBundle(),
       "linux-remote-mobile-reasoning-summary-none": syntheticCurrentReasoningSummaryTurnStartBundle(),
@@ -2257,6 +2264,45 @@ test("Linux remote-control settings UX patch warns when the outbound tab gate dr
   }
 });
 
+test("Linux remote-control settings UX patch keeps the outbound settings tab and panels on Linux", () => {
+  const source = syntheticOutboundSettingsGateBundle();
+  const { result: patched, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
+
+  assert.deepEqual(warnings.filter((warning) => warning.includes("outbound settings gate")), []);
+  assert.match(patched, /,n\$=\/\*codexLinuxRemoteControlOutboundSettingsGate\*\/\(typeof navigator!="undefined"&&navigator\.userAgent\.includes\("Linux"\)\|\|!tT\),/);
+  assert.equal(captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(patched)).result, patched);
+
+  // The hide gate is on (tT): only the Linux bypass shows the outbound tab,
+  // and the panels still follow the connection state and authorization.
+  const render = (userAgent, hidden, connected, authorized) =>
+    vm.runInNewContext(
+      `${patched};JSON.stringify(Ws(${hidden},${connected},"access-other-devices",${authorized}))`,
+      { navigator: { userAgent } },
+    );
+  assert.equal(render("Linux", true, true, true), '[["control-this-mac","access-other-devices","ssh"],"devices",null]');
+  assert.equal(render("Linux", true, true, false), '[["control-this-mac","access-other-devices","ssh"],null,"authorize"]');
+  assert.equal(render("Linux", true, false, true), '[["ssh"],"devices",null]');
+  assert.equal(render("Macintosh", true, true, true), '[["control-this-mac","ssh"],null,null]');
+  assert.equal(render("Macintosh", false, true, true), '[["control-this-mac","access-other-devices","ssh"],"devices",null]');
+});
+
+test("Linux remote-control settings UX patch warns when the outbound settings gate drifts", () => {
+  const fixture = syntheticOutboundSettingsGateBundle();
+  for (const source of [
+    fixture.replace(',tg=n$&&"access-other-devices"===ss&&!ed?"authorize":null', ""),
+    fixture.replace('&&!ed?"authorize"', '&&ed?"authorize"'),
+    fixture.replace("n0=n$&&(nX||!1)", "n0=nX"),
+    fixture.replace('n0&&e.push("access-other-devices")', 'e.push("access-other-devices")'),
+    fixture.replace("n$=!tT", "n$=tT"),
+    fixture + fixture,
+  ]) {
+    assert.notEqual(source, fixture);
+    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
+    assert.doesNotMatch(result, /codexLinuxRemoteControlOutboundSettingsGate/);
+    assert.ok(warnings.some((warning) => warning.includes("unique remote-control outbound settings gate")));
+  }
+});
+
 test("Linux remote-connections refresh patch shortens polling and refreshes on resume signals", () => {
   const source = syntheticCurrentSettingsRefreshBundle();
   const patched = applyLinuxRemoteConnectionsRefreshPatch(source);
@@ -2610,7 +2656,8 @@ test("Linux remote-control status wait rejects duplicate, missing, and partial t
 });
 
 test("Linux remote-control settings UX patch does not require retired SSH installer anchors", () => {
-  const source = syntheticRemoteConnectionsSettingsCopyBundle() + syntheticOutboundTabGateBundle();
+  const source = syntheticRemoteConnectionsSettingsCopyBundle() + syntheticOutboundTabGateBundle() +
+    syntheticOutboundSettingsGateBundle();
   const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
 
   assert.notEqual(result, source);
@@ -3619,6 +3666,7 @@ test("remote mobile control feature participates in ASAR patching and reports", 
         }
         const settings = readAsset("settings");
         assert.match(settings, /codexLinuxRemoteControlOutboundTabGate/);
+        assert.match(settings, /codexLinuxRemoteControlOutboundSettingsGate/);
         assert.match(settings, /codexLinuxRemoteControlResetMobileSetupAfterRevoke/);
         assert.match(settings, /codexLinuxRemoteConnectionsRefreshNow/);
         assert.match(settings, /window\.setInterval\(\(\)=>\{n\(\)\},5e3\)/);
@@ -3900,6 +3948,10 @@ test(
     for (const name of keys) {
       const source = fs.readFileSync(path.join(assetsDir, name), "utf8");
       assert.equal(source.split('CODEX_MOBILE_SETUP_COMPLETED:"codex-mobile-has-connected-device"').length - 1, 1, name);
+    }
+    // The settings page keeps its own outbound gate besides the tab list.
+    for (const marker of ["codexLinuxRemoteControlOutboundTabGate", "codexLinuxRemoteControlOutboundSettingsGate"]) {
+      assert.equal([...patchedAssets.values()].filter((source) => source.includes(marker)).length, 1, marker);
     }
     for (const [name, patched] of patchedAssets) {
       execFileSyncForModuleCheck(patched, name);
