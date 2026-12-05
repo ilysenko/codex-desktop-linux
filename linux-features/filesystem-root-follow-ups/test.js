@@ -11,26 +11,28 @@ const { patchExtractedApp } = require("../../scripts/patches/runner.js");
 const { createPatchReport, enabledFeatureFailuresFromReport } = require("../../scripts/lib/patch-report.js");
 const { applyFilesystemRootFollowUpsPatch: applyPatch, descriptors } = require("./patch.js");
 
-// Current signed 26.1029.61003 amd64/arm64 composer submission state: the
+// Current signed 26.1201.41126 amd64/arm64 composer submission status: the
 // workspace guard is compiled as an inline function called with the state
 // object whose local follow-up the sibling workspace-status check reads.
-const guard = 'isMissingWorkspaceRoots:function({composerMode:e,workspaceRootsLoading:s,workspaceRootsForSubmit:t,canUseProjectlessThreads:i,isProjectlessConversation:n,isBrowserEnvironmentSelectionActive:a,isRemoteProjectExecution:r}){let d=(0,o.wW)(t),l=t.some(e=>"/"!==e);return"cloud"!==e&&!s&&!((l||r)&&!d)&&!("local"===e&&(n||i&&d))&&!("local"===e&&a)}(e)';
+const guard = 'isMissingWorkspaceRoots:function(e){let{composerMode:t,workspaceRootsForSubmit:n,isRemoteProjectExecution:a}=e;return"cloud"!==t&&!e.workspaceRootsLoading&&("local"!==t||!e.isProjectlessConversation&&!e.isBrowserEnvironmentSelectionActive&&(!!a||null==e.followUp||e.currentLocalExecutionHostId!==h.iw))&&((0,o.wW)(n)?"local"!==t||!e.canUseProjectlessThreads:!a&&n.every(e=>"/"===e))}(e)';
 const sibling = 'isWorkspaceStatusUnavailable:"local"===e.composerMode&&"unavailable"===e.localWorkspaceMaterialization&&!(e.isLocalModeOnRemoteHost&&e.followUp?.type==="local")';
 const state = `function submitState(e){return{${guard},${sibling}}}`;
 const predicate = 'function isRootless(roots){return roots.length===0||roots.length===1&&"~"===roots[0]}';
 const chunk = (id, body) => `export const __rspack_esm_id=${id};export const __rspack_esm_ids=[${id}];` +
-  `export const __webpack_modules__={Ab12(e,t,n){var o=n("Pred");${body}n.d(t,{s:()=>submitState})}};`;
+  `export const __webpack_modules__={Ab12(e,t,n){var o=n("Pred"),h=n("Host");${body}n.d(t,{s:()=>submitState})}};`;
 const base = {
   composerMode: "local", workspaceRootsLoading: false,
   workspaceRootsForSubmit: ["/"], canUseProjectlessThreads: false,
   isProjectlessConversation: false, isBrowserEnvironmentSelectionActive: false,
-  isRemoteProjectExecution: false, followUp: { type: "local" },
+  isRemoteProjectExecution: false, followUp: { type: "local" }, currentLocalExecutionHostId: "local",
 };
 
-function evaluate(source, alias = "o") {
+function evaluate(source, suffix = "") {
   const end = source.indexOf("n.d(t,{s:");
   const body = source.slice(source.indexOf("function submitState"), end < 0 ? source.length : end);
-  return vm.runInNewContext(`var ${alias}={wW:${predicate}};${body};input=>submitState(input).isMissingWorkspaceRoots`);
+  return vm.runInNewContext(
+    `var o${suffix}={wW:${predicate}},h${suffix}={iw:"durable"};${body};input=>submitState(input).isMissingWorkspaceRoots`,
+  );
 }
 
 function captureWarnings(fn) {
@@ -63,6 +65,8 @@ for (const [name, overrides, blocked] of [
   ["browser environment", { isBrowserEnvironmentSelectionActive: true }, false],
   ["cloud mode", { composerMode: "cloud" }, false],
   ["loading roots", { workspaceRootsLoading: true }, false],
+  ["durable host follow-up", { currentLocalExecutionHostId: "durable" }, false],
+  ["durable host without follow-up", { currentLocalExecutionHostId: "durable", followUp: undefined }, true],
 ]) {
   test(`preserves ${name}`, () => {
     const input = { ...base, ...overrides };
@@ -75,7 +79,7 @@ test("supports renamed minified symbols and is idempotent", () => {
   const renamed = state.replace(/\b[a-t]\b/g, (name) => `${name}$renamed`);
   const patched = applyPatch(renamed);
   assert.notEqual(patched, renamed);
-  assert.equal(evaluate(patched, "o$renamed")(base), false);
+  assert.equal(evaluate(patched, "$renamed")(base), false);
   const second = captureWarnings(() => applyPatch(patched));
   assert.equal(second.value, patched);
   assert.deepEqual(second.warnings, []);
@@ -84,17 +88,17 @@ test("supports renamed minified symbols and is idempotent", () => {
 test("drift, ambiguity, partial patches and alias collisions remain byte-identical", () => {
   const patched = applyPatch(state);
   for (const source of [
-    state.replace('"/"!==e', '"~"!==e'),
-    state.replace("&&!s&&", "&&s&&"),
-    state.replace("&&a)}", "&&!a)}"),
+    state.replace('"/"===e', '"~"===e'),
+    state.replace("&&!e.workspaceRootsLoading&&", "&&e.workspaceRootsLoading&&"),
+    state.replace("!a&&n.every", "a&&n.every"),
+    state.replace("null==e.followUp||", ""),
     state.replace("}(e),", "}(other),"),
     state.replace('e.followUp?.type==="local"', 'e.followUp?.type==="cloud"'),
     state + state,
     state + patched,
     patched + patched,
-    patched.replace(",followUp:codexLinuxRootFollowUp", ""),
-    state.replace("isRemoteProjectExecution:r}", "isRemoteProjectExecution:r,followUp:codexLinuxRootFollowUp}"),
-    state.replace("l=t.some", "codexLinuxRootFollowUp=t.some").replace("((l||r)", "((codexLinuxRootFollowUp||r)"),
+    patched.replace('e.followUp?.type==="local"))}', 'e.followUp?.type==="cloud"))}'),
+    patched.replace('&&!("local"===t&&', '&&!("worktree"===t&&'),
     "const unrelated = true;",
   ]) {
     const { value, warnings } = captureWarnings(() => applyPatch(source));
@@ -145,7 +149,7 @@ test("disabled feature preserves chunks, enabled feature patches every duplicate
 });
 
 test("enabled feature reports a missing or drifted duplicate chunk", () => {
-  for (const sources of [[], [state, state.replace('"/"!==e', '"~"!==e')]]) {
+  for (const sources of [[], [state, state.replace('"/"===e', '"~"===e')]]) {
     withApp(({ dir, assets, options }) => {
       const files = sources.map((source, index) => [path.join(assets, `async/${index + 1}.0000000000.js`), chunk(index, source)]);
       if (files.length === 0) files.push([path.join(assets, "async/1.0000000000.js"), chunk(0, "function other(){}")]);

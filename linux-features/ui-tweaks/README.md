@@ -130,11 +130,13 @@ cleanup, by design.
 Raises the official app's hard-coded UI font-size maximum from 16 px. The same
 upstream limit feeds both the numeric input and the persisted-setting schema.
 That registry is compiled into two rspack async webview chunks (one as a limits
-object, one as module-local constants) and into the main-process
-`early-bootstrap.js` entry and `worker.js` (as module-local constants bound to
-the `sansFontSize`/`codeFontSize` schemas). Webview chunk names identify
-nothing, so every webview script, including `webview/assets/async/`, is scanned
-by content. The patch requires and updates all four copies atomically instead
+object, one as module-local constants) and into seven main-process bundles
+under `.vite/build` (the `early-bootstrap.js` entry, two `app-server-host`
+chunks, and the chat-search, runtime-probe, sqlite-writer and thread-catalog
+workers), each as module-local constants bound to the
+`sansFontSize`/`codeFontSize` schemas. Chunk names identify nothing, so every
+main-process and webview script, including `webview/assets/async/`, is scanned
+by content. The patch requires and updates all nine copies atomically instead
 of bypassing only the visible control. Code font sizing is unchanged.
 
 This tweak is independently disabled by default. Its default extended maximum
@@ -297,11 +299,12 @@ Leaves the current reasoning effort values as `None`, `Minimal`, `Medium`,
 `High`, `XHigh`, `Max`, and `Ultra` in the Simplified Chinese locale. The
 surrounding picker title and usage warning remain translated. This avoids
 collapsing distinct upstream values such as `XHigh` and `Ultra` into the same
-Chinese label. The Simplified Chinese catalog is an rspack async chunk with a
-numeric name, so the patch follows the webview's lazy
-`"../locales/zh-CN.json"` loader entry to its chunk and catalog module and
-patches only that catalog. A missing or duplicated loader, chunk, catalog, or
-label warns and leaves every locale unchanged.
+Chinese label. The Simplified Chinese catalog module lives in an rspack async
+chunk with a numeric name and fetches two gzip-compressed, index-aligned JSON
+arrays: the shared message keys and the zh-CN values. The patch follows the
+webview's lazy `"../locales/zh-CN.json"` loader entry to that chunk and catalog
+module and rewrites only the zh-CN values file. A missing or duplicated loader,
+chunk, catalog, or label warns and leaves every locale unchanged.
 
 Config keys:
 
@@ -482,7 +485,7 @@ remove only the incomplete Dock icon payload, and reject candidate promotion.
 Suggested Prompts validates every current insertion point
 before changing an asset and leaves mixed or drifted input byte-identical.
 Invalid style values warn and fall back to the default bold style.
-The UI font-size tweak requires the four current settings-registry contracts
+The UI font-size tweak requires the nine current settings-registry contracts
 and leaves every target unchanged when any copy is missing, mixed, drifted, or
 ambiguous.
 The selected-text More details tweak validates the renderer and ChatGPT runtime

@@ -56,8 +56,9 @@ content, not by file name:
   read-aloud settings keys can be read or written through it.
 - `webview-runtime` appends the self-contained click, setup, and settings
   runtime to the rspack runtime entry chunks (main and detached windows).
-- `assistant-runtime` wraps the two assistant message render calls of the
-  primary thread chunk with the speech icon button.
+- `assistant-runtime` wraps the single assistant message render call of the
+  primary thread chunk (source-turn and live-turn props arrive through one
+  spread ternary) with the speech icon button.
 - `settings-toggle` adds one host element to the General settings page; the
   runtime renders the section into it, so the injected JSX references only the
   page module's own JSX runtime.

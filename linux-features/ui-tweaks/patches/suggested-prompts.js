@@ -8,8 +8,8 @@ const FEATURE_SYNC_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "electron
 const APP_PAGE_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "generatedSuggestionsEnabled:"]);
 const WORK_PAGE_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "generatedSuggestionsEnabled:", "mode:\"work\""]);
 const GENERAL_SETTINGS_ASSET_NEEDLES = Object.freeze([
-  'id:"settings.agent.ambientSuggestions.toggleLabel"',
   'id:"settings.agent.ambientSuggestions.saveError"',
+  'toastId:"settings.agent.ambientSuggestions.saveError"',
 ]);
 const HOME_CONTENT_ASSET_NEEDLES = Object.freeze(["\"curated\"===", "shouldUseCuratedNewChatPageSuggestions:"]);
 const RUNTIME_MARKER = "codexLinuxUiTweaksSuggestedPromptsEnabled";
@@ -59,22 +59,15 @@ function patchedWorkPageEligibilityPattern() {
   return /generatedSuggestionsEnabled:([A-Za-z_$][\w$]*)&&\((\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\{authMethod:([A-Za-z_$][\w$]*),email:([A-Za-z_$][\w$]*)\?\.email\?\?([A-Za-z_$][\w$]*),plan:([A-Za-z_$][\w$]*)\}\)\|\|function codexLinuxUiTweaksSuggestedPromptsWorkPageEligible\(\)\{return!0\}\(\)\)/gu;
 }
 
-// rspack/SWC main process: literal-first null checks and a module-member
+// rspack/SWC main process: a module-member feature-state accessor such as
+// `(0,tq.Ms)()`, literal-first null checks and a module-member
 // account-eligibility call such as `(0,el.T9S)(account)`.
 function mainEligibilityPattern() {
-  return /let\{ambientSuggestionsFeatureDiscovery:([A-Za-z_$][\w$]*),ambientSuggestionsStaleTimeMs:([A-Za-z_$][\w$]*),computerUse:([A-Za-z_$][\w$]*)\}=([A-Za-z_$][\w$]*)\(\);if\(!([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*)\)\|\|null==\2\)return\{enabled:!1\};let\{account:([A-Za-z_$][\w$]*)\}=await ([A-Za-z_$][\w$]*)\.getAccount\(\);return(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\7\)\?\{enabled:!0,computerUseAvailable:\3,featureDiscoveryEnabled:\1,staleTimeMs:\2\}:\{enabled:!1\}/gu;
+  return /let\{ambientSuggestionsFeatureDiscovery:([A-Za-z_$][\w$]*),ambientSuggestionsStaleTimeMs:([A-Za-z_$][\w$]*),computerUse:([A-Za-z_$][\w$]*)\}=(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\);if\(!([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*)\)\|\|null==\2\)return\{enabled:!1\};let\{account:([A-Za-z_$][\w$]*)\}=await ([A-Za-z_$][\w$]*)\.getAccount\(\);return(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\7\)\?\{enabled:!0,computerUseAvailable:\3,featureDiscoveryEnabled:\1,staleTimeMs:\2\}:\{enabled:!1\}/gu;
 }
 
 function patchedMainEligibilityPattern() {
-  return /let\{ambientSuggestionsFeatureDiscovery:([A-Za-z_$][\w$]*),ambientSuggestionsStaleTimeMs:([A-Za-z_$][\w$]*),computerUse:([A-Za-z_$][\w$]*)\}=([A-Za-z_$][\w$]*)\(\);if\(!([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*)\)\|\|null==\2\)return\{enabled:!1\};let\{account:([A-Za-z_$][\w$]*)\}=await ([A-Za-z_$][\w$]*)\.getAccount\(\);return\((\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\7\),function codexLinuxUiTweaksSuggestedPromptsMainEnabled\(\)\{return!0\}\(\)\)\?\{enabled:!0,computerUseAvailable:\3,featureDiscoveryEnabled:\1,staleTimeMs:\2\}:\{enabled:!1\}/gu;
-}
-
-function settingsEligibilityPattern() {
-  return /if\(!(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\{authMethod:([A-Za-z_$][\w$]*),email:([A-Za-z_$][\w$]*)\?\.email\?\?([A-Za-z_$][\w$]*),plan:\3\?\.plan\?\?([A-Za-z_$][\w$]*)\}\)\)return null;/gu;
-}
-
-function patchedSettingsEligibilityPattern() {
-  return /if\(!\((\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\{authMethod:([A-Za-z_$][\w$]*),email:([A-Za-z_$][\w$]*)\?\.email\?\?([A-Za-z_$][\w$]*),plan:([A-Za-z_$][\w$]*)\?\.plan\?\?([A-Za-z_$][\w$]*)\}\)\|\|function codexLinuxUiTweaksSuggestedPromptsSettingsEligible\(\)\{return!0\}\(\)\)\)return null;/gu;
+  return /let\{ambientSuggestionsFeatureDiscovery:([A-Za-z_$][\w$]*),ambientSuggestionsStaleTimeMs:([A-Za-z_$][\w$]*),computerUse:([A-Za-z_$][\w$]*)\}=(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\);if\(!([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*)\)\|\|null==\2\)return\{enabled:!1\};let\{account:([A-Za-z_$][\w$]*)\}=await ([A-Za-z_$][\w$]*)\.getAccount\(\);return\((\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(\7\),function codexLinuxUiTweaksSuggestedPromptsMainEnabled\(\)\{return!0\}\(\)\)\?\{enabled:!0,computerUseAvailable:\3,featureDiscoveryEnabled:\1,staleTimeMs:\2\}:\{enabled:!1\}/gu;
 }
 
 function homeContentSourcePattern() {
@@ -220,7 +213,11 @@ function suggestedPromptsWorkPageContract(source) {
   return "drifted";
 }
 
-function currentSettingsRowContract(source) {
+// The General settings row component renders the upstream toggle only when
+// its availability atom is set: `function t_(){...,l=(0,p.Ul)(tC.Fg),...;
+// return l?(...):null}`. The owner is the zero-argument component whose body
+// holds both save-error anchors; only that ternary condition is widened.
+function settingsRowContract(source) {
   if (typeof source !== "string" ||
       GENERAL_SETTINGS_ASSET_NEEDLES.some((needle) => source.split(needle).length !== 2)) {
     return { state: "drifted" };
@@ -242,51 +239,28 @@ function currentSettingsRowContract(source) {
   }
   const [{ start, close }] = owners;
   const body = source.slice(start, close + 1);
-  const clean = [...body.matchAll(/if\(!([A-Za-z_$][\w$]*)\)return null;/g)];
+  if (!body.endsWith("):null}")) return { state: "drifted" };
+  const clean = [...body.matchAll(/return ([A-Za-z_$][\w$]*)\?\(/g)];
   const patched = [...body.matchAll(new RegExp(
-    `if\\(!\\(([A-Za-z_$][\\w$]*)\\|\\|function ${SETTINGS_ELIGIBILITY_MARKER}\\(\\)\\{return!0\\}\\(\\)\\)\\)return null;`,
+    `return\\(([A-Za-z_$][\\w$]*)\\|\\|function ${SETTINGS_ELIGIBILITY_MARKER}\\(\\)\\{return!0\\}\\(\\)\\)\\?\\(`,
     "g",
   ))];
   const markerCount = markerOccurrenceCount(source, SETTINGS_ELIGIBILITY_MARKER);
+  const [match] = clean.length === 1 ? clean : patched;
+  if (match == null || !new RegExp(
+    `[,{ ]${match[1].replaceAll("$", "\\$")}=\\(0,[A-Za-z_$][\\w$]*\\.[A-Za-z_$][\\w$]*\\)\\([A-Za-z_$][\\w$]*\\.[A-Za-z_$][\\w$]*\\)[,;]`,
+  ).test(body)) {
+    return { state: "drifted" };
+  }
   if (clean.length === 1 && patched.length === 0 && markerCount === 0) {
-    return { state: "current", match: clean[0], offset: start + clean[0].index };
+    return { state: "current", match, offset: start + match.index };
   }
   if (clean.length === 0 && patched.length === 1 && markerCount === 1) return { state: "patched" };
   return { state: "drifted" };
 }
 
 function suggestedPromptsSettingsContract(source) {
-  if (typeof source !== "string") {
-    return "drifted";
-  }
-  const currentRow = currentSettingsRowContract(source);
-  if (currentRow.state !== "drifted") return currentRow.state;
-  const cleanRollouts = [...source.matchAll(gateAssignmentPattern())];
-  const cleanEligibility = [...source.matchAll(settingsEligibilityPattern())];
-  const patchedRollouts = [...source.matchAll(patchedGateAssignmentPattern(RUNTIME_MARKER))];
-  const patchedEligibility = [...source.matchAll(patchedSettingsEligibilityPattern())];
-  if (
-    markerOccurrenceCount(source, RUNTIME_MARKER) === 0 &&
-    markerOccurrenceCount(source, SETTINGS_ELIGIBILITY_MARKER) === 0 &&
-    cleanRollouts.length === 1 &&
-    cleanEligibility.length === 1
-  ) {
-    return "current";
-  }
-  if (
-    markerOccurrenceCount(source, RUNTIME_MARKER) === 1 &&
-    completeMarkerCount(source, RUNTIME_MARKER) === 1 &&
-    markerOccurrenceCount(source, SETTINGS_ELIGIBILITY_MARKER) === 1 &&
-    completeMarkerCount(source, SETTINGS_ELIGIBILITY_MARKER) === 1 &&
-    cleanRollouts.length === 0 &&
-    cleanEligibility.length === 0 &&
-    patchedRollouts.length === 1 &&
-    patchedEligibility.length === 1 &&
-    completePatchedGateCount(source, RUNTIME_MARKER) === 1
-  ) {
-    return "patched";
-  }
-  return "drifted";
+  return settingsRowContract(source).state;
 }
 
 function suggestedPromptsHomeContentContract(source) {
@@ -466,27 +440,15 @@ function applySuggestedPromptsHomeContentPatch(source) {
 
 function applySuggestedPromptsSettingsPatch(source) {
   try {
-    const currentRow = currentSettingsRowContract(source);
-    if (currentRow.state === "patched") return source;
-    if (currentRow.state === "current") {
-      const [original, eligible] = currentRow.match;
-      const replacement = `if(!(${eligible}||function ${SETTINGS_ELIGIBILITY_MARKER}(){return!0}()))return null;`;
-      return source.slice(0, currentRow.offset) + replacement + source.slice(currentRow.offset + original.length);
-    }
-    const contract = suggestedPromptsSettingsContract(source);
-    if (contract === "patched") {
-      return source;
-    }
-    if (contract !== "current") {
+    const contract = settingsRowContract(source);
+    if (contract.state === "patched") return source;
+    if (contract.state !== "current") {
       warn("settings");
       return source;
     }
-
-    return replaceRolloutGate(source, RUNTIME_MARKER).replace(
-      settingsEligibilityPattern(),
-      (_match, eligibilityName, authMethod, accountInfo, email, plan) =>
-        `if(!(${eligibilityName}({authMethod:${authMethod},email:${accountInfo}?.email??${email},plan:${accountInfo}?.plan??${plan}})||function ${SETTINGS_ELIGIBILITY_MARKER}(){return!0}()))return null;`,
-    );
+    const [original, eligible] = contract.match;
+    const replacement = `return(${eligible}||function ${SETTINGS_ELIGIBILITY_MARKER}(){return!0}())?(`;
+    return source.slice(0, contract.offset) + replacement + source.slice(contract.offset + original.length);
   } catch (error) {
     console.warn(
       `WARN: Unexpected Suggested Prompts settings patch error: ${error instanceof Error ? error.message : String(error)}`,

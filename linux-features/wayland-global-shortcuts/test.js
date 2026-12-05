@@ -17,8 +17,7 @@ for (const dictation of [false, true]) {
       assert.doesNotThrow(() => new vm.Script(patched));
       assert.equal(applyFeatures(patched, { dictation, shortcuts }), patched);
       const ids = Array.from(patched.matchAll(/linuxCommandId:"([^"]+)"/g), (m) => m[1]);
-      assert.deepEqual(ids.filter((id) => id.startsWith("globalDictation")).sort(), dictation
-        ? ["globalDictationHold", "globalDictationSingleTap"] : []);
+      assert.equal(patched.includes('linuxCommandId:{"primary":"globalDictationHold","single-tap":"globalDictationSingleTap"}[r]'), dictation);
       assert.deepEqual(ids.filter((id) => !id.startsWith("globalDictation")).sort(), shortcuts
         ? ["appshots", "hotkeyWindow", "meetings", "openAvatarOverlay", "realtimeVoice"] : []);
       assert.equal(patched.includes("codex-linux-global-dictation-v3"), dictation);

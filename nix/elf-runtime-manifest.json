@@ -3,8 +3,8 @@
   "architectures": {
     "amd64": {
       "machine": 62,
-      "targetInventoryCount": 32,
-      "targetInventorySha256": "fc594d13ae8c7005f36160b38acf82d0240443f85661e4c8be0974f92af8a412",
+      "targetInventoryCount": 33,
+      "targetInventorySha256": "da9d2ce73a8bd0e56e2b51f844b5dd5746dd90ea5b6cc20a5d341dd635514b40",
       "requiredDynamicExecutables": [
         "ChatGPT",
         "browser_crashpad_handler",
@@ -23,8 +23,8 @@
     },
     "arm64": {
       "machine": 183,
-      "targetInventoryCount": 33,
-      "targetInventorySha256": "3a1c468d31544bb1bd9af8d7043a1fadebbb874bdae372359d577c56d2cf3833",
+      "targetInventoryCount": 34,
+      "targetInventorySha256": "e6f76483b22a0bc9456531acd9f72c85a6a03d68cb0dbc45deee442b530d3312",
       "requiredDynamicExecutables": [
         "ChatGPT",
         "browser_crashpad_handler",

@@ -51,7 +51,9 @@ const {
 } = require("./patches/reasoning-effort-labels.js");
 const {
   DEFAULT_MAX_UI_FONT_SIZE,
+  EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT,
   EXPECTED_FONT_SIZE_BUNDLE_COUNT,
+  EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT,
   MAX_CONFIGURABLE_UI_FONT_SIZE,
   MIN_EXTENDED_UI_FONT_SIZE,
   RUNTIME_MARKER: UI_FONT_SIZE_RUNTIME_MARKER,
@@ -135,8 +137,18 @@ function filteredGpt56Models(enabledReasoningEfforts) {
   ];
 }
 
-function simplifiedChineseLocaleFixture() {
-  const labels = {
+const LOCALE_KEYS_ASSET = "assets/locales/keys.4b3fe023b4a1cd76.json.codex-gzip";
+
+function localeValuesAsset(locale) {
+  return `assets/locales/${locale}.keys.4b3fe023b4a1cd76.568fc325f482a18b.json.codex-gzip`;
+}
+
+// The official compressed catalogs are index-aligned arrays: one shared key
+// list and one value list per locale.
+function simplifiedChineseCatalog() {
+  const entries = {
+    "/+SIoK": "升级至 Plus",
+    "composer.mode.local.reasoning.low.label": "低",
     "composer.mode.local.reasoning.none.label": "无",
     "composer.mode.local.reasoning.minimal.label": "极低",
     "composer.mode.local.reasoning.medium.label": "中",
@@ -144,32 +156,61 @@ function simplifiedChineseLocaleFixture() {
     "composer.mode.local.reasoning.xhigh.label": "极高",
     "composer.mode.local.reasoning.max.label": "最高",
     "composer.mode.local.reasoning.ultra.label": "极高",
+    zaMBO4: "升级",
   };
-  const members = Object.entries(labels)
-    .map(([key, value]) => `"${key}":"${value}"`)
-    .join(",");
-  return "export const __rspack_esm_id=216360;export const __rspack_esm_ids=[216360];" +
-    `export const __webpack_modules__={wrpI(e){e.exports=JSON.parse('{"/+SIoK":"升级至 Plus",${members},"zaMBO4":"升级"}')}};`;
+  return { keys: Object.keys(entries), values: Object.values(entries) };
 }
 
-function localeLoaderFixture(entries) {
-  return "export const __rspack_esm_id=496175;export const __rspack_esm_ids=[496175];" +
+// Official 26.1201 locale chunk: the module fetches and zips both catalogs.
+function localeChunkFixture(chunk, moduleId, locale) {
+  return `export const __rspack_esm_ids=[${chunk}];export const __webpack_modules__={${moduleId}(e,o,s){` +
+    's.a(e,async function(e,a){try{async function t(e){let o=await fetch(s.p+e);if(!o.ok)throw Error(' +
+    '"Could not load locale catalog: "+o.status);return new Response(o.body.pipeThrough(new DecompressionStream(' +
+    '"gzip"))).json()}s.r(o);let[e,c]=await Promise.all([' +
+    `t("${LOCALE_KEYS_ASSET}"),t("${localeValuesAsset(locale)}")]);` +
+    "o.default=Object.fromEntries(e.map((e,o)=>[e,c[o]])),a()}catch(e){a(e)}},1)}};";
+}
+
+function localeLoaderFixture(entries, { retiredBind = false } = {}) {
+  return "export const __rspack_esm_ids=[475694];" +
     "export const __webpack_modules__={abcd(e,t,i){let n={" +
     entries.map(([locale, chunk, moduleId]) =>
-      `"../locales/${locale}.json":function(){return i.e(${chunk}).then(i.t.bind(i,"${moduleId}",19))}`).join(",") +
+      `"../locales/${locale}.json":function(){return i.e(${chunk}).then(` +
+        (retiredBind ? `i.bind(i,"${moduleId}"))}` : `()=>i("${moduleId}"))}`)).join(",") +
     "}}};";
 }
 
-function writeLocaleApp(root, { loaders = [["zh-CN", 216360, "wrpI"], ["zh-TW", 645427, "nQdE"]], zhCn } = {}) {
+function writeGzipJson(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, zlib.gzipSync(Buffer.from(JSON.stringify(value))));
+}
+
+function readGzipJson(filePath) {
+  return JSON.parse(zlib.gunzipSync(fs.readFileSync(filePath)));
+}
+
+function writeLocaleApp(root, {
+  loaders = [["zh-CN", 547807, "F4or"], ["zh-TW", 645427, "nQdE"]],
+  retiredBind = false,
+  zhCnChunk = localeChunkFixture(547807, "F4or", "zh-CN"),
+  catalog = simplifiedChineseCatalog(),
+  writeValues = true,
+} = {}) {
   const assetsDir = path.join(root, "webview", "assets");
   fs.mkdirSync(path.join(assetsDir, "async"), { recursive: true });
   fs.writeFileSync(path.join(assetsDir, "348410.09aab3f377.js"), "export const entry=1;");
-  fs.writeFileSync(path.join(assetsDir, "async", "496175.cf5ad221c1.js"), localeLoaderFixture(loaders));
-  fs.writeFileSync(path.join(assetsDir, "async", "216360.9384026cfb.js"), zhCn ?? simplifiedChineseLocaleFixture());
-  const zhTw = simplifiedChineseLocaleFixture().replaceAll("216360", "645427").replace("wrpI(", "nQdE(")
-    .replace('"composer.mode.local.reasoning.none.label":"无"', '"composer.mode.local.reasoning.none.label":"無"');
-  fs.writeFileSync(path.join(assetsDir, "async", "645427.7a4cbb5155.js"), zhTw);
-  return assetsDir;
+  fs.writeFileSync(path.join(assetsDir, "async", "475694.7a62fe1312.js"), localeLoaderFixture(loaders, { retiredBind }));
+  fs.writeFileSync(path.join(assetsDir, "async", "547807.a947648a6c.js"), zhCnChunk);
+  fs.writeFileSync(path.join(assetsDir, "async", "645427.7a4cbb5155.js"), localeChunkFixture(645427, "nQdE", "zh-TW"));
+  writeGzipJson(path.join(root, "webview", LOCALE_KEYS_ASSET), catalog.keys);
+  if (writeValues) writeGzipJson(path.join(root, "webview", localeValuesAsset("zh-CN")), catalog.values);
+  writeGzipJson(path.join(root, "webview", localeValuesAsset("zh-TW")),
+    catalog.values.map((value) => value === "无" ? "無" : value));
+  return {
+    assetsDir,
+    zhCnValues: path.join(root, "webview", localeValuesAsset("zh-CN")),
+    zhTwValues: path.join(root, "webview", localeValuesAsset("zh-TW")),
+  };
 }
 
 // Official 26.1029.61003 rspack webview settings registry: the shared limits
@@ -243,18 +284,24 @@ function createUiFontSizeExtractedApp() {
   const webviewDir = path.join(extractedDir, "webview", "assets");
   fs.mkdirSync(buildDir, { recursive: true });
   fs.mkdirSync(path.join(webviewDir, "async"), { recursive: true });
+  // Official 26.1201 layout: seven main-process bundles and two webview
+  // chunks each carry their own copy of the settings registry.
   const targets = [
+    path.join(buildDir, "app-server-host-512-0123456789abcdef.js"),
+    path.join(buildDir, "app-server-host-817-0123456789abcdef.js"),
+    path.join(buildDir, "chat-search-worker.js"),
     path.join(buildDir, "early-bootstrap.js"),
-    path.join(buildDir, "worker.js"),
-    path.join(buildDir, "utility-worker.js"),
-    path.join(buildDir, "app-server-host.js"),
-    path.join(webviewDir, "async", "545104.c407c1f749.js"),
-    path.join(webviewDir, "async", "976185.66c52a7f23.js"),
+    path.join(buildDir, "runtime-probe-worker.js"),
+    path.join(buildDir, "sqlite-writer.js"),
+    path.join(buildDir, "thread-catalog-entry-worker.js"),
+    path.join(webviewDir, "async", "181185.6a5b33b6ba.js"),
+    path.join(webviewDir, "async", "456265.96fe78aa79.js"),
   ];
+  assert.equal(targets.length, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
   for (const [index, target] of targets.entries()) {
     fs.writeFileSync(
       target,
-      index < 4 ? uiFontSizeMainProcessFixture() : uiFontSizeBundleFixture(),
+      index < EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT ? uiFontSizeMainProcessFixture() : uiFontSizeBundleFixture(),
     );
   }
   fs.writeFileSync(path.join(buildDir, "early-bootstrap-916-0123456789abcdef.js"), "console.log('chunk');");
@@ -391,7 +438,7 @@ test("UI font size tweak raises the shared input and schema maximum", () => {
   assert.equal(applyUiFontSizePatch(patched, uiFontSizeContext()), patched);
 });
 
-test("UI font size tweak atomically patches all six current runtime registries", () => {
+test("UI font size tweak atomically patches all nine current runtime registries", () => {
   const { extractedDir, targets } = createUiFontSizeExtractedApp();
   try {
     const discovery = findUiFontSizeBundles(extractedDir);
@@ -402,10 +449,10 @@ test("UI font size tweak atomically patches all six current runtime registries",
     assert.equal(result.changed, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
     for (const [index, target] of targets.entries()) {
       const source = fs.readFileSync(target, "utf8");
-      assert.match(source, index < 4 ? /rZ=32\/\*/ : /sans:\{min:11,max:32\/\*/);
+      assert.match(source, index < EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT ? /rZ=32\/\*/ : /sans:\{min:11,max:32\/\*/);
       assert.match(source, new RegExp(UI_FONT_SIZE_RUNTIME_MARKER));
     }
-    const registry = evaluateMainProcessFontSizeRegistry(fs.readFileSync(targets[0], "utf8"));
+    const registry = evaluateMainProcessFontSizeRegistry(fs.readFileSync(targets[3], "utf8"));
     assert.equal(registry.sansFontSize.schema.maxValue, 32);
     assert.equal(registry.codeFontSize.schema.maxValue, 24);
 
@@ -479,8 +526,10 @@ test("UI font size discovery finds the signed official main and rspack webview r
   assert.equal(discovery.reason, null);
   assert.equal(discovery.candidates.length, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
   const relative = discovery.candidates.map(({ filePath }) => path.relative(root, filePath));
-  assert.equal(relative.filter((name) => name.startsWith(path.join(".vite", "build"))).length, 4);
-  assert.equal(relative.filter((name) => name.startsWith(path.join("webview", "assets", "async"))).length, 2);
+  assert.equal(relative.filter((name) => name.startsWith(path.join(".vite", "build"))).length,
+    EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT);
+  assert.equal(relative.filter((name) => name.startsWith(path.join("webview", "assets", "async"))).length,
+    EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT);
   for (const { source, state } of discovery.candidates) {
     assert.equal(state, "current");
     const patched = applyUiFontSizePatch(source, uiFontSizeContext({ max: 32 }));
@@ -826,42 +875,46 @@ test("model picker mixed, duplicate, and incomplete contracts fail closed", () =
   }
 });
 
-test("reasoning effort labels stay in English in the Simplified Chinese locale", () => {
-  const source = simplifiedChineseLocaleFixture();
-  const patched = applyEnglishReasoningLabels(source);
+test("reasoning effort labels stay in English in the Simplified Chinese catalog", () => {
+  const { keys, values } = simplifiedChineseCatalog();
+  const patched = applyEnglishReasoningLabels(keys, values);
 
   assert.equal(
     Object.hasOwn(ENGLISH_REASONING_LABELS, "composer.mode.local.reasoning.low.label"),
     false,
   );
   for (const [key, label] of Object.entries(ENGLISH_REASONING_LABELS)) {
-    assert.ok(patched.includes(`"${key}":"${label}"`), key);
+    assert.equal(patched[keys.indexOf(key)], label, key);
   }
-  assert.ok(patched.includes(`JSON.parse('{"/+SIoK":"升级至 Plus",`));
-  assert.equal(applyEnglishReasoningLabels(patched), patched);
+  assert.equal(patched[keys.indexOf("composer.mode.local.reasoning.low.label")], "低");
+  assert.equal(patched[keys.indexOf("/+SIoK")], "升级至 Plus");
+  assert.equal(values[keys.indexOf("composer.mode.local.reasoning.none.label")], "无");
+  assert.deepEqual(applyEnglishReasoningLabels(keys, patched), patched);
 });
 
-test("reasoning effort descriptor follows the zh-CN locale loader to its rspack chunk", () => {
+test("reasoning effort descriptor follows the zh-CN locale loader to its compressed catalog", () => {
   const [descriptor] = reasoningLabelDescriptors;
   assert.equal(descriptor.phase, "extracted-app:post-webview");
   assert.equal(descriptor.pattern, undefined);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ui-tweaks-zh-cn-"));
   try {
-    const assetsDir = writeLocaleApp(root);
-    const zhTwBefore = fs.readFileSync(path.join(assetsDir, "async", "645427.7a4cbb5155.js"), "utf8");
+    const { keys } = simplifiedChineseCatalog();
+    const app = writeLocaleApp(root);
+    const zhTwBefore = fs.readFileSync(app.zhTwValues);
     const result = descriptor.apply(root, {});
     assert.deepEqual(result, {
       matched: 1,
       changed: 1,
-      targets: [path.join("webview", "assets", "async", "216360.9384026cfb.js")],
+      targets: [path.join("webview", localeValuesAsset("zh-CN"))],
     });
-    const patched = fs.readFileSync(path.join(assetsDir, "async", "216360.9384026cfb.js"), "utf8");
+    const patched = readGzipJson(app.zhCnValues);
     for (const [key, label] of Object.entries(ENGLISH_REASONING_LABELS)) {
-      assert.ok(patched.includes(`"${key}":"${label}"`), key);
+      assert.equal(patched[keys.indexOf(key)], label, key);
     }
-    assert.equal(fs.readFileSync(path.join(assetsDir, "async", "645427.7a4cbb5155.js"), "utf8"), zhTwBefore);
-    assert.deepEqual(descriptor.apply(root, {}).changed, 0);
-    assert.equal(fs.readFileSync(path.join(assetsDir, "async", "216360.9384026cfb.js"), "utf8"), patched);
+    assert.deepEqual(fs.readFileSync(app.zhTwValues), zhTwBefore);
+    const patchedBytes = fs.readFileSync(app.zhCnValues);
+    assert.equal(descriptor.apply(root, {}).changed, 0);
+    assert.deepEqual(fs.readFileSync(app.zhCnValues), patchedBytes);
     assert.equal(descriptor.enabled({
       feature: { settings: { tweaks: { reasoning: { keepEffortLabelsEnglish: { enabled: false } } } } },
     }), false);
@@ -871,25 +924,41 @@ test("reasoning effort descriptor follows the zh-CN locale loader to its rspack 
 });
 
 test("reasoning effort descriptor rejects missing, duplicate and mismatched locale contracts", () => {
+  const drifted = simplifiedChineseCatalog();
+  drifted.keys = drifted.keys.map((key) => key.replace(".ultra.label", ".ultra.missing"));
+  const duplicated = simplifiedChineseCatalog();
+  duplicated.keys.push("composer.mode.local.reasoning.high.label");
+  duplicated.values.push("高");
+  const misaligned = simplifiedChineseCatalog();
+  misaligned.values.pop();
   const cases = [
     ["no loader", { loaders: [["zh-TW", 645427, "nQdE"]] }, /Expected one Simplified Chinese locale loader, found 0/],
-    ["duplicate loader", { loaders: [["zh-CN", 216360, "wrpI"], ["zh-CN", 216360, "wrpI"]] },
+    ["retired bind loader", { retiredBind: true }, /Expected one Simplified Chinese locale loader, found 0/],
+    ["duplicate loader", { loaders: [["zh-CN", 547807, "F4or"], ["zh-CN", 547807, "F4or"]] },
       /Expected one Simplified Chinese locale loader, found 2/],
-    ["missing chunk", { loaders: [["zh-CN", 216361, "wrpI"]] }, /Expected one Simplified Chinese locale chunk 216361/],
-    ["wrong module", { loaders: [["zh-CN", 216360, "zzzz"]] }, /Expected one Simplified Chinese locale catalog/],
-    ["drifted label", { zhCn: simplifiedChineseLocaleFixture().replace(".ultra.label", ".ultra.missing") },
-      /composer\.mode\.local\.reasoning\.ultra\.label/],
+    ["missing chunk", { loaders: [["zh-CN", 547808, "F4or"]] }, /Expected one Simplified Chinese locale chunk 547808/],
+    ["undeclared chunk", { zhCnChunk: localeChunkFixture(547808, "F4or", "zh-CN") },
+      /does not declare rspack chunk 547807/],
+    ["wrong module", { loaders: [["zh-CN", 547807, "zzzz"]] }, /Expected one Simplified Chinese compressed catalog/],
+    ["wrong locale catalog", { zhCnChunk: localeChunkFixture(547807, "F4or", "zh-TW") },
+      /Expected one Simplified Chinese compressed catalog/],
+    ["missing catalog", { writeValues: false }, /compressed catalog .*zh-CN.* is missing/],
+    ["misaligned catalog", { catalog: misaligned }, /Invalid Simplified Chinese compressed catalog/],
+    ["drifted label", { catalog: drifted }, /composer\.mode\.local\.reasoning\.ultra\.label/],
+    ["duplicate label", { catalog: duplicated }, /composer\.mode\.local\.reasoning\.high\.label/],
   ];
   for (const [name, options, expected] of cases) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ui-tweaks-zh-cn-"));
     try {
-      const assetsDir = writeLocaleApp(root, options);
-      const before = fs.readFileSync(path.join(assetsDir, "async", "216360.9384026cfb.js"), "utf8");
+      const app = writeLocaleApp(root, options);
+      const before = fs.existsSync(app.zhCnValues) ? fs.readFileSync(app.zhCnValues) : null;
       const { value, warnings } = withCapturedWarns(() => applyEnglishReasoningLabelsToApp(root, {}));
+      assert.equal(value.matched, 0, name);
       assert.equal(value.changed, 0, name);
       assert.equal(warnings.length, 1, name);
       assert.match(warnings[0], expected, name);
-      assert.equal(fs.readFileSync(path.join(assetsDir, "async", "216360.9384026cfb.js"), "utf8"), before, name);
+      assert.match(value.reason, expected, name);
+      assert.deepEqual(fs.existsSync(app.zhCnValues) ? fs.readFileSync(app.zhCnValues) : null, before, name);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -908,7 +977,7 @@ test("reasoning effort labels apply to the signed official compressed Simplified
     fs.readFileSync(path.join(signedAssets, name), "utf8").includes('"../locales/zh-CN.json":'));
   assert.equal(loaders.length, 1);
   const loaderSource = fs.readFileSync(path.join(signedAssets, loaders[0]), "utf8");
-  const loader = /"\.\.\/locales\/zh-CN\.json":function\(\)\{return ([\w$]+)\.e\((\d+)\)\.then\(\1\.bind\(\1,"([^"\\]+)"\)\)\}/.exec(loaderSource);
+  const loader = /"\.\.\/locales\/zh-CN\.json":function\(\)\{return ([\w$]+)\.e\((\d+)\)\.then\(\(\)=>\1\("([^"\\]+)"\)\)\}/.exec(loaderSource);
   assert.ok(loader);
   const chunks = names.filter((name) => new RegExp(`^async/${loader[2]}\\.[0-9a-f]+\\.js$`).test(name));
   assert.equal(chunks.length, 1);
@@ -930,46 +999,31 @@ test("reasoning effort labels apply to the signed official compressed Simplified
   const applied = descriptor.apply(copy, {});
   assert.equal(applied.matched, 1);
   assert.equal(applied.changed, 1);
-  const keys = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(copy, "webview", catalogs[0]))));
-  const values = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(copy, "webview", catalogs[1]))));
+  assert.deepEqual(applied.targets, [path.join("webview", catalogs[1])]);
+  const keys = readGzipJson(path.join(copy, "webview", catalogs[0]));
+  const values = readGzipJson(path.join(copy, "webview", catalogs[1]));
+  const original = readGzipJson(path.join(signed, "webview", catalogs[1]));
   for (const [key, label] of Object.entries(ENGLISH_REASONING_LABELS)) {
     assert.equal(values[keys.indexOf(key)], label, key);
   }
+  assert.equal(values.length, original.length);
+  assert.equal(values.filter((value, index) => value !== original[index]).length <=
+    Object.keys(ENGLISH_REASONING_LABELS).length, true);
   assert.equal(descriptor.apply(copy, {}).changed, 0);
 });
 
-test("reasoning effort label drift warns and leaves the asset unchanged", () => {
-  const source = simplifiedChineseLocaleFixture().replace(
-    '"composer.mode.local.reasoning.ultra.label":"极高"',
-    '"composer.mode.local.reasoning.ultra.missing":"极高"',
-  );
-  const { value, warnings } = withCapturedWarns(() =>
-    applyEnglishReasoningLabels(source, { warnOnMissingMarkers: true }),
-  );
-
-  assert.equal(value, source);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /composer\.mode\.local\.reasoning\.ultra\.label/);
-});
-
 test("mixed upstream reasoning effort labels translate the remaining labels atomically", () => {
-  const source = simplifiedChineseLocaleFixture().replace(
-    '"composer.mode.local.reasoning.medium.label":"中"',
-    '"composer.mode.local.reasoning.medium.label":"Medium"',
-  );
-  const { value, warnings } = withCapturedWarns(() =>
-    applyEnglishReasoningLabels(source, { warnOnMissingMarkers: true }),
-  );
+  const { keys, values } = simplifiedChineseCatalog();
+  values[keys.indexOf("composer.mode.local.reasoning.medium.label")] = "Medium";
+  const patched = applyEnglishReasoningLabels(keys, values);
 
   for (const [key, label] of Object.entries(ENGLISH_REASONING_LABELS)) {
-    assert.ok(value.includes(`"${key}":"${label}"`), key);
+    assert.equal(patched[keys.indexOf(key)], label, key);
   }
-  assert.deepEqual(warnings, []);
-  assert.equal(applyEnglishReasoningLabels(value), value);
+  assert.deepEqual(applyEnglishReasoningLabels(keys, patched), patched);
 });
 
 test("English reasoning effort labels can be disabled", () => {
-  const source = simplifiedChineseLocaleFixture();
   const context = {
     feature: {
       settings: {
@@ -983,8 +1037,15 @@ test("English reasoning effort labels can be disabled", () => {
       },
     },
   };
-
-  assert.equal(applyEnglishReasoningLabels(source, context), source);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ui-tweaks-zh-cn-"));
+  try {
+    const app = writeLocaleApp(root);
+    const before = fs.readFileSync(app.zhCnValues);
+    assert.deepEqual(applyEnglishReasoningLabelsToApp(root, context), { matched: 0, changed: 0 });
+    assert.deepEqual(fs.readFileSync(app.zhCnValues), before);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("sidebar project descriptor discovers the rspack chunk by semantic needles", () => {

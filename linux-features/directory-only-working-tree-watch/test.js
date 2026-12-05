@@ -133,10 +133,11 @@ const CURRENT_PARCEL_EXTERNAL =
   '93861(e){"use strict";e.exports=require("@parcel/watcher")}';
 const CURRENT_PARCEL_HELPER =
   "async function oye(e,t){return new sye(await Promise.resolve().then(" +
-  "r.t.bind(r,93861,23)),e,t).start()}";
+  "()=>r.t(93861,23)),e,t).start()}";
 const CURRENT_GIT_ROUTE_PREFIX =
   'case"git":{let s=getIgnoreSource(),e=new t0.Que(s,e=>{let t=e.getPid();if(null==t)return;notify(e)});' +
-  "return{git:{getWatchIgnoreSources:s?void 0:" +
+  'return"darwin"===process.platform&&null!=n&&(e.onWorktreeRootReady=async()=>{try{await n.onWorktreeRootReady(e.id)}catch{}}),' +
+  "{git:{getWatchIgnoreSources:s?void 0:" +
   "()=>({getEnvironment:async()=>(function(){let e=process.env.HOME;" +
   'return{defaultExcludesFile:null==e?null:`${e}/.config/git/ignore`,globalConfigFiles:[]}})(),' +
   'getWatchTargets:Bee,pruneIgnoredDirectories:"darwin"===process.platform?"observed":"all"}),' +
@@ -337,9 +338,11 @@ test("the current OpenAI Parcel route hands the working tree to the Watchbound h
 test("correlates minified aliases instead of pinning their spellings", () => {
   const parcelHelper =
     "async function parcelStart(root,settings){return new ParcelWatcher(" +
-    "await Promise.resolve().then(load.t.bind(load,93861,23)),root,settings).start()}";
+    "await Promise.resolve().then(()=>load.t(93861,23)),root,settings).start()}";
   const gitRoutePrefix =
-    "case\"git\":{let ignoreSource=getIgnoreSource(),localHost=new LocalHost(ignoreSource,event=>{notify(event)});return{git:{" +
+    "case\"git\":{let ignoreSource=getIgnoreSource(),localHost=new LocalHost(ignoreSource,event=>{notify(event)});" +
+    "return\"darwin\"===process.platform&&null!=mainConnection&&(localHost.onWorktreeRootReady=async()=>{" +
+    "try{await mainConnection.onWorktreeRootReady(localHost.id)}catch{}}),{git:{" +
     "getWatchIgnoreSources:ignoreSource?void 0:()=>({getEnvironment:async()=>(function(){return readIgnoreEnvironment()})()," +
     'getWatchTargets:getWatchTargets,pruneIgnoredDirectories:"darwin"===process.platform?"observed":"all"}),createExecutionHost:executionOptions=>{' +
     "if(executionOptions.id===localHost.id&&!isRemote(executionOptions))return localHost;" +
@@ -668,8 +671,8 @@ test("rejects dual ownership, unrelated lookalikes, and unproven minified aliase
     {
       name: "a Parcel helper loading a different external module",
       worker: currentWorkerSource().replace(
-        "r.t.bind(r,93861,23)",
-        "r.t.bind(r,12345,23)",
+        "()=>r.t(93861,23)",
+        "()=>r.t(12345,23)",
       ),
     },
     {
@@ -682,6 +685,13 @@ test("rejects dual ownership, unrelated lookalikes, and unproven minified aliase
     {
       name: "an uncorrelated main connection alias",
       worker: currentWorkerSource().replace("new nde(n,h)", "new nde(other,h)"),
+    },
+    {
+      name: "a worktree-readiness hook on an uncorrelated connection",
+      worker: currentWorkerSource().replace(
+        "await n.onWorktreeRootReady(e.id)",
+        "await other.onWorktreeRootReady(e.id)",
+      ),
     },
   ];
 

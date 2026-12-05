@@ -27,11 +27,11 @@ const quickModule = 'quick(e,t,n){n.d(t,{G2:()=>V,ZE:()=>Q});var a=n("cap"),s=n(
   '(e,{contextSourceThread:(o=e,null==(l=o.get(a.current))?null:{threadId:l,hostId:o.get(s.qX,l)}),projectId:t,' +
   'projectName:n,preservePreviousSession:r,pageOwnerKey:c,previewSession:p}),ea(e,!1),' +
   '(0,M.yR)(e,{action:M.Zs.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED,...i})}' +
-  'function Q(e,t){return async function(e,{isBackgroundSubagentsEnabled:t,sourceThread:n}){let i=await async function' +
+  'function Q(e,t){return async function(e,{sourceThread:n}){let i=await async function' +
   '(e,{sourceThread:{threadId:t,hostId:n}}){let u=e.get(I.p);if(null==u)return null;let d=()=>{if(e.get(I.p)!==u)' +
   'throw new DOMException("Context window or account changed","AbortError")};return d(),null}(e,{sourceThread:n});' +
   'return null==i?["Codex conversation context"]:[`Reply to the user query using the following additional context ' +
-  'from their Codex conversation:\n\n${i}`]}(e,{isBackgroundSubagentsEnabled:!0,sourceThread:t})}' +
+  'from their Codex conversation:\n\n${i}`]}(e,{sourceThread:t})}' +
   'function ea(e,t){let n=!e.get(q);e.set(q,!0),e.set(F,!0)}function es(e,t){null!=t&&e.set(Y,null)}}';
 const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var p=n("lockdown"),D=n("dispatch");' +
   'async function tr(e,{requestInput:t,extraDeveloperInstructions:w=[],messageMetadata:j,' +
@@ -71,7 +71,7 @@ const overlayModule = 'overlay(e,t,n){n.d(t,{O:()=>S});var i=n("jsx"),r=n("memo"
   'f[16]=I,f[17]=u):u=f[17],u}function x(e){let t,n,o=(0,r.c)(8),{onAddResponseTextAnnotation:a,onOpenSideChat:l,' +
   'targetContainerRefs:s,targetSelector:c}=e,d=(0,u.dz)();return null==a&&null==l?null:(o[0]!==a||o[1]!==l||' +
   'o[2]!==d?(t=(e,t)=>{let{portalTarget:n,rect:r,selectedText:o,selectionRange:s,target:c}=e,u=(0,y.eM)(c,s,o);' +
-  'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,onAddSelectedText:null==u||' +
+  'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,selectionRange:s,onAddSelectedText:null==u||' +
   'null==a?void 0:()=>{a(u,{x:r.right/d,y:r.top/d},t())},onOpenSideChat:l})})},o[0]=a,o[1]=l,o[2]=d,o[3]=t):' +
   't=o[3],o[4]!==t||o[5]!==s||o[6]!==c?(n=(0,i.jsx)("surface",{targetContainerRefs:s,targetSelector:c,children:t}),' +
   'o[4]=t,o[5]=s,o[6]=c,o[7]=n):n=o[7],n)}function S(e){return(0,i.jsx)(w,e)}t.parent=w,t.leaf=x}';

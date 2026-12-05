@@ -434,12 +434,13 @@ test("identity uses the current desktop user_id authority ahead of chatgpt_user_
 // module-scope `var x=n("id")` bindings, double-quoted strings. The sidebar
 // branch reuses the menu-item module alias for the pet callback.
 const UI_MODULE = 'Ab12(e,t,n){n.d(t,{Profile:()=>Profile});var UI=n("jsx"),Menu=n("menu"),Bus=n("bus"),Text=n("text");' +
-  'function Profile(props){let label,settings,group,{sidebarFooter:footer,onClose:close}=props,fmt=intl();' +
+  'function SettingsRow(e){let t,n;return t=(0,UI.jsx)(Text.A,{id:"codex.profileDropdown.settingsPage",defaultMessage:"Settings"}),' +
+  'n=(0,UI.jsx)(Menu.tJ,{leftIconAsset:asset.T,...e,children:t}),n}' +
+  'function Profile(props){let settings,group,{sidebarFooter:footer,onClose:close}=props,fmt=intl();' +
   'fmt.formatMessage({id:"codex.profileDropdown.copyUserIdForEmail",defaultMessage:"Copy user ID for {email}"},{email:"a"});' +
-  'label=(0,UI.jsx)(Text.A,{id:"codex.profileDropdown.settingsPage",defaultMessage:"Settings",description:"Menu item to open Codex settings page"});' +
-  'settings=(0,UI.jsx)(Menu.tJ,{leftIconAsset:asset.T,keyboardShortcut:shortcut,onClick:settingsClick,children:label});' +
+  'settings=(0,UI.jsx)(SettingsRow,{keyboardShortcut:shortcut,onClick:settingsClick});' +
   'group=(0,UI.jsxs)(UI.Fragment,{children:[divider,identity,null,settings]});' +
-  'if(null!=footer){let Menu=petEnabled?()=>{close(),Bus.O1.dispatchMessage("avatar-overlay-open",{})}:void 0;' +
+  'if(null!=footer){let Menu=petEnabled?()=>{close(),Bus.O1.dispatchMessage("avatar-overlay-open",{open:!overlayOpen})}:void 0;' +
   'return(0,UI.jsx)(Layout,{accountIcon:icon,accountSwitcher:switcher,additionalItems:items,onCloseMenu:close,onTogglePet:Menu})}' +
   'return(0,UI.jsxs)("div",{children:[group,workspace,analytics,more]})}}';
 const UI_CHUNK = `export const __rspack_esm_id=1;export const __rspack_esm_ids=[1];export const __webpack_modules__={Zz99(e,t,n){n.d(t,{other:()=>1})},${UI_MODULE}};`;
@@ -485,6 +486,8 @@ test("semantic contracts preserve renamed symbols, reject partial drift, and rou
     // Sites split across module factories cannot share the injected helper.
     splitModules: UI_CHUNK.replace('fmt.formatMessage({id:"codex.profileDropdown.copyUserIdForEmail"', 'fmt.x}},Cd34(e,t,n){fmt.formatMessage({id:"codex.profileDropdown.copyUserIdForEmail"').replace("other:()=>1})}", "other:()=>1})}"),
     retiredTemplateLiterals: UI_CHUNK.replace('"avatar-overlay-open"', "`avatar-overlay-open`"),
+    retiredPetToggle: UI_CHUNK.replace('"avatar-overlay-open",{open:!overlayOpen}', '"avatar-overlay-open",{}'),
+    retiredInlineSettingsRow: UI_CHUNK.replace("...e,children:t", "keyboardShortcut:shortcut,onClick:settingsClick,children:t"),
   };
   for (const [name, source] of Object.entries(invalid)) assert.equal(applyUi(source), source, name);
   const renamed = UI_CHUNK.replace(/\bMenu\b/g, "RenamedMenu").replaceAll(".tJ", ".zQ").replace(/\bBus\b/g, "Wire").replaceAll(".O1", ".k9");
@@ -504,7 +507,7 @@ test("rendering either profile layout cannot invoke a shadowing pet callback", (
     const jsx = (type, props) => ({ type, props });
     const MenuItem = props => { rows.push(props); return null; };
     const profile = loadProfile(patched, {
-      petEnabled, intl: () => ({ locale: "pl", formatMessage() {} }),
+      petEnabled, overlayOpen: false, intl: () => ({ locale: "pl", formatMessage() {} }),
       Layout: props => { petClick = props.onTogglePet; return props.additionalItems; },
       asset: { T: null }, shortcut: null, settingsClick() {}, icon: null, switcher: null,
       items: null, identity: null, divider: null, workspace: null, analytics: null, more: null,

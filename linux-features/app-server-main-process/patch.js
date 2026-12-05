@@ -20,7 +20,7 @@ const HOST_SPAWN = new RegExp(
   "g",
 );
 const HOST_CONNECT = new RegExp(
-  String.raw`let (?<extra>${ID})="local"===this\.options\.hostConfig\.kind&&null==t\.spawnCommand&&null==this\.options\.startupCommand\?await this\.options\.getAppServerArgs\?\.\(t\.executablePath\):void 0;return this\.kind="stdio",new (?<stdio>${ID})\(\{\.\.\.t,args:\[\.\.\.t\.args,\.\.\.\k<extra>\?\?\[\]\]\},this\.ioStatsTracker\)`,
+  String.raw`let (?<extra>${ID})="local"===this\.options\.hostConfig\.kind&&null==(?<launch>${ID})\.spawnCommand&&null==this\.options\.startupCommand\?await this\.options\.getAppServerArgs\?\.\(\k<launch>\.executablePath\):void 0;return this\.kind="stdio",new (?<stdio>${ID})\(\{\.\.\.\k<launch>,args:\[\.\.\.\k<launch>\.args,\.\.\.\k<extra>\?\?\[\]\]\},this\.ioStatsTracker,(?<onClose>${ID})\)`,
   "g",
 );
 
@@ -41,7 +41,7 @@ function patchHost(source) {
   const anchors = [
     'process.parentPort.on("message",e=>{',
     'this.options.hostConfig.id',
-    'constructor(e,t){this.options=e,this.ioStatsTracker=t,this.stdoutMessageReader=',
+    'constructor(e,t,r){this.options=e,this.ioStatsTracker=t,this.onProcessClose=r,this.stdoutMessageReader=',
     'this.spawnProcess()',
   ];
   if (anchors.some((anchor) => source.split(anchor).length !== 2) ||
@@ -52,23 +52,24 @@ function patchHost(source) {
   const spawnMatch = spawnMatches[0];
   const connectMatch = connectMatches[0];
   const { path: pathModule, spawn: spawnModule } = spawnMatch.groups;
-  const { extra, stdio } = connectMatch.groups;
+  const { extra, launch, stdio, onClose } = connectMatch.groups;
   let result = source;
   result = result.replace(anchors[0], `${anchors[0]}if(e.data?.type==="codex-linux-app-server-bridge"){${UTILITY_RESOURCE}.accept(e);return}`);
-  result = result.replace(anchors[3], 'this.spawnProcess(arguments[2])');
+  // The third constructor argument is upstream's process-close callback.
+  result = result.replace(anchors[3], 'this.spawnProcess(arguments[3])');
   result = result.replace(
     spawnMatch[0],
     spawnMatch[0]
       .replace('spawnProcess(){', 'spawnProcess(codexLinuxChild){')
       .replace(`i=(0,${spawnModule}.spawn)`, `i=codexLinuxChild??(0,${spawnModule}.spawn)`),
   );
-  const args = `{...t,args:[...t.args,...${extra}??[]]}`;
-  const connect = connectMatch[0].replace(`return this.kind="stdio",new ${stdio}(${args},this.ioStatsTracker)`,
+  const args = `{...${launch},args:[...${launch}.args,...${extra}??[]]}`;
+  const connect = connectMatch[0].replace(`return this.kind="stdio",new ${stdio}(${args},this.ioStatsTracker,${onClose})`,
     `let codexLinuxOptions=${args},codexLinuxChild;` +
-    `if(this.options.hostConfig.kind==="local"&&this.options.hostConfig.id==="local"&&null==t.spawnCommand&&null==this.options.startupCommand){` +
+    `if(this.options.hostConfig.kind==="local"&&this.options.hostConfig.id==="local"&&null==${launch}.spawnCommand&&null==this.options.startupCommand){` +
     `let codexLinuxExecutable=codexLinuxOptions.spawnCommand??codexLinuxOptions.executablePath;` +
     `codexLinuxChild=await ${UTILITY_RESOURCE}.spawn(${pathModule}.K.resolve(codexLinuxExecutable,{env:codexLinuxOptions.env})??codexLinuxExecutable,codexLinuxOptions.spawnArgs??codexLinuxOptions.args,{env:codexLinuxOptions.env,cwd:codexLinuxOptions.cwd})}` +
-    `return this.kind="stdio",new ${stdio}(codexLinuxOptions,this.ioStatsTracker,codexLinuxChild)`);
+    `return this.kind="stdio",new ${stdio}(codexLinuxOptions,this.ioStatsTracker,${onClose},codexLinuxChild)`);
   return result.replace(connectMatch[0], connect);
 }
 
@@ -83,7 +84,7 @@ function patchExtractedApp(dir) {
   const alreadyMain = sources.filter((s) => s.includes("bridge-main.js"));
   const completeHost = [
     'if(e.data?.type==="codex-linux-app-server-bridge")',
-    'this.spawnProcess(arguments[2])',
+    'this.spawnProcess(arguments[3])',
     'spawnProcess(codexLinuxChild){',
     /i=codexLinuxChild\?\?\(0,[A-Za-z_$][\w$]*\.spawn\)/,
     'this.options.hostConfig.id==="local"',

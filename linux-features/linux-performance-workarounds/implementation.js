@@ -27,15 +27,19 @@ const MARKDOWN_WARNING =
 
 function markdownRules(source) {
   const root = (group) => `\\.MarkdownRoot-${group}\\[data-markdown-animated\\]`;
-  const fadeTargets =
-    `:is\\(\\.FadeIn-${CSS_HASH},\\.HorizontalRule-${CSS_HASH},\\.ListItem-${CSS_HASH},\\.TableRow-${CSS_HASH},\\.Blockquote-${CSS_HASH}\\)`;
+  // Inline blocks always fade; list items, table rows and blockquotes fade
+  // only outside adaptive streaming roots.
+  const fadeSelector =
+    `${root(`(${CSS_HASH})`)} :is\\(\\.FadeIn-${CSS_HASH},\\.HorizontalRule-${CSS_HASH}\\),` +
+    `${root("\\2")}:where\\(:not\\(\\.AdaptiveStreaming-${CSS_HASH}\\)\\) ` +
+    `:is\\(\\.ListItem-${CSS_HASH},\\.TableRow-${CSS_HASH},\\.Blockquote-${CSS_HASH}\\)`;
   const unpatched = new RegExp(
-    `(${root(`(${CSS_HASH})`)} ${fadeTargets})\\{opacity:1;animation:([^{};]+) both;animation-delay:var\\(--fade-delay,0s\\)\\}` +
+    `(${fadeSelector})\\{opacity:1;animation:([^{};]+) both;animation-delay:var\\(--fade-delay,0s\\)\\}` +
       `(${root("\\2")} \\.FadeListDecoration-${CSS_HASH}::marker)\\{animation:[^{};]+ forwards;animation-delay:var\\(--fade-delay,0s\\)\\}`,
     "gu",
   );
   const patched = new RegExp(
-    `(${root(`(${CSS_HASH})`)} ${fadeTargets})\\{opacity:1;animation:none\\}` +
+    `(${fadeSelector})\\{opacity:1;animation:none\\}` +
       `(${root("\\2")} \\.FadeListDecoration-${CSS_HASH}::marker)\\{animation:none\\}`,
     "gu",
   );

@@ -222,7 +222,6 @@ rm -rf -- ./codex-app
 | `shallow-repository-watches` | جلوگیری از recursive walk روی main thread برای repository previewهای موقت | [Docs](linux-features/shallow-repository-watches/README.md) |
 | `shared-app-server-socket` | اشتراک یک Unix app-server socket شفاف نسبت به protocol | [Docs](linux-features/shared-app-server-socket/README.md) |
 | `thorium-chrome-plugin` | افزودن Thorium به ادغام bundled رسمی Chrome | [Docs](linux-features/thorium-chrome-plugin/README.md) |
-| `tray-usage` | نمایش میزان usage باقی‌مانده در منوی system tray لینوکس | [Docs](linux-features/tray-usage/README.md) |
 | `ui-tweaks` | تغییرات اختیاری ظاهری و تعاملی | [Docs](linux-features/ui-tweaks/README.md) |
 
 backend اختیاری Computer Use، ابزار `guard-accessibility` را برای hold-open صریح GNOME accessibility در foreground فراهم می‌کند. این ابزار هیچ‌وقت خودکار اجرا نمی‌شود؛ [Linux Computer Use](docs/linux-computer-use.md) را ببینید.

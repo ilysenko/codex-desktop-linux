@@ -706,7 +706,7 @@ test("signed General settings chunk composes every Linux settings insertion in b
     fs.mkdirSync(asyncDir, { recursive: true });
     fs.writeFileSync(path.join(app, "webview", "assets", name), original);
     fs.writeFileSync(path.join(asyncDir, "900001.loader.js"),
-      'export const __webpack_modules__={ld(e,t,r){var m={"../locales/de-DE.json":function(){return r.e(900002).then(r.t.bind(r,"deCatalog",19))}}}};');
+      'export const __webpack_modules__={ld(e,t,r){var m={"../locales/de-DE.json":function(){return r.e(900002).then(()=>r("deCatalog"))}}}};');
     fs.writeFileSync(path.join(asyncDir, "900002.catalog.js"),
       `export const __webpack_modules__={deCatalog(e){e.exports=JSON.parse('{"settings.general.macMenuBar.label":"Menüleiste"}')}};`);
     const warnings = [], originalWarn = console.warn;
@@ -747,13 +747,16 @@ test("signed official General settings chunk exposes one module-scoped contract"
   const definitions = fs.readdirSync(assets, { recursive: true }).filter((file) => file.endsWith(".js"))
     .map((file) => fs.readFileSync(path.join(assets, file), "utf8"))
     .flatMap((source) => {
-      const start = source.indexOf(`${moduleId}:(function(`);
+      // rspack emits each copy of the module as a method-shorthand entry.
+      const start = source.search(new RegExp(`[,{]${escapeRegExp(moduleId)}\\([\\w$]+,[\\w$]+,[\\w$]+\\)\\{`));
       const row = start < 0 ? -1 : source.indexOf(`${member}:function(`, start);
       return row < 0 ? [] : [{ module: source.slice(start, row), row: source.slice(row, row + 600) }];
     });
-  assert.equal(definitions.length, 1);
-  assert.match(definitions[0].module, /"localizedText"in /);
-  assert.match(definitions[0].row, /^[\w$]+:function\(([\w$]+)\)\{.{0,200}?\(\{entry:([\w$]+),anchored:[\w$]+,[^}]*\}=\1,.{0,200}?\2\.title/);
+  assert.ok(definitions.length >= 1);
+  for (const definition of definitions) {
+    assert.match(definition.module, /"localizedText"in /);
+    assert.match(definition.row, /^[\w$]+:function\(([\w$]+)\)\{.{0,200}?\(\{entry:([\w$]+),anchored:[\w$]+,[^}]*\}=\1,.{0,200}?\2\.title/);
+  }
 });
 
 function uiHarness(catalog, locale = "zh-CN", platform = "linux", resources = loadLocaleResources()) {

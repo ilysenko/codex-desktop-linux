@@ -1573,6 +1573,7 @@ function replaceOnce(source, needle, replacement, description) {
   return source.replace(needle, () => replacement);
 }
 
+const SECTION_TITLE_BRANCH = new RegExp(`case"local-environments":(?:case"[\\w-]+":)*\\{let ${IDENT};return `);
 const SETTINGS_TITLE = "Agent Workspaces";
 const SETTINGS_DESCRIPTION = "Title for Agent Workspaces settings section";
 
@@ -1595,24 +1596,22 @@ const SETTINGS_CONTRACTS = [
     },
   },
   {
+    // Section titles for most slugs, local environments included, share one
+    // memoized branch rendering the navigation label for the slug, so the
+    // label added by navigationLabel also titles this section.
     name: "sectionTitle",
     copies: "all",
-    needle: '"settings.section.local-environments"',
-    select: (body) => body.includes('case"local-environments":{') && body.includes('id:"settings.section.local-environments"'),
-    patched: (body) => body.includes(`id:"settings.section.${SETTINGS_SLUG}"`),
+    needle: 'case"local-environments":',
+    select: (body) => SECTION_TITLE_BRANCH.test(body),
+    patched: (body) => body.includes(`case"local-environments":case"${SETTINGS_SLUG}":`),
     apply(body) {
-      const renderer = uniqueMatch(body, new RegExp(
-        `case"local-environments":\\{[^{}]*?\\(0,(${IDENT})\\.jsx\\)\\((${REF}),\\{id:"settings\\.section\\.local-environments"`,
+      const group = uniqueMatch(body, new RegExp(
+        `case"local-environments":(?=(?:case"[\\w-]+":)*\\{let ${IDENT};return ${IDENT}\\[\\d+\\]!==(${IDENT})\\?\\(${IDENT}=\\(0,${IDENT}\\.jsx\\)\\(${IDENT},\\{slug:\\1\\}\\))`,
         "g",
       ));
-      if (renderer == null) throw new Error("could not resolve current settings section renderer aliases");
-      const [, jsx, message] = renderer;
-      return replaceOnce(
-        body,
-        'case"worktrees":{',
-        `case"${SETTINGS_SLUG}":return(0,${jsx}.jsx)(${message},{id:"settings.section.${SETTINGS_SLUG}",defaultMessage:${JSON.stringify(SETTINGS_TITLE)},description:${JSON.stringify(SETTINGS_DESCRIPTION)}});case"worktrees":{`,
-        "settings section titles",
-      );
+      if (group == null) throw new Error("could not resolve current settings section title group");
+      return body.slice(0, group.index) + `case"local-environments":case"${SETTINGS_SLUG}":` +
+        body.slice(group.index + group[0].length);
     },
   },
   {
@@ -1684,12 +1683,12 @@ const SETTINGS_CONTRACTS = [
   {
     name: "icon",
     copies: "one",
-    needle: '"local-environments":{component:',
-    select: (body) => body.includes('"local-environments":{component:'),
-    patched: (body) => body.includes(`"${SETTINGS_SLUG}":{component:`),
+    needle: '"mcp-settings":{component:',
+    select: (body) => new RegExp(`"local-environments":${IDENT}\\(\\{component:`).test(body),
+    patched: (body) => new RegExp(`"${SETTINGS_SLUG}":${IDENT}\\(\\{component:`).test(body),
     apply(body) {
       const icon = uniqueMatch(body, new RegExp(
-        `"local-environments":(\\{component:${REF},commandAsset:${REF},navigation:\\{assets:\\{16:${REF},20:${REF}\\},ariaHidden:!1\\}\\}),worktrees:`,
+        `"local-environments":(${IDENT}\\(\\{component:${REF},assets:\\{16:${REF},20:${REF}\\}\\}\\)),worktrees:`,
         "g",
       ));
       if (icon == null) throw new Error("could not uniquely resolve current settings icon descriptor");

@@ -48,6 +48,7 @@ function findHostExecutable(name) {
 const hostBash = findHostExecutable("bash");
 
 const {mainBundleFixture,applyPatchTwice,waylandPatchContext,fakeHelperChild}=require("../../scripts/patches/lib/global-shortcuts-portal.test-helpers.js");
+const DICTATION_COMMAND_IDS = 'linuxCommandId:{"primary":"globalDictationHold","single-tap":"globalDictationSingleTap"}[';
 
 function writeExecutable(filePath, body) {
   fs.writeFileSync(filePath, body, { mode: 0o755 });
@@ -326,7 +327,7 @@ test("main patch installs into exactly one signed main-process chunk", { skip: !
       patchedChunks.push(name);
       assert.equal(applyLinuxGlobalDictationMainProcessPatch(patched), patched, name);
       assert.doesNotThrow(() => new vm.Script(patched, { filename: name }), name);
-      for (const marker of ['linuxCommandId:"globalDictationHold"', 'linuxCommandId:"globalDictationSingleTap"',
+      for (const marker of [DICTATION_COMMAND_IDS,
         "codexLinuxGlobalDictationReleaseWatcher(", "await codexLinuxGlobalDictationPasteX11()",
         "Modifier-only shortcuts are not supported for global dictation on Linux.", "codex-linux-global-shortcuts-portal-v1"]) {
         assert.ok(patched.includes(marker), `${name}: ${marker}`);
@@ -381,15 +382,18 @@ test("dictation registration failures clean up only their own action", () => {
   assert.deepEqual(removed, ["hold", "toggle"]);
 });
 
-test("main patch rejects retired, partial, duplicate, and ambiguous toggle registrations", () => {
-  const current = 'eA(e,{onRegistrationChanged:()=>this.publishShortcutRecovery(),onPressed:()=>{this.setupWindowFocused||(this.ensureHotkeyReleaseWatchers(),this.shortcutGestures.press("single-tap",Wl(e)||"win32"===process.platform&&oP(e)))},onReleased:()=>{this.setupWindowFocused||this.shortcutGestures.release("single-tap")},onCancelled:()=>{this.setupWindowFocused||this.shortcutGestures.cancelPress("single-tap")}},{bareModifierTrigger:"cancellablePress",ownership:t})';
-  const retired = 'eA(e,{onPressed:()=>{this.handleToggleHotkeyPressed()}},{bareModifierTrigger:"release",ownership:t})';
+test("main patch rejects retired, partial, duplicate, and ambiguous gesture registrations", () => {
+  const current = 'registerGesture(e,t,r){return eA(e,{onRegistrationChanged:()=>this.publishShortcutRecovery(),onPressed:()=>{this.setupWindowFocused||(this.ensureHotkeyReleaseWatchers(),this.shortcutGestures.press("primary"===r&&this.hasSharedHotkey()?"shared":r,Wl(e)||"win32"===process.platform&&oP(e)))},onReleased:()=>{this.setupWindowFocused||this.shortcutGestures.release(r)},onCancelled:()=>{this.setupWindowFocused||this.shortcutGestures.cancelPress(r)}},{ownership:t,bareModifierTrigger:"cancellablePress"})}';
+  const retired = 'registerGesture(e,t,r){return eA(e,{onPressed:()=>{this.shortcutGestures.press(r)}},{ownership:t,bareModifierTrigger:"cancellablePress"})}';
   const fixture = mainBundleFixture();
+  assert.ok(fixture.includes(current));
   const variants = {
     retired: fixture.replace(current, retired),
-    partial: fixture.replace(',onCancelled:()=>{this.setupWindowFocused||this.shortcutGestures.cancelPress("single-tap")}', ""),
-    duplicate: fixture.replace(current, `${current},${current}`),
-    ambiguous: fixture + `function duplicate(e,t){return ${current}}`,
+    partial: fixture.replace(",onCancelled:()=>{this.setupWindowFocused||this.shortcutGestures.cancelPress(r)}", ""),
+    duplicate: fixture.replace(current, `${current}${current.replace("registerGesture(", "registerGestureAgain(")}`),
+    ambiguous: fixture + `class Duplicate{${current}}`,
+    "unknown gesture": fixture.replace('this.registerGesture(e,t,"single-tap")', 'this.registerGesture(e,t,"double-tap")'),
+    "extra caller": fixture.replace("deactivateLifecycle(){", 'deactivateLifecycle(){this.registerGesture(e,t,r);'),
   };
 
   for (const [name, source] of Object.entries(variants)) {
@@ -400,13 +404,11 @@ test("main patch rejects retired, partial, duplicate, and ambiguous toggle regis
 
 test("main patch handles dollar signs in minified identifiers", () => {
   const source = mainBundleFixture()
-    .split("eA")
-    .join("e$A")
-    .split("Lk")
-    .join("L$k");
+    .replace(/\beA\b/g, () => "e$A")
+    .replace(/\bLk\b/g, () => "L$k");
   const patched = applyPatchTwice(source);
   assert.match(patched, /function e\$A\(e,t,r\)/);
-  assert.match(patched, /e\$A\(e,\{linuxCommandId:"globalDictationHold",onRegistrationChanged:/);
+  assert.ok(patched.includes(`registerGesture(e,t,r){return e$A(e,{${DICTATION_COMMAND_IDS}r],onRegistrationChanged:`));
   assert.match(patched, /uV\(e\)\)return"Modifier-only shortcuts/);
 });
 
