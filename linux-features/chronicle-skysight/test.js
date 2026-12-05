@@ -59,12 +59,12 @@ function currentChronicleMainFixture() {
     "let Empty={state:\"stopped\",eventStreamRootPath:null,currentSegmentEventsPath:null,currentSegmentMetadataPath:null,suppressedEventsPath:null,startedAtMs:null,endedAtMs:null};",
     "class Hse{dependencies;cachedStatus=Empty;desiredState=\"stopped\";pendingOperation=Promise.resolve();finishPendingPauseResume=null;pendingStatus=null;constructor(e){this.dependencies=e}getCachedStatus(){return this.cachedStatus}shouldReconcileAfterServiceRespawn(){return\"running\"===this.desiredState}status(){return null==this.pendingStatus&&(this.pendingStatus=this.request(\"skysightStatus\").then(e=>(\"stopped\"===e.state&&this.finishPendingPauseResume?.(e),e)).finally(()=>{this.pendingStatus=null})),this.pendingStatus}enable(){return this.desiredState=\"running\",this.runSerialized(()=>this.withFailedEnableRollback(async()=>(await this.dependencies.archiveLegacyChronicleSkill(),this.dependencies.reconcileComputerHistoryPluginInstallation(!0),this.request(\"skysightStart\")))).catch(e=>{throw\"running\"===this.desiredState&&(this.desiredState=\"stopped\"),e})}reconcileEnabled(){return this.desiredState=\"running\",this.runSerialized(()=>this.withFailedEnableRollback(async()=>{await this.dependencies.archiveLegacyChronicleSkill(),this.dependencies.reconcileComputerHistoryPluginInstallation(!0);let e=await this.status();return\"stopped\"!==e.state?(\"running\"===this.desiredState&&(this.desiredState=e.state),e):this.request(\"skysightStart\")}))}disable(){let e=this.desiredState;return this.desiredState=\"stopped\",this.runSerialized(async()=>{let e=\"stopped\"===this.cachedStatus.state?this.cachedStatus:await this.stopRecorder();return this.dependencies.reconcileComputerHistoryPluginInstallation(!1),e}).catch(t=>{throw\"stopped\"===this.desiredState&&(this.desiredState=e),t})}stop(){return this.desiredState=\"stopped\",this.runSerialized(()=>this.stopRecorder())}pause(e){let t=this.desiredState,r=null==e?\"paused\":\"running\";return this.desiredState=r,this.runSerialized(()=>this.requestPauseResume(\"skysightPause\",e)).catch(e=>{throw this.desiredState===r&&(this.desiredState=t),e})}resume(){let e=this.desiredState;return this.desiredState=\"running\",this.runSerialized(async()=>{let e=await this.status();return\"stopped\"===e.state?this.request(\"skysightStart\"):\"running\"===e.state?e:this.requestPauseResume(\"skysightResume\")}).catch(t=>{throw\"running\"===this.desiredState&&(this.desiredState=e),t})}getSettings(){return this.dependencies.request({method:\"skysightGetSettings\",params:{}})}updateSettings(e){return this.dependencies.request({method:\"skysightUpdateSettings\",params:{settings:e}})}clearHistory(e,t){return this.dependencies.request({method:\"skysightClearHistory\",params:{interval:t,scope:e}}).then(e=>(this.cachedStatus=e,e))}requestPauseResume(e,t){return new Promise((r,n)=>{this.finishPendingPauseResume=r,(\"skysightPause\"===e?this.dependencies.request({method:e,params:null==t?{}:{duration:t}}):this.dependencies.request({method:e,params:{}})).then(r,n)}).then(e=>(this.cachedStatus=e,e)).finally(()=>{this.finishPendingPauseResume=null})}request(e){return this.dependencies.request({method:e,params:{}}).then(e=>(this.cachedStatus=e,e))}async withFailedEnableRollback(e){try{return await e()}catch(e){try{await this.stopRecorder()}catch(t){throw AggregateError([e,t],\"Failed to enable Chronicle and stop the recorder during rollback\")}throw e}}async stopRecorder(){let e=await this.request(\"skysightStop\");if(\"stopped\"!==e.state||null!=e.currentSegmentEventsPath||null!=e.currentSegmentMetadataPath)throw Error(\"Chronicle stopped but did not close its current segment\");return e}runSerialized(e){let t=this.pendingOperation.then(e,e);return this.pendingOperation=t.then(()=>{},()=>{}),t}}",
     "class $O extends Base.TF{appServerConnection;getController;isEligible;loadApplications;loadApplicationsByBundleIdentifier;history;constructor(e,t,r,n,i,s){super(),this.appServerConnection=e,this.getController=t,this.isEligible=r,this.loadApplications=n,this.loadApplicationsByBundleIdentifier=i,this.history=s}async getState(){let e=this.#tt(),[t,r]=await Promise.all([this.appServerConnection.isChronicleFeatureConfigured(),e.status()]);return this.#tr(t,r.state)}async retryActivation(){this.#tn();try{await this.appServerConnection.reconcileSkysightChronicle()}catch{}return this.getState()}async setEnabled(e){if(!e)return this.#ti();try{let e=await this.appServerConnection.enableSkysightChronicle();return await this.#ts(!0),this.#tr(!0,e.state)}catch(e){if(\"pending\"===e)return await this.#ts(!0),{enabled:!0,recorderState:\"stopped\",activationState:\"waiting_for_permissions\"};throw e}}async pause(){let e=await this.#tt().pause();return this.#tr(!0,e.state)}async resume(){this.#tn();let e=await this.appServerConnection.resumeChronicle();return this.#tr(e.enabled,e.running?\"running\":\"stopped\")}async getSettings(){return this.#tt().getSettings()}async updateSettings(e){return this.#tt().updateSettings(e)}async listApplications(){return this.#tn(),this.loadApplications()}async resolveApplications(e){return this.#tn(),this.loadApplicationsByBundleIdentifier(e)}async listHistory(){return this.#tn(),this.history.list()}async listHistorySuggestions(){return this.#tn(),this.history.listSuggestions()}async listHistorySummaryIntervals({sinceMs:e}){return this.#tn(),this.history.listSummaryIntervals(e)}async clearHistory(e,t){await this.#tt().clearHistory(e,t)}async #ti(){return this.#tt().disable()}#tr(e,t){return{enabled:e,recorderState:t}}async #ts(e){await this.appServerConnection.sendAppServerRequest(\"config/value/write\",{keyPath:\"chronicle\",value:e})}#tn(){if(!this.isEligible())throw Error(\"Chronicle is not available\")}#tt(){this.#tn();let e=this.getController();if(null==e)throw Error(\"Chronicle is unavailable\");return e}}",
-    "function Cr(){return{skysight:false}}let N=\"darwin\"===process.platform,xe;",
+    "var Fl={Cr(){return{skysight:false}}};let N=\"darwin\"===process.platform,xe;",
     "var Ce={requestComputerUseWorker(e){return globalThis.worker(e)}},Xe={reconcileComputerHistoryPluginInstallation(e){return globalThis.reconcileComputerHistoryPluginInstallation(e)}},U={broadcastQueryCacheInvalidation(){}},V={codexHome:\"/tmp\"};async function archive(e){return globalThis.archiveLegacyChronicleSkill(e)}",
     "N&&(xe=new Hse({request:Ce.requestComputerUseWorker,reconcileComputerHistoryPluginInstallation:e=>{Xe.reconcileComputerHistoryPluginInstallation(e)},archiveLegacyChronicleSkill:async()=>{null!=await archive({codexHome:V.codexHome,reason:\"skysight_gate_enabled\"})&&U.broadcastQueryCacheInvalidation([\"skills\"])}}));",
-    "var appOptions={getSkysightRecorderController:()=>Cr().skysight?xe:null,artifactSessionHostLifecycle:null};",
+    "var appOptions={getSkysightRecorderController:()=>(0,Fl.Cr)().skysight?xe:null,artifactSessionHostLifecycle:null};",
     "var connection={enableSkysightChronicle:()=>xe.enable(),resumeChronicle:()=>xe.resume()};",
-    "class Host{constructor(){this.options=appOptions;let i=connection;this.services={chronicle:\"darwin\"===process.platform&&null!=this.options.getSkysightRecorderController?new $O(i,this.options.getSkysightRecorderController,()=>Cr().skysight,()=>globalThis.applications,e=>globalThis.resolvedApplications,{list:()=>globalThis.history,listSuggestions:()=>globalThis.historySuggestions,listSummaryIntervals:e=>[e]}):void 0}}}var host=new Host;",
+    "class Host{constructor(){this.options=appOptions;let i=connection;this.services={chronicle:\"darwin\"===process.platform&&null!=this.options.getSkysightRecorderController?new $O(i,this.options.getSkysightRecorderController,()=>(0,Fl.Cr)().skysight,()=>globalThis.applications,e=>globalThis.resolvedApplications,{list:()=>globalThis.history,listSuggestions:()=>globalThis.historySuggestions,listSummaryIntervals:e=>[e]}):void 0}}}var host=new Host;",
     FETCH_WRAPPER_FIXTURE,
   ].join("");
 }
@@ -199,7 +199,7 @@ test("chronicle-skysight owns the activity-memory bridge", () => {
   assert.match(patched, /archiveLegacyChronicleSkill:"linux"===process\.platform\?async\(\)=>\{\}:/);
   assert.match(patched, /chronicle:"darwin"===process\.platform&&/);
   assert.doesNotMatch(patched, /chronicle:[^?]*"linux"===process\.platform/);
-  assert.match(patched, /getSkysightRecorderController:\(\)=>"linux"===process\.platform\|\|Cr\(\)\.skysight\?xe:null/);
+  assert.match(patched, /getSkysightRecorderController:\(\)=>"linux"===process\.platform\|\|\(0,Fl\.Cr\)\(\)\.skysight\?xe:null/);
   assert.doesNotMatch(patched, /"linux-record-replay-start":async/);
   assert.doesNotMatch(patched, /"linux-record-replay-draft-skill":async/);
 });
@@ -231,7 +231,7 @@ test("chronicle-skysight fails closed for missing duplicate ambiguous mixed and 
   const current = currentChronicleMainFixture();
   const patched = applyChronicleSkysightMainBridgePatch(current);
   const serviceStart = current.indexOf("class $O extends");
-  const serviceEnd = current.indexOf("function Cr", serviceStart);
+  const serviceEnd = current.indexOf("var Fl=", serviceStart);
   const duplicateService = current
     .slice(serviceStart, serviceEnd)
     .replace("class $O extends", "class $P extends");
@@ -241,6 +241,7 @@ test("chronicle-skysight fails closed for missing duplicate ambiguous mixed and 
     .replace("class Hse{", "class Hsf{");
   const variants = {
     retiredMinifier: retiredMinifierChronicleMainFixture(),
+    retiredDirectFeatureFlagCall: current.replaceAll("(0,Fl.Cr)()", "Cr()"),
     missingFetchEntry: current.replace(
       '"/codex/dictation-stream-connect-info"===t.url',
       '"/codex/other-route"===t.url',
@@ -264,7 +265,7 @@ test("chronicle-skysight fails closed for missing duplicate ambiguous mixed and 
     missingRollback: current.replace("Failed to enable Chronicle and stop the recorder during rollback", "Failed"),
     duplicateController: current.slice(0, serviceStart) + duplicateController + current.slice(serviceStart),
     missingServiceGate: current.replace('chronicle:"darwin"===process.platform&&', 'chronicle:"win32"===process.platform&&'),
-    mismatchedGetter: current.replace("getSkysightRecorderController:()=>Cr().skysight?xe:null", "getSkysightRecorderController:()=>Cr().skysight?ye:null"),
+    mismatchedGetter: current.replace("getSkysightRecorderController:()=>(0,Fl.Cr)().skysight?xe:null", "getSkysightRecorderController:()=>(0,Fl.Cr)().skysight?ye:null"),
     missingReconciliationDependency: current.replace(
       "reconcileComputerHistoryPluginInstallation:e=>",
       "reconcileHistoryPluginInstallation:e=>",
@@ -279,8 +280,8 @@ test("chronicle-skysight fails closed for missing duplicate ambiguous mixed and 
     ambiguous: current.slice(0, serviceEnd) + duplicateService + current.slice(serviceEnd),
     mixed: current + patched,
     partial: patched.replace(
-      'getSkysightRecorderController:()=>"linux"===process.platform||Cr().skysight?xe:null',
-      "getSkysightRecorderController:()=>Cr().skysight?xe:null",
+      'getSkysightRecorderController:()=>"linux"===process.platform||(0,Fl.Cr)().skysight?xe:null',
+      "getSkysightRecorderController:()=>(0,Fl.Cr)().skysight?xe:null",
     ),
     missingSettings: current.replace("async getSettings()", "async readSettings()"),
     missingApplicationResolution: current.replace("async resolveApplications(e)", "async resolvePrograms(e)"),

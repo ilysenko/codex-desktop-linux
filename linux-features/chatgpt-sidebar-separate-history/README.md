@@ -1,22 +1,20 @@
 # Separate ChatGPT Sidebar History
 
-The upstream ChatGPT sidebar starts with the **All** source filter. When an
-account has access to local or cloud Work, this combines ChatGPT conversations
-and Codex tasks. Business workspaces with Work enabled can therefore show the
-same local tasks and projects in both product modes. Consumer accounts can
-appear different because their Work availability also depends on rollout rules.
+When an account has access to local or cloud Work, the upstream ChatGPT
+product sidebar shows **All** history: ChatGPT conversations and Codex tasks
+together. Business workspaces with Work enabled can therefore show the same
+local tasks and projects in both product modes. Consumer accounts can appear
+different because their Work availability also depends on rollout rules.
+Current upstream builds no longer offer the Chat / Work / All filter beside
+the **Recents** heading, so this mix cannot be changed in the app.
 
-The filter is available beside the **Recents** heading on hover: choose
-**Chat** to show ChatGPT conversations. The upstream selection lives only in
-memory and returns to **All** when the renderer restarts.
-
-This opt-in feature changes the initial filter to **Chat** and stores later
-**Chat / Work / All** selections using the existing preference helper. Invalid
-stored values fall back to **Chat**. The preference is local to the app profile
-and shared across accounts in that profile. The Codex product sidebar keeps
-its upstream behavior. Account permissions, feature flags, authentication,
+This opt-in feature makes the ChatGPT product sidebar show ChatGPT
+conversations only, the same result as the former **Chat** filter. Codex tasks
+and local projects stay in the Codex product sidebar, which keeps its upstream
+behavior. When Work is unavailable or ChatGPT is not usable, the upstream
+fallbacks are unchanged. Account permissions, feature flags, authentication,
 conversation requests, and server-side access checks are unchanged. This is a
-history filter, not a separate account or a migration of conversations.
+history view, not a separate account or a migration of conversations.
 
 ## Enable
 
@@ -30,10 +28,9 @@ Community. It is disabled by default.
 }
 ```
 
-No rebuild is needed to select **Chat** in an already running app; persistence
-requires this feature in the built bundle. Disable the feature and rebuild to
-restore the upstream in-memory filter. Its unused preference can remain safely
-in the profile.
+Disable the feature and rebuild to restore the upstream mixed history. Older
+builds of this feature stored a filter preference in the app profile; it is no
+longer read and can remain there safely.
 
 ## Validation
 
@@ -41,8 +38,8 @@ in the profile.
 node --test linux-features/chatgpt-sidebar-separate-history/test.js
 ```
 
-Matching follows the semantic source-selector and preference declarations,
-independently of chunk hashes and minified aliases. In the rspack webview the
-selector's module must require the module that declares the sidebar
-preferences and read exactly the in-memory source atom it exports. Missing,
-duplicate, or partially patched contracts are preserved without changes.
+Matching follows the semantic sidebar source selector, independently of chunk
+hashes and minified aliases. The selector must assign the hard-coded `"all"`
+source, derive the conversation filter from it, and publish both with the Work
+visibility in its own result object. Missing, duplicate, or partially patched
+contracts are preserved without changes.

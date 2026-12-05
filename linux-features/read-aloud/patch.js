@@ -16,10 +16,14 @@ const SETUP_MARKER = "codexLinuxReadAloudSetup";
 const SETTINGS_MOUNT_MARKER = "codexLinuxReadAloudMountSettings";
 const HANDLER_NAME = "linux-read-aloud";
 const RUNTIME_VERSION = "kokoro-explicit-v6";
+// Since 26.1201 the primary thread renders every assistant message through one
+// JSX call whose turn-specific props come from a spread ternary:
+// `n=c?{assistantCopyText:…,sourceTurnId:…}:{assistantCopyText:…,turnId:…,…}`
+// followed by `(0,a.jsx)(ew.F,{...n,item:s,…shared props…})`.
 const ASSISTANT_RENDER_SHARED_PROPS = [
   "item",
   "alwaysShowActions",
-  "assistantCopyText",
+  "responseUpdateTurnId",
   "savedContentResponseId",
   "after",
   "autoReviewStats",
@@ -41,18 +45,21 @@ const ASSISTANT_RENDER_SHARED_PROPS = [
   "renderCodeBlocksAsWritingBlocks",
   "showActionRow",
   "showTimestampHeader",
-  "showTimestampWithoutActions",
-  "timestampHoverOnly",
   "trailingActions",
 ];
 const ASSISTANT_RENDER_LIVE_PROPS = [
+  "assistantCopyText",
   "turnId",
   "showShimmer",
   "getVisualizeTurnTriggerType",
-  "allowCopyWhileStreaming",
   "additionalActions",
   "persistentAdditionalActions",
 ];
+const ASSISTANT_RENDER_PROPS_DISTANCE = 4000;
+const ASSISTANT_RENDER_PROPS_TERNARY =
+  /(?<![\w$.])([A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\?\{assistantCopyText:[^{}]*?,sourceTurnId:[A-Za-z_$][\w$]*\}:\{([^{}]*)\}/g;
+const ASSISTANT_RENDER_SPREAD_CALL =
+  /\(0,([A-Za-z_$][\w$]*)\.jsx\)\(([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?),\{\.\.\.([A-Za-z_$][\w$]*),(?=[^{}]*\bitem:)(?=[^{}]*\bconversationId:)([^{}]*)\}\)/g;
 
 function warn(message, patchName) {
   console.warn(`WARN: ${message} - skipping ${patchName}`);
@@ -242,69 +249,61 @@ function countOccurrences(source, needle) {
   return count;
 }
 
+function propNamesOf(props) {
+  return new Set(Array.from(props.matchAll(/(?:^|,)([A-Za-z_$][\w$]*):/g), (prop) => prop[1]));
+}
+
 function inspectAssistantRenderContract(source) {
-  const jsxCallPattern =
-    /\(0,([A-Za-z_$][\w$]*)\.jsx\)\(([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?),\{(?=[^{}]*\bitem:)(?=[^{}]*\bassistantCopyText:)(?=[^{}]*\bconversationId:)([^{}]*)\}\)/g;
   const readProp = (props, name) =>
     new RegExp(`(?:^|,)${name}:([A-Za-z_$][\\w$]*)`).exec(props)?.[1] ?? null;
-  const candidates = Array.from(source.matchAll(jsxCallPattern), (match) => {
-    const props = match[3];
-    const propNames = new Set(
-      Array.from(props.matchAll(/(?:^|,)([A-Za-z_$][\w$]*):/g), (prop) => prop[1]),
-    );
-    let role = null;
-    if (ASSISTANT_RENDER_SHARED_PROPS.every((name) => propNames.has(name))) {
-      if (propNames.has("sourceTurnId") && !propNames.has("turnId")) {
-        role = "source-turn";
-      } else if (
-        !propNames.has("sourceTurnId") &&
-        ASSISTANT_RENDER_LIVE_PROPS.every((name) => propNames.has(name))
-      ) {
-        role = "live-turn";
-      }
-    }
+  const ternaries = Array.from(source.matchAll(ASSISTANT_RENDER_PROPS_TERNARY), (match) => ({
+    end: match.index + match[0].length,
+    live: ASSISTANT_RENDER_LIVE_PROPS.every((name) => propNamesOf(match[2]).has(name)),
+    propsVar: match[1],
+  }));
+  const candidates = Array.from(source.matchAll(ASSISTANT_RENDER_SPREAD_CALL), (match) => {
+    const [text, jsxVar, component, propsVar, props] = match;
+    const propNames = propNamesOf(props);
     const itemVar = readProp(props, "item");
-    const copyVar = readProp(props, "assistantCopyText");
     const conversationVar = readProp(props, "conversationId");
+    const shared = ASSISTANT_RENDER_SHARED_PROPS.every((name) => propNames.has(name));
     const replacement =
-      itemVar == null || copyVar == null || conversationVar == null
+      !shared || itemVar == null || conversationVar == null
         ? null
-        : `(0,${match[1]}.jsxs)(${match[1]}.Fragment,{children:[${match[0]},${readAloudButtonRowSource(match[1], itemVar, copyVar, conversationVar, "e")}]})`;
+        : `(0,${jsxVar}.jsxs)(${jsxVar}.Fragment,{children:[${text},${readAloudButtonRowSource(jsxVar, itemVar, `${propsVar}.assistantCopyText`, conversationVar, "codexLinuxReadAloudEvent")}]})`;
     return {
-      component: match[2],
-      end: match.index + match[0].length,
-      jsxVar: match[1],
-      match: match[0],
+      component,
+      end: match.index + text.length,
+      jsxVar,
+      match: text,
+      propsVar,
       replacement,
-      role,
       start: match.index,
     };
   });
-  const roles = new Map(candidates.map((candidate) => [candidate.role, candidate]));
-  const completeSet =
-    candidates.length === 2 &&
-    roles.size === 2 &&
-    roles.has("source-turn") &&
-    roles.has("live-turn") &&
-    candidates.every(
-      (candidate) =>
-        candidate.replacement != null &&
-        candidate.jsxVar === candidates[0].jsxVar &&
-        candidate.component === candidates[0].component,
-    );
-  if (!completeSet) {
-    return { candidates, state: "invalid" };
+  const [ternary] = ternaries;
+  const [candidate] = candidates;
+  const coherent =
+    ternaries.length === 1 &&
+    ternary.live &&
+    candidates.length === 1 &&
+    candidate.replacement != null &&
+    candidate.propsVar === ternary.propsVar &&
+    candidate.start > ternary.end &&
+    candidate.start - ternary.end <= ASSISTANT_RENDER_PROPS_DISTANCE;
+  if (!coherent) {
+    return { candidates, ternaries, state: "invalid" };
   }
 
-  const wrapped = candidates.map((candidate) => source.includes(candidate.replacement));
+  const wrapped = source.includes(candidate.replacement);
   const helperCount = countOccurrences(source, `globalThis.${HELPER_MARKER}?.(`);
-  if (wrapped.every((value) => !value) && helperCount === 0) {
-    return { candidates, state: "unpatched" };
+  if (!wrapped && helperCount === 0) {
+    return { candidates, ternaries, state: "unpatched" };
   }
-  if (wrapped.every(Boolean) && helperCount === candidates.length) {
-    return { candidates, state: "patched" };
+  if (wrapped && helperCount === 1) {
+    return { candidates, ternaries, state: "patched" };
   }
-  return { candidates, state: "invalid" };
+  return { candidates, ternaries, state: "invalid" };
 }
 
 function applyAssistantRenderPatch(source) {
@@ -315,6 +314,7 @@ function applyAssistantRenderPatch(source) {
   if (contract.state !== "unpatched") {
     if (
       contract.candidates.length > 0 ||
+      contract.ternaries.length > 0 ||
       source.includes(`globalThis.${HELPER_MARKER}?.(`)
     ) {
       warn("Could not find complete assistant message render call set", "read aloud assistant render patch");
@@ -322,11 +322,8 @@ function applyAssistantRenderPatch(source) {
     return source;
   }
 
-  let patched = source;
-  for (const candidate of [...contract.candidates].reverse()) {
-    patched = `${patched.slice(0, candidate.start)}${candidate.replacement}${patched.slice(candidate.end)}`;
-  }
-  return patched;
+  const [candidate] = contract.candidates;
+  return `${source.slice(0, candidate.start)}${candidate.replacement}${source.slice(candidate.end)}`;
 }
 
 // The webview runtime is appended to the rspack runtime entry chunks: the

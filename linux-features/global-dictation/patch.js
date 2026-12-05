@@ -110,18 +110,30 @@ function unsupportedPlatformCases(message) {
   );
 }
 
-function hotkeyRegistration(registerFunction, gesture, optionsPattern) {
-  const pressedGesture = gesture === "primary"
-    ? `(?:${literal(gesture)}|this\\.hasSharedHotkey\\(\\)\\?${literal("shared")}:${literal(gesture)})`
-    : literal(gesture);
+// Hold-to-talk ("primary") and toggle ("single-tap") share one gesture
+// registration method; both callers must stay the only two gestures.
+const GESTURE_COMMANDS = { primary: ["globalDictationHold", "hold"], "single-tap": ["globalDictationSingleTap", "toggle"] };
+
+function gestureRegistration(registerFunction) {
   return new RegExp(
-    `${escapeRegexLiteral(registerFunction)}\\((?<accelerator>${IDENT}),\\{(?<callbacks>(?:(?!\\},\\{(?:ownership:|bareModifierTrigger:))[\\s\\S]){0,1200}?` +
-      `shortcutGestures\\.press\\(${pressedGesture},[\\s\\S]{0,300}?` +
-      `shortcutGestures\\.release\\(${literal(gesture)}\\)[\\s\\S]{0,300}?` +
-      `shortcutGestures\\.cancelPress\\(${literal(gesture)}\\)[\\s\\S]{0,120}?)\\},` +
-      `\\{${optionsPattern}\\}\\)`,
+    `(?<header>(?<method>${IDENT})\\((?<accelerator>${IDENT}),(?<ownership>${IDENT}),(?<gesture>${IDENT})\\)\\{return )` +
+      `${escapeRegexLiteral(registerFunction)}\\(\\k<accelerator>,\\{(?<callbacks>(?:(?!\\},\\{)[\\s\\S]){0,1200}?` +
+      `shortcutGestures\\.press\\(${literal("primary")}===\\k<gesture>&&this\\.hasSharedHotkey\\(\\)\\?${literal("shared")}:\\k<gesture>,[\\s\\S]{0,300}?` +
+      `shortcutGestures\\.release\\(\\k<gesture>\\)[\\s\\S]{0,300}?` +
+      `shortcutGestures\\.cancelPress\\(\\k<gesture>\\)[\\s\\S]{0,120}?)\\},` +
+      `\\{ownership:\\k<ownership>,bareModifierTrigger:${literal("cancellablePress")}\\}\\)`,
     "u",
   );
+}
+
+function assertGestureCallers(source, method) {
+  const callers = [...source.matchAll(new RegExp(`this\\.${escapeRegexLiteral(method)}\\(${IDENT},${IDENT},(?<gesture>"[^"]*"|\`[^\`]*\`)\\)`, "gu"))]
+    .map((match) => match.groups.gesture.slice(1, -1)).sort();
+  const expected = Object.keys(GESTURE_COMMANDS).sort();
+  const total = source.split(`this.${method}(`).length - 1;
+  if (total !== expected.length || JSON.stringify(callers) !== JSON.stringify(expected)) {
+    throw new Error(`dictation gesture registration callers drifted: ${callers.join(",") || "none"}`);
+  }
 }
 
 function normalizeCurrentQuitLifecycle(source) {
@@ -217,22 +229,16 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
       "Linux global dictation paste branch",
     );
 
+    const gesture = gestureRegistration(registerFunction).exec(patched);
+    if (gesture != null) assertGestureCallers(patched, gesture.groups.method);
     replace(
-      hotkeyRegistration(registerFunction, "primary", `ownership:(?<ownership>${IDENT}),bareModifierTrigger:${literal("cancellablePress")}`),
+      gestureRegistration(registerFunction),
       (...args) => {
-        const { accelerator, callbacks, ownership } = args.at(-1);
-        return `${registerFunction}(${accelerator},{linuxCommandId:"globalDictationHold",${callbacks},onUnavailable:n=>{this.handleLinuxHotkeyUnavailable("hold",n)}},{ownership:${ownership},bareModifierTrigger:"cancellablePress"})`;
+        const { header, accelerator, callbacks, ownership, gesture: kind } = args.at(-1);
+        const commands = (index) => `{${Object.entries(GESTURE_COMMANDS).map(([name, value]) => `${JSON.stringify(name)}:${JSON.stringify(value[index])}`).join(",")}}[${kind}]`;
+        return `${header}${registerFunction}(${accelerator},{linuxCommandId:${commands(0)},${callbacks},onUnavailable:n=>{this.handleLinuxHotkeyUnavailable(${commands(1)},n)}},{ownership:${ownership},bareModifierTrigger:"cancellablePress"})`;
       },
-      "hold hotkey registration",
-    );
-
-    replace(
-      hotkeyRegistration(registerFunction, "single-tap", `bareModifierTrigger:${literal("cancellablePress")},ownership:(?<ownership>${IDENT})`),
-      (...args) => {
-        const { accelerator, callbacks, ownership } = args.at(-1);
-        return `${registerFunction}(${accelerator},{linuxCommandId:"globalDictationSingleTap",${callbacks},onUnavailable:n=>{this.handleLinuxHotkeyUnavailable("toggle",n)}},{bareModifierTrigger:"cancellablePress",ownership:${ownership}})`;
-      },
-      "toggle hotkey registration",
+      "dictation gesture hotkey registration",
     );
 
     replace(

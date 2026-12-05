@@ -11,6 +11,7 @@
     "fork-sidebar-fallback",
     "open-target-discovery",
     "ssh-command-wrapper",
+    "tray-usage",
     "x11-ewmh-computer-use"
   ]
 }

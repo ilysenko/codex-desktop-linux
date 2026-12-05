@@ -450,12 +450,18 @@ function installPortalBackend(source) {
     assertSameModule(patched, patched.indexOf(anchorText), matches[0].index, description);
     return matches[0];
   };
-  const { getAccess, accessReady } = uniqueAnchor(new RegExp(`function (?<getAccess>${IDENT})\\(\\)\\{if\\(!(?<accessReady>${IDENT})\\)return\\{status:${literal("loading")}\\};let\\{codexLocalAccess:e,workCloudAccess:t,workLocalAccess:(?<local>${IDENT})\\}=${IDENT};return\\{status:${literal("ready")},codexLocalAccess:e,workCloudAccess:t,workLocalAccess:\\k<local>\\}\\}`, "u"),
-    "application access readiness").groups;
-  uniqueAnchor(new RegExp(`${escapeRegExp(accessReady)}&&\\(${IDENT}\\|\\|${IDENT}\\)&&${IDENT}\\.forEach\\((${IDENT})=>\\{\\1\\(\\)\\}\\),${IDENT}\\}`, "u"), "application access publication");
-  patched = replaceUnique(patched,
-    new RegExp(`${escapeRegExp(accessReady)}&&\\(${IDENT}\\|\\|${IDENT}\\)&&${IDENT}\\.forEach\\((${IDENT})=>\\{\\1\\(\\)\\}\\),${IDENT}\\}`, "u"),
-    match => match.replace(/,([\w$]+)\}$/u, ",codexLinuxGlobalShortcutsPortalSchedule(),$1}"), "application access publication");
+  // Application access lives in a shared module that the shortcut module
+  // imports as a namespace: read readiness and subscribe through that import.
+  const accessReads = [...patched.matchAll(new RegExp(`let (?<value>${IDENT})=\\(0,(?<access>${IDENT})\\.(?<getAccess>${IDENT})\\)\\(\\);return(?:[^;{}]{0,80}?&&)?` +
+    `${literal("ready")}===\\k<value>\\.status&&\\(\\k<value>\\.codexLocalAccess\\|\\|\\k<value>\\.workCloudAccess\\|\\|\\k<value>\\.workLocalAccess\\)`, "gu"))];
+  if (accessReads.length === 0) throw new Error("application access readiness matched 0 times");
+  const { access, getAccess } = accessReads[0].groups;
+  for (const read of accessReads) {
+    if (read.groups.access !== access || read.groups.getAccess !== getAccess) throw new Error("application access readiness is ambiguous");
+    assertSameModule(patched, patched.indexOf(anchorText), read.index, "application access readiness");
+  }
+  const { subscribeAccess } = uniqueAnchor(new RegExp(`this\\.unsubscribeAccess=\\(0,${escapeRegExp(access)}\\.(?<subscribeAccess>${IDENT})\\)\\(`, "u"),
+    "application access subscription").groups;
   const quitting = new RegExp(
     `markAppQuitting:\\(\\)=>\\{(?=[^{}]{0,240}?(?:${IDENT}(?:\\?\\.|\\.)markAppQuitting\\(\\),){2,}${IDENT}\\.dispose\\(\\)\\})`,
     "u",
@@ -504,8 +510,8 @@ function installPortalBackend(source) {
     codexLinuxGlobalShortcutsPortalSchedule, codexLinuxGlobalShortcutsPortalStart,
     codexLinuxGlobalShortcutsPaste, codexLinuxGlobalShortcutsActivate];
   return insertBeforeRegistration(patched,
-    `var codexLinuxGlobalShortcutsPatch=${JSON.stringify(PATCH_MARKER)},codexLinuxGlobalShortcutsPortalRegistrations=new Set(),codexLinuxGlobalShortcutsPortalBackend=null,codexLinuxGlobalShortcutsPortalQueue=Promise.resolve(),codexLinuxGlobalShortcutsPortalScheduled=false,codexLinuxGlobalShortcutsShuttingDown=false,codexLinuxGlobalShortcutsQuitStopped=null,codexLinuxGlobalShortcutsCaptureReady=Promise.resolve();` +
-    `function codexLinuxGlobalShortcutsAccessReady(){return"ready"===${getAccess}().status}function codexLinuxGlobalShortcutsIsSuspended(){return ${depth}>0}function codexLinuxGlobalShortcutsManagerHas(e){return ${registry}.has(e)}` +
+    `var codexLinuxGlobalShortcutsPatch=${JSON.stringify(PATCH_MARKER)},codexLinuxGlobalShortcutsPortalRegistrations=new Set(),codexLinuxGlobalShortcutsPortalBackend=null,codexLinuxGlobalShortcutsPortalQueue=Promise.resolve(),codexLinuxGlobalShortcutsPortalScheduled=false,codexLinuxGlobalShortcutsShuttingDown=false,codexLinuxGlobalShortcutsQuitStopped=null,codexLinuxGlobalShortcutsCaptureReady=Promise.resolve(),codexLinuxGlobalShortcutsAccessSubscribed=false;` +
+    `function codexLinuxGlobalShortcutsAccessReady(){codexLinuxGlobalShortcutsAccessSubscribed||(codexLinuxGlobalShortcutsAccessSubscribed=!0,(0,${access}.${subscribeAccess})(()=>{codexLinuxGlobalShortcutsPortalSchedule()}));return"ready"===(0,${access}.${getAccess})().status}function codexLinuxGlobalShortcutsIsSuspended(){return ${depth}>0}function codexLinuxGlobalShortcutsManagerHas(e){return ${registry}.has(e)}` +
     functions.map(String).join(""));
 }
 

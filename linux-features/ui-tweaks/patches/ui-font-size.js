@@ -7,7 +7,10 @@ const DEFAULT_MAX_UI_FONT_SIZE = 24;
 const MAX_CONFIGURABLE_UI_FONT_SIZE = 64;
 const MIN_EXTENDED_UI_FONT_SIZE = 17;
 const RUNTIME_MARKER = "codex-linux-ui-font-size-max";
-const EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT = 4;
+// The main-process entry, its app-server-host chunks and the
+// chat-search, runtime-probe, sqlite-writer and thread-catalog workers each
+// inline their own copy of the settings registry.
+const EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT = 7;
 const EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT = 2;
 const EXPECTED_FONT_SIZE_BUNDLE_COUNT =
   EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT + EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT;
@@ -260,8 +263,11 @@ function applyUiFontSizeAppPatch(extractedDir, context = {}) {
     ...candidate,
     patchedSource: applyUiFontSizePatch(candidate.source, context),
   }));
-  if (results.some(({ patchedSource, source }) => patchedSource === source)) {
-    const reason = "Could not patch every current UI font-size contract";
+  const configuredMax = normalizedMaxUiFontSize(context);
+  if (results.some(({ patchedSource, source }) => patchedSource === source ||
+      fontSizeLimitContract(patchedSource) !== "applied" ||
+      appliedUiFontSizeMax(patchedSource) !== configuredMax)) {
+    const reason = "Could not patch and validate every current UI font-size contract";
     warn(reason);
     return { matched: 0, changed: 0, reason };
   }
@@ -295,7 +301,9 @@ const descriptors = [
 
 module.exports = {
   DEFAULT_MAX_UI_FONT_SIZE,
+  EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT,
   EXPECTED_FONT_SIZE_BUNDLE_COUNT,
+  EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT,
   MAX_CONFIGURABLE_UI_FONT_SIZE,
   MIN_EXTENDED_UI_FONT_SIZE,
   RUNTIME_MARKER,

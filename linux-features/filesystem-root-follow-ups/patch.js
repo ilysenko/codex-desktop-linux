@@ -1,22 +1,21 @@
 "use strict";
 
-const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
-
 const identifier = "[A-Za-z_$][\\w$]*";
-const followUpAlias = "codexLinuxRootFollowUp";
 const guardProperty = "workspaceRootsForSubmit:";
 
 // Match the complete current guard, which upstream compiles as an inline
 // function called with the composer submission state:
-// `isMissingWorkspaceRoots:function({…}){…}(state)`. Capture minified aliases
-// rather than pinning bundle symbols.
+// `function(e){let{composerMode:t,workspaceRootsForSubmit:n,isRemoteProjectExecution:a}=e;return…}(e)`.
+// It reports a missing workspace when the non-placeholder roots are all `/`.
+// Capture minified aliases rather than pinning bundle symbols.
 const guardParts = [
-  String.raw`(?:isMissingWorkspaceRoots:)?function\(\{composerMode:(?<mode>${identifier}),workspaceRootsLoading:(?<loading>${identifier}),workspaceRootsForSubmit:(?<roots>${identifier}),`,
-  String.raw`canUseProjectlessThreads:(?<canProjectless>${identifier}),isProjectlessConversation:(?<projectless>${identifier}),isBrowserEnvironmentSelectionActive:(?<browser>${identifier}),isRemoteProjectExecution:(?<remote>${identifier})(?<followUp>,followUp:${followUpAlias})?\}\)\{`,
-  String.raw`let (?<rootless>${identifier})=(?:\(0,${identifier}\.${identifier}\)|${identifier})\(\k<roots>\),(?<rooted>${identifier})=\k<roots>\.some\((?<item>${identifier})=>"/"!==\k<item>\);`,
-  String.raw`return"cloud"!==\k<mode>&&!\k<loading>&&!\(\(\k<rooted>\|\|\k<remote>`,
-  String.raw`(?<addition>\|\|"local"===\k<mode>&&${followUpAlias}\?\.type==="local"&&\k<roots>\.includes\("/"\))?\)&&!\k<rootless>\)`,
-  String.raw`&&!\("local"===\k<mode>&&\(\k<projectless>\|\|\k<canProjectless>&&\k<rootless>\)\)&&!\("local"===\k<mode>&&\k<browser>\)\}\((?<state>${identifier})\)`,
+  String.raw`function\((?<param>${identifier})\)\{let\{composerMode:(?<mode>${identifier}),workspaceRootsForSubmit:(?<roots>${identifier}),isRemoteProjectExecution:(?<remote>${identifier})\}=\k<param>;`,
+  String.raw`return"cloud"!==\k<mode>&&!\k<param>\.workspaceRootsLoading&&`,
+  String.raw`\("local"!==\k<mode>\|\|!\k<param>\.isProjectlessConversation&&!\k<param>\.isBrowserEnvironmentSelectionActive&&`,
+  String.raw`\(!!\k<remote>\|\|null==\k<param>\.followUp\|\|\k<param>\.currentLocalExecutionHostId!==${identifier}\.${identifier}\)\)&&`,
+  String.raw`\((?:\(0,${identifier}\.${identifier}\)|${identifier})\(\k<roots>\)\?"local"!==\k<mode>\|\|!\k<param>\.canUseProjectlessThreads:`,
+  String.raw`(?<rootOnly>!\k<remote>&&\k<roots>\.every\((?<item>${identifier})=>"\/"===\k<item>\))`,
+  String.raw`(?<addition>&&!\("local"===\k<mode>&&\k<param>\.followUp\?\.type==="local"\))?\)\}\((?<state>${identifier})\)`,
 ];
 const guardPattern = new RegExp(guardParts.join(""), "g");
 // The submission state passed to the guard must be the object whose local
@@ -27,9 +26,7 @@ function findGuard(source) {
   const matches = [...source.matchAll(guardPattern)];
   if (matches.length !== 1) return null;
   const [match] = matches;
-  const { followUp, addition, state } = match.groups;
-  if (Boolean(followUp) !== Boolean(addition)) return null;
-  if (!followUp && match[0].includes(followUpAlias)) return null;
+  const { state } = match.groups;
   const context = source.slice(Math.max(0, match.index - STATE_LOOKAHEAD), match.index + match[0].length + STATE_LOOKAHEAD);
   if (!context.includes(`${state}.followUp?.type==="local"`)) return null;
   return match;
@@ -41,19 +38,17 @@ function applyFilesystemRootFollowUpsPatch(source) {
     console.warn("WARN: Could not uniquely match the current workspace submission guard - skipping filesystem root follow-ups patch");
     return source;
   }
-  if (match.groups.followUp) return source;
+  if (match.groups.addition) return source;
 
-  const { mode, roots, remote, rooted, rootless } = match.groups;
-  const destructuring = `isRemoteProjectExecution:${remote}}`;
-  const condition = `!((${rooted}||${remote})&&!${rootless})`;
-  if (match[0].split(destructuring).length !== 2 || match[0].split(condition).length !== 2) {
+  // Only the `/`-only branch changes: an existing local follow-up in local
+  // mode may submit from `/`. Placeholders and every other check are intact.
+  const { param, mode, rootOnly } = match.groups;
+  if (match[0].split(rootOnly).length !== 2) {
     console.warn("WARN: Could not uniquely match the current workspace submission guard - skipping filesystem root follow-ups patch");
     return source;
   }
-  const patched = match[0]
-    .replace(destructuring, () => `isRemoteProjectExecution:${remote},followUp:${followUpAlias}}`)
-    .replace(new RegExp(escapeRegExp(condition)), () =>
-      `!((${rooted}||${remote}||"local"===${mode}&&${followUpAlias}?.type==="local"&&${roots}.includes("/"))&&!${rootless})`);
+  const patched = match[0].replace(rootOnly, () =>
+    `${rootOnly}&&!("local"===${mode}&&${param}.followUp?.type==="local")`);
   return source.slice(0, match.index) + patched + source.slice(match.index + match[0].length);
 }
 

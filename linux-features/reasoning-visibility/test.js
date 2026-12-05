@@ -270,7 +270,7 @@ function catalogFixture(locale) {
 }
 
 function loaderFixture(locales) {
-  const entries = locales.map((locale) => `"../locales/${locale}.json":function(){return i.e(${catalogChunk(locale)}).then(i.t.bind(i,"${catalogKey(locale)}",19))}`);
+  const entries = locales.map((locale) => `"../locales/${locale}.json":function(){return i.e(${catalogChunk(locale)}).then(()=>i("${catalogKey(locale)}"))}`);
   return `export const __webpack_modules__={Lc1(e,t,i){let o={${entries.join(",")}}}};`;
 }
 

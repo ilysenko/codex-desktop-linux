@@ -1221,28 +1221,70 @@ test("main handler downloads setup files atomically", async () => {
   }
 });
 
+// Current primary thread shape: one assistant render call whose turn-specific
+// props come from a spread ternary chosen between source-turn and live-turn.
 function assistantRenderFixture({ jsxVar = "s", component = "eA.F" } = {}) {
-  const sourceTurnCall = `(0,${jsxVar}.jsx)(${component},{item:o,alwaysShowActions:ge,assistantCopyText:a,sourceTurnId:T,savedContentResponseId:E,after:A,compactAttachment:M,autoReviewStats:L,hookStats:R,completedThreadGoal:te,conversationId:p,cwd:b,hostId:x,reportEntityType:S,markdownMediaCacheKey:e,projectlessOutputDirectory:Ee,outputFileLinks:O,forceCodeBlockWordWrap:Ye,hasArtifacts:De,onAddResponseTextAnnotation:s,onNavigateResponseTextAnnotation:qe,onFileLinkOpen:I,onFork:ie,renderCodeBlocksAsWritingBlocks:Ye,showActionRow:_e,showTimestampHeader:r,showTimestampWithoutActions:ye,timestampHoverOnly:be,trailingActions:fe,renderUsedSkillsDetails:re})`;
-  const liveTurnCall = `(0,${jsxVar}.jsx)(${component},{item:n,showShimmer:we,alwaysShowActions:ge,assistantCopyText:w,turnId:T,isReadOnly:ro,savedContentResponseId:E,autoReviewStats:L,hookStats:R,completedThreadGoal:te,after:A,compactAttachment:M,conversationId:p,getVisualizeTurnTriggerType:m,cwd:b,hostId:x,reportEntityType:S,markdownMediaCacheKey:e,projectlessOutputDirectory:Ee,outputFileLinks:O,forceCodeBlockWordWrap:Ye,hasArtifacts:De,onAddResponseTextAnnotation:i,onNavigateResponseTextAnnotation:qe,onFileLinkOpen:I,onFork:ie,renderCodeBlocksAsWritingBlocks:Ye,showActionRow:_e,showTimestampHeader:r,showTimestampWithoutActions:ye,timestampHoverOnly:be,allowCopyWhileStreaming:Fe,additionalActions:ce,trailingActions:fe,renderUsedSkillsDetails:re,persistentAdditionalActions:de})`;
+  const propsTernary = "n=c?{assistantCopyText:a??void 0,sourceTurnId:T}:{assistantCopyText:w,initialReplySnapshot:H,readerActivation:Z,showShimmer:we,isTurnInProgress:eu,turnId:T,isReadOnly:ro,getVisualizeTurnTriggerType:m,additionalActions:ce,persistentAdditionalActions:de}";
+  const renderCall = `(0,${jsxVar}.jsx)(${component},{...n,item:o,alwaysShowActions:ge,responseUpdateTurnId:U,savedContentResponseId:E,autoReviewStats:L,hookStats:R,completedThreadGoal:te,after:A,conversationId:p,cwd:b,hostId:x,reportEntityType:S,markdownMediaCacheKey:e,projectlessOutputDirectory:Ee,outputFileLinks:O,forceCodeBlockWordWrap:Ye,hasArtifacts:De,onAddResponseTextAnnotation:i,onNavigateResponseTextAnnotation:qe,onFileLinkOpen:I,onFork:ie,renderCodeBlocksAsWritingBlocks:Ye,renderAnswerReply:Y,showActionRow:_e,showTimestampHeader:r,trailingActions:fe,renderUsedSkillsDetails:re})`;
   const prefix = "export const __rspack_esm_id=366297;export const __rspack_esm_ids=[366297];const partition={collapsibleUnits:[],persistentUnits:[]}";
   return {
-    liveTurnCall,
     prefix,
-    source: `${prefix};${sourceTurnCall};${liveTurnCall}`,
-    sourceTurnCall,
+    propsTernary,
+    renderCall,
+    source: `${prefix};let ${propsTernary};let d=void 0;l=${renderCall}`,
   };
 }
 
-test("assistant render patch atomically adds buttons to the current two-call topology", () => {
+test("assistant render patch atomically adds one button to the current spread render call", () => {
   const fixture = assistantRenderFixture();
   const patched = twice(applyAssistantRenderPatch, fixture.source);
-  assert.equal((patched.match(/codex-linux-read-aloud-button/g) ?? []).length, 2);
-  assert.equal((patched.match(/codex-linux-read-aloud-icon/g) ?? []).length, 2);
-  assert.equal((patched.match(/viewBox:"0 0 24 24"/g) ?? []).length, 2);
+  assert.equal((patched.match(/codex-linux-read-aloud-button/g) ?? []).length, 1);
+  assert.equal((patched.match(/codex-linux-read-aloud-icon/g) ?? []).length, 1);
+  assert.equal((patched.match(/viewBox:"0 0 24 24"/g) ?? []).length, 1);
   assert.doesNotMatch(patched, /children:"Read aloud"/);
-  assert.match(patched, /globalThis\.codexLinuxReadAloudClick\?\.\(o,a,p,e\.currentTarget\)/);
-  assert.match(patched, /globalThis\.codexLinuxReadAloudClick\?\.\(n,w,p,e\.currentTarget\)/);
+  assert.match(
+    patched,
+    /globalThis\.codexLinuxReadAloudClick\?\.\(o,n\.assistantCopyText,p,codexLinuxReadAloudEvent\.currentTarget\)/,
+  );
+  assert.ok(patched.includes(`l=(0,s.jsxs)(s.Fragment,{children:[${fixture.renderCall},`));
   assert.equal(matchesAssistantRuntimeContract(patched), true);
+});
+
+test("assistant render button reads the copy text of either turn branch", () => {
+  const fixture = assistantRenderFixture();
+  const patched = applyAssistantRenderPatch(fixture.source);
+  const clicks = [];
+  const body = patched.slice(fixture.prefix.length + 1);
+  const render = (sourceTurn) => {
+    const bindings = {
+      s: {
+        Fragment: "Fragment",
+        jsx: (type, props) => ({ type, props }),
+        jsxs: (type, props) => ({ type, props }),
+      },
+      eA: { F: "AssistantMessage" },
+      globalThis: { codexLinuxReadAloudClick: (...args) => clicks.push(args) },
+      c: sourceTurn,
+      a: "source copy",
+      w: "live copy",
+      o: { id: "item" },
+      p: "thread-1",
+    };
+    // Every other free minified name in the fixture reads as undefined.
+    const scope = new Proxy(bindings, { has: () => true, get: (target, key) => target[key] });
+    return new Function("scope", `with(scope){${body};return l}`)(scope);
+  };
+  for (const [sourceTurn, copy] of [[true, "source copy"], [false, "live copy"]]) {
+    const tree = render(sourceTurn);
+    assert.equal(tree.type, "Fragment");
+    const [message, row] = tree.props.children;
+    assert.equal(message.type, "AssistantMessage");
+    assert.equal(message.props.assistantCopyText, copy);
+    const button = row.props.children;
+    const target = {};
+    button.props.onClick({ stopPropagation() {}, currentTarget: target });
+    assert.deepEqual(clicks.at(-1), [{ id: "item" }, copy, "thread-1", target]);
+  }
 });
 
 test("assistant render patch ignores normalized assistant items without render props", () => {
@@ -1254,7 +1296,7 @@ test("assistant render patch ignores normalized assistant items without render p
 });
 
 test("assistant render patch still warns when an assistant render candidate drifts", () => {
-  const source = "return (0,Q.jsx)(Ov,{item:n,assistantCopyText:p,conversationId:o,renderCodeBlocksAsWritingBlocks:V})";
+  const source = "return (0,Q.jsx)(Ov,{...r,item:n,conversationId:o,renderCodeBlocksAsWritingBlocks:V})";
   const { result: patched, warnings } = captureWarnings(() => applyAssistantRenderPatch(source));
 
   assert.equal(patched, source);
@@ -1270,26 +1312,27 @@ test("assistant render patch ignores the current shared component definition", (
   assert.deepEqual(warnings, []);
 });
 
-test("assistant render patch preserves the current JSX runtime alias across both calls", () => {
+test("assistant render patch preserves the current JSX runtime alias", () => {
   const patched = twice(applyAssistantRenderPatch, assistantRenderFixture({ jsxVar: "Q" }).source);
 
-  assert.equal((patched.match(/Q\.Fragment/g) ?? []).length, 2);
-  assert.equal((patched.match(/\(0,Q\.jsx\)\("button"/g) ?? []).length, 2);
+  assert.equal((patched.match(/Q\.Fragment/g) ?? []).length, 1);
+  assert.equal((patched.match(/\(0,Q\.jsx\)\("button"/g) ?? []).length, 1);
 });
 
-test("assistant render patch ignores unrelated JSX calls beside the complete topology", () => {
+test("assistant render patch ignores unrelated JSX calls beside the current render call", () => {
   const fixture = assistantRenderFixture();
   const unrelated = `(0,$.jsx)(Other,{item:q,label:"Preview",conversationId:s})`;
-  const source = `${fixture.source};${unrelated}`;
+  const direct = `(0,$.jsx)(Parent,{item:q,assistantCopyText:r,conversationId:s})`;
+  const source = `${fixture.source};${unrelated};${direct}`;
   const patched = applyAssistantRenderPatch(source);
 
-  assert.equal((patched.match(/codex-linux-read-aloud-button/g) ?? []).length, 2);
-  assert.equal(patched.endsWith(unrelated), true);
+  assert.equal((patched.match(/codex-linux-read-aloud-button/g) ?? []).length, 1);
+  assert.equal(patched.endsWith(`${unrelated};${direct}`), true);
 });
 
 test("assistant render patch rejects a missing current render call without modifying the asset", () => {
   const fixture = assistantRenderFixture();
-  const source = `${fixture.prefix};${fixture.liveTurnCall}`;
+  const source = `${fixture.prefix};let ${fixture.propsTernary}`;
   const { result, warnings } = captureWarnings(() => applyAssistantRenderPatch(source));
 
   assert.equal(result, source);
@@ -1297,19 +1340,27 @@ test("assistant render patch rejects a missing current render call without modif
   assert.equal(warnings.length, 1);
 });
 
-test("assistant render patch rejects an additional assistant-shaped call without modifying the asset", () => {
+test("assistant render patch rejects drifted turn props without modifying the asset", () => {
   const fixture = assistantRenderFixture();
-  const source = `${fixture.source};(0,$.jsx)(Other,{item:q,assistantCopyText:r,conversationId:s})`;
-  const { result, warnings } = captureWarnings(() => applyAssistantRenderPatch(source));
-
-  assert.equal(result, source);
-  assert.equal(matchesAssistantRuntimeContract(source), false);
-  assert.equal(warnings.length, 1);
+  const variants = {
+    missingTernary: fixture.source.replace(`let ${fixture.propsTernary};`, ""),
+    duplicateTernary: `${fixture.source};let ${fixture.propsTernary}`,
+    otherSpread: fixture.source.replace("{...n,item:o", "{...r,item:o"),
+    missingLiveProp: fixture.source.replace(",showShimmer:we", ""),
+    missingSharedProp: fixture.source.replace(",onFork:ie", ""),
+    distantTernary: fixture.source.replace(";let d=void 0;", `;let d="${"x".repeat(5000)}";`),
+  };
+  for (const [name, source] of Object.entries(variants)) {
+    const { result, warnings } = captureWarnings(() => applyAssistantRenderPatch(source));
+    assert.equal(result, source, name);
+    assert.equal(matchesAssistantRuntimeContract(source), false, name);
+    assert.equal(warnings.length, 1, name);
+  }
 });
 
-test("assistant render patch rejects duplicate topology roles without modifying the asset", () => {
+test("assistant render patch rejects an additional assistant-shaped spread call without modifying the asset", () => {
   const fixture = assistantRenderFixture();
-  const source = `${fixture.source};${fixture.sourceTurnCall}`;
+  const source = `${fixture.source};(0,$.jsx)(Other,{...n,item:q,conversationId:s})`;
   const { result, warnings } = captureWarnings(() => applyAssistantRenderPatch(source));
 
   assert.equal(result, source);
@@ -1317,19 +1368,20 @@ test("assistant render patch rejects duplicate topology roles without modifying 
   assert.equal(warnings.length, 1);
 });
 
-test("assistant render patch rejects mixed patched and unpatched topology without modifying the asset", () => {
+test("assistant render patch rejects partial and altered patches without modifying the asset", () => {
   const fixture = assistantRenderFixture();
   const patched = applyAssistantRenderPatch(fixture.source);
-  const firstWrapperStart = patched.indexOf("(0,s.jsxs)(s.Fragment");
-  const secondWrapperSeparator = patched.indexOf(";(0,s.jsxs)(s.Fragment", firstWrapperStart);
-  assert.notEqual(firstWrapperStart, -1);
-  assert.notEqual(secondWrapperSeparator, -1);
-  const mixed = `${patched.slice(0, firstWrapperStart)}${fixture.sourceTurnCall}${patched.slice(secondWrapperSeparator)}`;
-  const { result, warnings } = captureWarnings(() => applyAssistantRenderPatch(mixed));
-
-  assert.equal(result, mixed);
-  assert.equal(matchesAssistantRuntimeContract(mixed), false);
-  assert.equal(warnings.length, 1);
+  const variants = {
+    strayHelper: `${fixture.source};globalThis.codexLinuxReadAloudClick?.(o)`,
+    alteredButton: patched.replace("n.assistantCopyText", "w"),
+    duplicateHelper: `${patched};globalThis.codexLinuxReadAloudClick?.(o)`,
+  };
+  for (const [name, source] of Object.entries(variants)) {
+    const { result, warnings } = captureWarnings(() => applyAssistantRenderPatch(source));
+    assert.equal(result, source, name);
+    assert.equal(matchesAssistantRuntimeContract(source), false, name);
+    assert.equal(warnings.length, 1, name);
+  }
 });
 
 test("assistant runtime descriptor targets the current assistant render chunk by content", () => {
@@ -1437,7 +1489,7 @@ test("assistant runtime descriptor reports applied then already-applied for the 
     applyWebviewAssetPatchDescriptors(root, descriptors, {}, secondReport);
 
     const patched = fs.readFileSync(assetPath, "utf8");
-    assert.equal((patched.match(/codex-linux-read-aloud-button/g) ?? []).length, 2);
+    assert.equal((patched.match(/codex-linux-read-aloud-button/g) ?? []).length, 1);
     assert.doesNotMatch(patched, /codexLinuxReadAloudVersion/);
     assert.equal(firstReport.patches[0].status, "applied");
     assert.equal(secondReport.patches[0].status, "already-applied");

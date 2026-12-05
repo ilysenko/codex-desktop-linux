@@ -138,15 +138,17 @@ test("remote mobile README assigns every descriptor to one control topology", ()
   assert.match(readme, /service-owned auto-connect choices/);
 });
 
-// Mirrors the rspack/SWC-minified 26.1029 main-process provider: a base class
-// routes every method through getAddon() and signBytes(); its subclass inlines
-// the signing payload serializer, validated by module-level helpers.
+// Mirrors the rspack/SWC-minified 26.1201 main-process provider: a base class
+// routes every method through getAddon() and signBytes() and also backs the
+// Mac installation ID store; its separately declared subclass inlines the
+// signing payload serializer, validated by module-level helpers.
 function syntheticDeviceKeyProvider({ digestValidator, noncePattern, nonceValidator, pathAlias, provider, requireVar }) {
   const base = `${provider}Base`;
   return [
     `let ${requireVar}=(0,b.createRequire)(__filename),${provider}Schema={parse:e=>e};`,
-    `class ${base}{resourcesPath;addon=null;constructor(e){this.resourcesPath=e}createDeviceKey(e){return this.getAddon().createDeviceKey(e??"hardware_only")}deleteDeviceKey(e){return this.getAddon().deleteDeviceKey(e)}getDeviceKeyPublic(e){return this.getAddon().getDeviceKeyPublic(e)}signBytes(e,t){return this.getAddon().signDeviceKey(e,t)}`,
-    `getAddon(){if(null==this.resourcesPath)throw Error("Device keys require resourcesPath");return null==this.addon&&(this.addon=${provider}Schema.parse(${requireVar}((0,${pathAlias}.join)(this.resourcesPath,"native","remote-control-device-key.node")))),this.addon}}`,
+    `class ${base}{resourcesPath;addon=null;constructor(e){this.resourcesPath=e}createDeviceKey(e){return this.getAddon().createDeviceKey(e??"hardware_only")}deleteDeviceKey(e){return this.getAddon().deleteDeviceKey(e)}getDeviceKeyPublic(e){return this.getAddon().getDeviceKeyPublic(e)}getOrCreateMacInstallationId(e,t){let r=this.getAddon().getOrCreateMacInstallationId;if(null==r)throw Error("Mac installation ID storage is unavailable");return r(e,t)}signBytes(e,t){return this.getAddon().signDeviceKey(e,t)}`,
+    `getAddon(){return null==this.addon&&(this.addon=${provider}Schema.parse(function(e){if(null==e)throw Error("Device keys require resourcesPath");return ${requireVar}((0,${pathAlias}.join)(e,"native","remote-control-device-key.node"))}(this.resourcesPath))),this.addon}}`,
+    `class ${provider}Installation{constructor(e){this.keychain="darwin"===process.platform?new ${base}(e.resourcesPath):null}}`,
     `let ${noncePattern}=/^[A-Za-z0-9_-]+$/u;class ${provider} extends ${base}{async signDeviceKey(e,t){var r;let n=(r=t,Buffer.from(JSON.stringify({domain:"codex-device-key-sign-payload/v1",payload:function(e){switch(e.type){case"remoteControlClientConnection":if(${nonceValidator}(e.nonce),"remote_control_client_websocket"!==e.audience)throw Error("Invalid remote-control device-key connection audience");if(1!==e.scopes.length||"remote_control_controller_websocket"!==e.scopes[0])throw Error("Invalid remote-control device-key connection scopes");return ${digestValidator}(e.tokenSha256Base64url),{accountUserId:e.accountUserId,audience:e.audience,clientId:e.clientId,nonce:e.nonce,scopes:e.scopes,sessionId:e.sessionId,targetOrigin:e.targetOrigin,targetPath:e.targetPath,tokenExpiresAt:e.tokenExpiresAt,tokenSha256Base64url:e.tokenSha256Base64url,type:e.type};case"remoteControlClientEnrollment":if(${nonceValidator}(e.nonce),"remote_control_client_enrollment"!==e.audience)throw Error("Invalid remote-control device-key enrollment audience");return ${digestValidator}(e.deviceIdentitySha256Base64url),{accountUserId:e.accountUserId,audience:e.audience,challengeExpiresAt:e.challengeExpiresAt,challengeId:e.challengeId,clientId:e.clientId,deviceIdentitySha256Base64url:e.deviceIdentitySha256Base64url,nonce:e.nonce,targetOrigin:e.targetOrigin,targetPath:e.targetPath,type:e.type}}}(r)}),"utf8"));return{...await this.signBytes(e,n),signedPayloadBase64:n.toString("base64")}}}`,
     `function ${nonceValidator}(e){if(!${noncePattern}.test(e)||Buffer.from(e,"base64url").length<32)throw Error("Invalid remote-control device-key nonce")}`,
     `function ${digestValidator}(e){if(!${noncePattern}.test(e)||32!==Buffer.from(e,"base64url").length)throw Error("Invalid remote-control device-key SHA-256 digest")}`,
@@ -411,9 +413,10 @@ function loadRevokeSettings(patched, data) {
   return { handler, query, writes };
 }
 
-// The outbound tab gate of the remote connections settings page.
+// The outbound tab gate of the remote connections settings tab list: the
+// hide gate id is imported from the module that also supplies the slingshot gate.
 function syntheticOutboundTabGateBundle() {
-  return 'function Uo(){let l=(0,G.Zj)("782640499"),u=(0,G.Zj)(on),z=Ge(),B=!l,Se=null==f,Ce=null==p;return B&&z}';
+  return 'function Uo(e){let t=(0,a.tR)(e(l.V,{enabled:!1}).data?.platform),n=e(d.h9),s=null!=n&&(0,h.Zi)({remoteControlConnectionsState:n,slingshotEnabled:e(c.P,m.i2)}),o=[];if(o.push(x("ssh",t)),(e(d.K)?.length??0)>0&&o.push(x("wsl",t)),s&&!e(c.P,m.K0)&&o.push(x("access-other-devices",t)),s&&1){o.push(x("control-this-mac",t))}return o}';
 }
 
 function syntheticCurrentAppServerManagerSignalsBundle() {
@@ -436,6 +439,10 @@ function syntheticCurrentConversationHydrationBundle() {
     .replace(
       "beginDiscovery(e,t){let n=",
       "beginDiscovery(e,t){if(this.pending.has(e)||this.context.threadStore.conversations.has(e)||this.context.threadStore.isConversationSuppressed(e))return;let n=",
+    )
+    .replace(
+      "return null!=a?(a.ignored.add(t),this.buffer.buffer(e,t)):",
+      'return null!=a?(a.ignored.add(t),"thread/started"!==n.method&&this.buffer.buffer(e,t)&&"thread/status/changed"!==n.method):',
     );
 }
 
@@ -2208,34 +2215,46 @@ test("Linux remote-control settings UX preserves the retired upstream SSH instal
 test("Linux remote-control settings UX patch bypasses outbound tab hide gate on Linux", () => {
   const source = [
     "function $n(e,t){return e.displayName.localeCompare(t.displayName)}",
-    'function Uo(){let l=(0,G.Zj)("782640499"),u=(0,G.Zj)(on),z=Ge(),B=!l,Se=null==f,Ce=null==p,Ke=z&&!0,qe=B&&(z||!1),Je=z&&!0;return qe}',
+    syntheticOutboundTabGateBundle(),
   ].join("");
   const patched = applyLinuxRemoteControlSettingsUxPatch(source);
 
   assert.notEqual(patched, source);
-  assert.match(patched, /codexLinuxRemoteControlOutboundTabGate/);
-  assert.match(patched, /B=\/\*codexLinuxRemoteControlOutboundTabGate\*\/\(typeof navigator!=`undefined`&&navigator\.userAgent\.includes\(`Linux`\)\|\|!l\)/);
-  assert.doesNotMatch(patched, /B=!l/);
+  assert.match(patched, /s&&\/\*codexLinuxRemoteControlOutboundTabGate\*\/\(typeof navigator!=`undefined`&&navigator\.userAgent\.includes\(`Linux`\)\|\|!e\(c\.P,m\.K0\)\)&&o\.push\(x\("access-other-devices",t\)\)/);
+  assert.doesNotMatch(patched, /s&&!e\(c\.P,m\.K0\)/);
   assert.equal(applyLinuxRemoteControlSettingsUxPatch(patched), patched);
 
-  const context = {
-    Ge: () => true,
-    G: { Zj: () => true },
-    f: [],
-    navigator: { userAgent: "Linux" },
-    on: "gate",
-    p: [],
-  };
-  vm.runInNewContext(`${patched};globalThis.__visible=Uo();`, context);
-  assert.equal(context.__visible, true);
+  for (const [userAgent, expected] of [["Linux", true], ["Macintosh", false]]) {
+    const context = {
+      a: { tR: (platform) => platform },
+      c: { P: "gate" },
+      d: { h9: "connections", K: "wsl" },
+      h: { Zi: () => true },
+      l: { V: "platform" },
+      m: { i2: "slingshot", K0: "hide-outbound" },
+      navigator: { userAgent },
+      x: (route) => route,
+    };
+    // The hide gate is on: only the Linux bypass adds the outbound tab.
+    const atoms = { platform: { data: { platform: "linux" } }, connections: {}, wsl: [] };
+    context.get = (atom, gate) => atom === "gate" ? gate === "hide-outbound" : atoms[atom];
+    vm.runInNewContext(`${patched};globalThis.__tabs=Uo(get);`, context);
+    assert.equal(context.__tabs.includes("access-other-devices"), expected, userAgent);
+  }
 });
 
-test("Linux remote-control settings UX patch warns when outbound tab gate consumer drifts", () => {
-  const source = 'function Uo(){let l=(0,G.Zj)("782640499"),u=(0,G.Zj)(on),z=Ge(),B=l,Se=null==f;return B&&z}';
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-
-  assert.equal(result, source);
-  assert.ok(warnings.some((warning) => warning.includes("outbound tab gate consumer")));
+test("Linux remote-control settings UX patch warns when the outbound tab gate drifts", () => {
+  const fixture = syntheticOutboundTabGateBundle();
+  for (const source of [
+    fixture.replace("s&&!e(c.P,m.K0)", "s&&!e(c.P,other.K0)"),
+    fixture.replace("slingshotEnabled:", "slingshotGate:"),
+    fixture + fixture,
+  ]) {
+    assert.notEqual(source, fixture);
+    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
+    assert.equal(result, source);
+    assert.ok(warnings.some((warning) => warning.includes("unique remote-control outbound tab gate")));
+  }
 });
 
 test("Linux remote-connections refresh patch shortens polling and refreshes on resume signals", () => {
@@ -3728,14 +3747,19 @@ test(
     const provider = construction[1];
 
     // Run the injected addon with the signed provider classes and payload
-    // validators exactly as they ship: from the injected declarations through
-    // the base provider, the signing subclass, and its module-level validators.
+    // validators exactly as they ship: the injected declarations with the base
+    // provider that follows them, then the separately declared signing
+    // subclass with its nonce pattern and module-level validators.
     // The base getAddon (native addon + schema) is replaced and never runs.
     const injectedStart = patched.indexOf("const codexLinuxRemoteControlPath=");
-    const providerStart = patched.indexOf(`class ${provider} extends `, injectedStart);
-    assert.ok(providerStart > injectedStart);
-    const sliceEnd = patched.indexOf("class ", providerStart + 1);
-    const slice = patched.slice(injectedStart, sliceEnd);
+    const baseStart = patched.indexOf("class ", patched.indexOf("function codexLinuxRemoteControlDeviceKeyClient(", injectedStart));
+    const baseEnd = patched.indexOf("class ", baseStart + 1);
+    const providerStart = patched.indexOf(`class ${provider} extends `, baseEnd);
+    assert.ok(injectedStart >= 0 && baseStart > injectedStart && providerStart > baseEnd);
+    const nonceStart = patched.lastIndexOf("}let ", providerStart) + 1;
+    assert.match(patched.slice(nonceStart, providerStart), /^let [\w$]+=\/[^/]+\/u;$/u);
+    const slice = patched.slice(injectedStart, baseEnd) +
+      patched.slice(nonceStart, patched.indexOf("class ", providerStart + 1));
 
     const configHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-signed-key-"));
     try {

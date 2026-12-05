@@ -30,7 +30,7 @@ const fixture = [
   'if(null==y)return null;return y}',
   'async function resume(s){let o=s?.selection??await select(),c={env:{}};',
   'return build({browserBackends:o.browserBackends,deferTools:o.desktopFeatureAvailability.deferCuaTools,confirmationPolicyConfig:s.confirmationPolicyConfig,omitCuaConfirmationPolicyBySku:o.desktopFeatureAvailability.omitCuaConfirmationPolicyBySku,surfaces:o.cuaReplSurfaces,nodeRepl:c})}',
-  'async function select(){let u=true,t={computerUse:true,browserUseTinysky:true},c={enabled:true,paths:{serviceAppPath:null}},o={platform:"linux"},h=u&&t.computerUse&&c.enabled&&("win32"===o.platform||"darwin"===o.platform&&null!=c.paths.serviceAppPath),p=t.computerUse&&(!t.browserUseTinysky||"darwin"!==o.platform||c.enabled),m=[];',
+  'async function select(){let u=true,t={computerUse:true,browserUseTinysky:true},c={browserServicePluginVersion:null,computerUseEnabled:true,paths:{serviceAppPath:null}},o={platform:"linux"},h=u&&t.computerUse&&c.computerUseEnabled&&("win32"===o.platform||"darwin"===o.platform&&null!=c.paths.serviceAppPath),p=t.computerUse&&(!t.browserUseTinysky||"darwin"!==o.platform||c.computerUseEnabled),m=[];',
   'h&&m.push("computer");return{codexHome:"/codex",marketplaceName:"m",browserServicePluginVersion:null,desktopFeatureAvailability:{deferCuaTools:false,omitCuaConfirmationPolicyBySku:false},runtimePaths:o,shouldUseWslPaths:false,browserBackends:[],computerUse:p,computerUsePaths:c.paths,cuaReplSurfaces:m}}',
   'globalThis.api={initialize,resume,select,getLastThread:()=>globalThis.lastThread};',
 ].join("");
@@ -101,6 +101,7 @@ test("changed or ambiguous semantic owners fail closed", () => {
     fixture.replace('o.sky="@oai/sky/service"', 'o.sky="@oai/changed/service"'),
     fixture.replace("confirmationPolicyConfig:c=", "changedPolicy:c="),
     fixture.replace('sky:"@oai/sky/service"', 'sky:"@oai/changed/service"'),
+    fixture.replaceAll("c.computerUseEnabled", "c.enabled"),
   ]) {
     assert.throws(() => applyUnifiedComputerUsePatch(changed), /unified Computer Use contract drift/u);
   }

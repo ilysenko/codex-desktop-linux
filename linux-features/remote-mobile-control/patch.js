@@ -11,22 +11,32 @@ const DEVICE_KEY_IDENT = "[A-Za-z_$][\\w$]*";
 const DEVICE_KEY_ADDON_MARKER = "codexLinuxRemoteControlDeviceKeyAddon";
 
 // The upstream base provider routes every public method through getAddon();
-// its subclass serializes and validates signing payloads itself before
-// signBytes() hands the bytes to the addon. Linux keeps both classes and only
+// its subclass, declared separately, serializes and validates signing payloads
+// itself before signBytes() hands the bytes to the addon. Linux keeps both
+// classes (the base also backs the Mac-only installation ID store) and only
 // replaces the native addon of the subclass instance.
-function deviceKeyProviderPattern(flags = "u") {
+function deviceKeyBasePattern(flags = "u") {
   return new RegExp(
     `class (?<baseClass>${DEVICE_KEY_IDENT})\\{resourcesPath;addon=null;` +
       `constructor\\((?<constructorArg>${DEVICE_KEY_IDENT})\\)\\{this\\.resourcesPath=\\k<constructorArg>\\}` +
       `createDeviceKey\\((?<createArg>${DEVICE_KEY_IDENT})\\)\\{return this\\.getAddon\\(\\)\\.createDeviceKey\\(\\k<createArg>\\?\\?"hardware_only"\\)\\}` +
       `deleteDeviceKey\\((?<deleteArg>${DEVICE_KEY_IDENT})\\)\\{return this\\.getAddon\\(\\)\\.deleteDeviceKey\\(\\k<deleteArg>\\)\\}` +
       `getDeviceKeyPublic\\((?<publicArg>${DEVICE_KEY_IDENT})\\)\\{return this\\.getAddon\\(\\)\\.getDeviceKeyPublic\\(\\k<publicArg>\\)\\}` +
+      `getOrCreateMacInstallationId\\((?<installArg>${DEVICE_KEY_IDENT}),(?<fallbackArg>${DEVICE_KEY_IDENT})\\)\\{` +
+      `let (?<installFn>${DEVICE_KEY_IDENT})=this\\.getAddon\\(\\)\\.getOrCreateMacInstallationId;` +
+      `if\\(null==\\k<installFn>\\)throw Error\\("Mac installation ID storage is unavailable"\\);` +
+      `return \\k<installFn>\\(\\k<installArg>,\\k<fallbackArg>\\)\\}` +
       `signBytes\\((?<bytesKeyArg>${DEVICE_KEY_IDENT}),(?<bytesArg>${DEVICE_KEY_IDENT})\\)\\{return this\\.getAddon\\(\\)\\.signDeviceKey\\(\\k<bytesKeyArg>,\\k<bytesArg>\\)\\}` +
-      `getAddon\\(\\)\\{if\\(null==this\\.resourcesPath\\)throw Error` +
-      `\\("Device keys require resourcesPath"\\);return null==this\\.addon&&\\(this\\.addon=` +
-      `${DEVICE_KEY_IDENT}\\.parse\\(${DEVICE_KEY_IDENT}\\([^;]{0,300}?"remote-control-device-key\\.node"\\)\\)\\)\\),this\\.addon\\}\\}` +
-      `(?:let ${DEVICE_KEY_IDENT}=/[^/\\n]{1,120}/u;)?` +
-      `class (?<providerClass>${DEVICE_KEY_IDENT}) extends \\k<baseClass>\\{` +
+      `getAddon\\(\\)\\{return null==this\\.addon&&\\(this\\.addon=${DEVICE_KEY_IDENT}\\.parse\\(` +
+      `function\\((?<resourcesArg>${DEVICE_KEY_IDENT})\\)\\{if\\(null==\\k<resourcesArg>\\)throw Error\\("Device keys require resourcesPath"\\);` +
+      `return ${DEVICE_KEY_IDENT}\\([^;]{0,300}?"remote-control-device-key\\.node"\\)\\)\\}\\(this\\.resourcesPath\\)\\)\\),this\\.addon\\}\\}`,
+    flags,
+  );
+}
+
+function deviceKeyProviderPattern(baseClass, flags = "u") {
+  return new RegExp(
+    `class (?<providerClass>${DEVICE_KEY_IDENT}) extends ${escapeRegExp(baseClass)}\\{` +
       `async signDeviceKey\\((?<keyArg>${DEVICE_KEY_IDENT}),(?<payloadArg>${DEVICE_KEY_IDENT})\\)\\{` +
       `(?:(?!getAddon|class )[\\s\\S]){0,4000}?"codex-device-key-sign-payload/v1"(?:(?!getAddon|class )[\\s\\S]){0,4000}?` +
       `return\\{\\.\\.\\.await this\\.signBytes\\(\\k<keyArg>,(?<serializedPayloadVar>${DEVICE_KEY_IDENT})\\),` +
@@ -34,6 +44,11 @@ function deviceKeyProviderPattern(flags = "u") {
     flags,
   );
 }
+
+function isStatementStart(source, index) {
+  return /[;}]$/u.test(source.slice(Math.max(0, index - 1), index));
+}
+
 const REMOTE_CONTROL_OUTBOUND_TAB_GATE_MARKER = "codexLinuxRemoteControlOutboundTabGate";
 const REMOTE_CONNECTIONS_REFRESH_MARKER = "codexLinuxRemoteConnectionsRefreshNow";
 const REMOTE_CONTROL_LOAD_GATE_MARKER = "codexLinuxRemoteControlLoadGateEnabled";
@@ -182,8 +197,12 @@ function linuxDeviceKeyProviderSource({ childProcessVar, cryptoVar, fsVar, pathV
 }
 
 function deviceKeyPatchState(source) {
-  const providerMatches = [...source.matchAll(deviceKeyProviderPattern("gu"))];
-  if (providerMatches.length !== 1) {
+  const baseMatches = [...source.matchAll(deviceKeyBasePattern("gu"))];
+  if (baseMatches.length !== 1) {
+    return { kind: baseMatches.length > 1 ? "ambiguous" : "partial" };
+  }
+  const providerMatches = [...source.matchAll(deviceKeyProviderPattern(baseMatches[0].groups.baseClass, "gu"))];
+  if (providerMatches.length !== 1 || providerMatches[0].index < baseMatches[0].index) {
     return { kind: providerMatches.length > 1 ? "ambiguous" : "partial" };
   }
   const providerMatch = providerMatches[0];
@@ -207,12 +226,13 @@ function deviceKeyPatchState(source) {
   );
   const currentConstructions = [...source.matchAll(currentConstructionPattern)];
   const patchedConstructions = [...source.matchAll(patchedConstructionPattern)];
-  const providerStart = providerMatch.index;
+  // The Linux client is injected right before the base class.
+  const providerStart = baseMatches[0].index;
 
   if (currentConstructions.length === 1 && patchedConstructions.length === 0 &&
       providerSourceCount === 0 && !source.includes(DEVICE_KEY_CLIENT_MARKER) &&
       !source.includes(DEVICE_KEY_ADDON_MARKER) &&
-      /[;}]$/u.test(source.slice(Math.max(0, providerStart - 1), providerStart))) {
+      isStatementStart(source, providerStart) && isStatementStart(source, providerMatch.index)) {
     return {
       kind: "current",
       providerStart,
@@ -748,42 +768,37 @@ function applyLinuxRemoteControlSettingsUxPatch(source) {
   return patched;
 }
 
+// The connections settings tab list adds "Control other devices" only while
+// the remote-connections hide gate is off. The gate id is imported from the
+// same remote-connections module that supplies the slingshot gate.
+function remoteControlOutboundTabGatePattern(flags = "u") {
+  const I = DEVICE_KEY_IDENT;
+  return new RegExp(
+    `(?<state>${I})=null!=(?<connections>${I})&&\\(0,${I}\\.${I}\\)\\(\\{remoteControlConnectionsState:\\k<connections>,` +
+      `slingshotEnabled:(?<getter>${I})\\((?<gateGetter>${I}\\.${I}),(?<gates>${I})\\.${I}\\)\\}\\),(?<items>${I})=\\[\\];` +
+      `(?:(?!"access-other-devices")[^;]){0,240}?` +
+      `(?<tail>\\k<state>&&!\\k<getter>\\(\\k<gateGetter>,(?<hideGate>\\k<gates>\\.${I})\\)&&` +
+      `\\k<items>\\.push\\((?<route>${I})\\("access-other-devices",(?<platform>${I})\\)\\))`,
+    flags,
+  );
+}
+
 function applyLinuxRemoteControlOutboundTabGatePatch(source) {
   if (source.includes(REMOTE_CONTROL_OUTBOUND_TAB_GATE_MARKER)) {
     return source;
   }
 
-  const gates = [...source.matchAll(/([A-Za-z_$][\w$]*)=\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\)\("782640499"\)/gu)];
-  const currentGate = /(?<state>[A-Za-z_$][\w$]*)&&!?(?<getter>[A-Za-z_$][\w$]*)\((?<gate>[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*),(?<id>[A-Za-z_$][\w$]*)\)&&(?<items>[A-Za-z_$][\w$]*)\.push\((?<route>[A-Za-z_$][\w$]*)\("access-other-devices",(?<platform>[A-Za-z_$][\w$]*)\)\)/gu;
-  const current = [...source.matchAll(currentGate)].filter((match) =>
-    source.includes(`let ${match.groups.id}="782640499"`),
-  );
-  if (gates.length === 0 && current.length === 1) {
-    const match = current[0];
-    const g = match.groups;
-    return source.slice(0, match.index) +
-      `${g.state}&&/*${REMOTE_CONTROL_OUTBOUND_TAB_GATE_MARKER}*/(typeof navigator!=\`undefined\`&&navigator.userAgent.includes(\`Linux\`)||!${g.getter}(${g.gate},${g.id}))&&${g.items}.push(${g.route}("access-other-devices",${g.platform}))` +
-      source.slice(match.index + match[0].length);
-  }
-  if (gates.length !== 1) {
+  const matches = [...source.matchAll(remoteControlOutboundTabGatePattern("gu"))];
+  if (matches.length !== 1) {
     console.warn("WARN: Could not find unique remote-control outbound tab gate - skipping Linux outbound tab gate patch");
     return source;
   }
-
-  const [, hiddenGateVar] = gates[0];
-  const negatedGate = new RegExp(
-    `([A-Za-z_$][\\w$]*)=!${escapeRegExp(hiddenGateVar)}(?=,[A-Za-z_$][\\w$]*=null==[A-Za-z_$][\\w$]*[,;])`,
-    "gu",
-  );
-  const consumers = [...source.matchAll(negatedGate)];
-  if (consumers.length !== 1) {
-    console.warn("WARN: Could not find remote-control outbound tab gate consumer - skipping Linux outbound tab gate patch");
-    return source;
-  }
-  return source.replace(
-    negatedGate,
-    `$1=/*${REMOTE_CONTROL_OUTBOUND_TAB_GATE_MARKER}*/(typeof navigator!=\`undefined\`&&navigator.userAgent.includes(\`Linux\`)||!${hiddenGateVar})`,
-  );
+  const match = matches[0];
+  const g = match.groups;
+  const tailStart = match.index + match[0].length - g.tail.length;
+  return source.slice(0, tailStart) +
+    `${g.state}&&/*${REMOTE_CONTROL_OUTBOUND_TAB_GATE_MARKER}*/(typeof navigator!=\`undefined\`&&navigator.userAgent.includes(\`Linux\`)||!${g.getter}(${g.gateGetter},${g.hideGate}))&&${g.items}.push(${g.route}("access-other-devices",${g.platform}))` +
+    source.slice(match.index + match[0].length);
 }
 
 // The settings page polls remote connections every 15s from an effect
@@ -1135,16 +1150,20 @@ function remoteMobileConversationHydrationGuardPattern({ patched = false, flags 
   const I = DEVICE_KEY_IDENT;
   const methods = patched
     ? `(?:/\\*${REMOTE_MOBILE_CONVERSATION_HYDRATION_MARKER}\\*/)?` +
-      `\\("turn/started"===(?<notification>${I})\\.method\\|\\|"turn/completed"===\\k<notification>\\.method\\|\\|` +
+      `\\("turn/started"===\\k<notification>\\.method\\|\\|"turn/completed"===\\k<notification>\\.method\\|\\|` +
       `"local"===this\\.manager\\.getHostId\\(\\)&&\\("item/started"===\\k<notification>\\.method\\|\\|` +
       `"item/completed"===\\k<notification>\\.method\\)\\)`
-    : `\\("turn/started"===(?<notification>${I})\\.method\\|\\|"turn/completed"===\\k<notification>\\.method\\)`;
+    : `\\("turn/started"===\\k<notification>\\.method\\|\\|"turn/completed"===\\k<notification>\\.method\\)`;
   const hosts = patched
     ? `\\(!!this\\.manager\\.isCloudHost\\|\\|!!\\(0,(?<hostNamespace>${I})\\.(?<hostPredicate>${I})\\)\\(this\\.manager\\.getHostId\\(\\)\\)\\|\\|` +
       `"local"===this\\.manager\\.getHostId\\(\\)\\)`
     : `\\(!!this\\.manager\\.isCloudHost\\|\\|!!\\(0,(?<hostNamespace>${I})\\.(?<hostPredicate>${I})\\)\\(this\\.manager\\.getHostId\\(\\)\\)\\)`;
   return new RegExp(
-    `return null!=(?<pending>${I})\\?\\(\\k<pending>\\.ignored\\.add\\((?<ignore>${I})\\),this\\.buffer\\.buffer\\((?<delivery>${I}),\\k<ignore>\\)\\):` +
+    // Discovery already pending: upstream buffers everything except thread
+    // start/status notifications; Linux keeps that branch byte-identical.
+    `(?<pendingBranch>return null!=(?<pending>${I})\\?\\(\\k<pending>\\.ignored\\.add\\((?<ignore>${I})\\),` +
+      `"thread/started"!==(?<notification>${I})\\.method&&this\\.buffer\\.buffer\\((?<delivery>${I}),\\k<ignore>\\)&&` +
+      `"thread/status/changed"!==\\k<notification>\\.method\\):)` +
       `${methods}&&${hosts}&&` +
       `\\(this\\.beginDiscovery\\((?<conversation>${I}),\\k<ignore>\\),this\\.buffer\\.buffer\\(\\k<delivery>,\\k<ignore>\\)\\)\\}`,
     flags,
@@ -1197,9 +1216,9 @@ function applyLinuxRemoteMobileConversationHydrationPatch(source) {
   }
   if (contract.state === "patched") return source;
 
-  const { conversation, notification, pending, ignore, delivery, hostNamespace, hostPredicate } = contract.match.groups;
+  const { conversation, notification, pendingBranch, ignore, delivery, hostNamespace, hostPredicate } = contract.match.groups;
   const replacement =
-    `return null!=${pending}?(${pending}.ignored.add(${ignore}),this.buffer.buffer(${delivery},${ignore})):` +
+    pendingBranch +
     `/*${REMOTE_MOBILE_CONVERSATION_HYDRATION_MARKER}*/` +
     `("turn/started"===${notification}.method||"turn/completed"===${notification}.method||` +
     `"local"===this.manager.getHostId()&&("item/started"===${notification}.method||"item/completed"===${notification}.method))&&` +
@@ -1443,7 +1462,7 @@ module.exports = [
   {
     id: "linux-remote-control-settings-ux",
     phase: "webview-asset",
-    assetNeedles: ['"782640499"', '"settings.remoteConnections.refresh"'],
+    assetNeedles: ['"access-other-devices"', '"settings.remoteConnections.refresh"'],
     order: 20_135,
     ciPolicy: "optional",
     missingDescription: "remote connections settings bundle",

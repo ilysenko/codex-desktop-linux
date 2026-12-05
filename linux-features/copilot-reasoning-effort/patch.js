@@ -142,14 +142,20 @@ function analyzeCompiledCopilotReasoningEffortUiContract(source) {
     };
   }
 
-  // The combined gate must reach the dropdown through the current direct
-  // `reasoningEffortDisabled=<locked>||<combined>` property in the same composer.
+  // The combined gate must reach the dropdown through the current
+  // `<effortDisabled>=<locked>||<combined>` local that the same composer
+  // passes as `reasoningEffortDisabled:<effortDisabled>`.
   const combinedMatch = combinedMatches[0];
   const after = source.slice(combinedMatch.index + combinedMatch[0].length, combinedMatch.index + 60_000);
-  const consumers = findAllMatches(after, new RegExp(
-    `reasoningEffortDisabled:${JS_IDENT}\\|\\|` +
-      `${escapeRegExp(combinedMatch.groups.disabled)}${NOT_IDENT}`,
+  const locals = findAllMatches(after, new RegExp(
+    `[,;](?<effortDisabled>${JS_IDENT})=${JS_IDENT}\\|\\|` +
+      `${escapeRegExp(combinedMatch.groups.disabled)}(?=[,;])`,
   ));
+  const consumers = locals.length === 1
+    ? findAllMatches(after.slice(locals[0].index), new RegExp(
+      `reasoningEffortDisabled:${escapeRegExp(locals[0].groups.effortDisabled)}${NOT_IDENT}`,
+    ))
+    : locals;
   if (consumers.length !== 1) {
     return {
       state: "invalid",

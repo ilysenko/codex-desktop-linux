@@ -66,8 +66,8 @@ function nativeHandlers(source, eventState, { mode = "create", storedBody, draft
   deepEqual.current = [];
   const context = vm.createContext({ Element, Symbol, Promise, ...eventState,
     // Shortcut owner dependencies.
-    c: { c: memo, R: null }, la: { QR: () => false, TY: (target) => target instanceof Element },
-    li: { EE: (options) => { registered = options; } },
+    c: { c: memo, R: null }, lc: { c: memo }, la: { QR: () => false, TY: (target) => target instanceof Element },
+    li: { ho: () => false, EE: (options) => { registered = options; } },
     lo: { aP: () => false, W7: () => {
       generalCalls += 1;
       jobs.push(context.uN(scope, {}).then((payload) => sent.push({ type: "general", annotations: payload.responseTextAnnotations })));
@@ -129,7 +129,7 @@ function appFixture(t, source = official.shortcutOwner) {
 }
 
 const currentShortcutSource = official.shortcutOwner
-  .replace("(0,lo.W7)(s,e)&&(e.preventDefault(),", "((0,lo.W7)(s,e))&&(e.preventDefault(),");
+  .replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "((0,lo.W7)(l,e))&&(e.preventDefault(),");
 
 function withWarnings(callback) {
   const messages = [];
@@ -150,11 +150,11 @@ test("annotation submit is independently disabled by default and honors a disabl
 });
 
 test("patch discovers renamed native symbols, preserves registration and memo slots, and is idempotent", () => {
-  const renamed = official.shortcutOwner.replace(/\b(lh|c|la|lo|li|s|n|e)\b/gu, (name) => `renamed_${name}`);
+  const renamed = official.shortcutOwner.replace(/\b(lh|lc|la|lo|li|l|s|e)\b/gu, (name) => `renamed_${name}`);
   const patched = patchSource(renamed);
   assert.equal(shortcutContract(patched).state, "applied");
   assert.equal(patchSource(patched), patched);
-  assert.equal(patched.replace(`/*${HANDLER_MARKER}*/if(${GUARD_NAME}(renamed_s,renamed_e))return;`, "")
+  assert.equal(patched.replace(`/*${HANDLER_MARKER}*/if(${GUARD_NAME}(renamed_l,renamed_e))return;`, "")
     .slice(0, renamed.length), renamed);
 });
 
@@ -247,23 +247,23 @@ test("patched capture handler preserves unrelated shortcut dispatch and modified
 
 test("missing, ambiguous, changed, and partially patched contracts leave assets unchanged", (t) => {
   const patched = patchSource(official.shortcutOwner);
-  const handler = "n=e=>{if(e.target instanceof Element&&e.target,e.defaultPrevented)return;";
+  const handler = "s=e=>{let t=e.target instanceof Element?e.target:null;if(e.defaultPrevented)return;";
   for (const source of [
     official.shortcutOwner.replace("clearAllUnreads", "renamedCommand"),
     official.shortcutOwner + official.shortcutOwner,
-    official.shortcutOwner.replace("(0,lo.W7)(s,e)&&(e.preventDefault(),", "(0,lo.W7)(s,e)&&(e.stopPropagation(),"),
-    official.shortcutOwner.replace("onKeyDown:n}", "onKeyDown:otherHandler}"),
+    official.shortcutOwner.replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "(0,lo.W7)(l,e)&&(e.stopPropagation(),"),
+    official.shortcutOwner.replace("onKeyDown:s}", "onKeyDown:otherHandler}"),
     // Retired handler preambles are no longer accepted.
     official.shortcutOwner.replace(handler,
-      "n=e=>{let target=e.target instanceof Element?e.target:null;if(e.defaultPrevented)return;"),
+      "s=e=>{if(e.target instanceof Element&&e.target,e.defaultPrevented)return;"),
     official.shortcutOwner.replace(handler,
-      "n=e=>{if(e.target instanceof Element&&e.target,!e.defaultPrevented)return;"),
+      "s=e=>{let t=e.target instanceof Element?e.target:null;if(!e.defaultPrevented)return;"),
     // Retired template-literal command comparisons are no longer accepted.
-    official.shortcutOwner.replace('"focusPageBlockControls"===s', "s===`focusPageBlockControls`"),
-    official.shortcutOwner.replace("id:s,accelerator:", "id:otherCommand,accelerator:"),
+    official.shortcutOwner.replace('"focusPageBlockControls"===l', "l===`focusPageBlockControls`"),
+    official.shortcutOwner.replace("id:l,accelerator:", "id:otherCommand,accelerator:"),
     official.shortcutOwner + `/*${RUNTIME_MARKER}*/`,
     patched.replace("return withinEditor(event.target)", "return false&&withinEditor(event.target)"),
-    patched.replace(`if(${GUARD_NAME}(s,e))return;`, ""),
+    patched.replace(`if(${GUARD_NAME}(l,e))return;`, ""),
   ]) {
     assert.notEqual(source, official.shortcutOwner);
     const app = appFixture(t, source);

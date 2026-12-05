@@ -92,12 +92,15 @@ test("patches the utility fork only at a unique current anchor", () => {
 });
 
 test("keeps non-bridged spawn failures synchronous and rejects bridged connect failures", async () => {
-  const host = 'this.options.hostConfig.id;process.parentPort.on("message",e=>{});constructor(e,t){this.options=e,this.ioStatsTracker=t,this.stdoutMessageReader=null,this.spawnProcess()}spawnProcess(){let e=this.options.spawnCommand??this.options.executablePath,t=p.K.resolve(e,{env:this.options.env})??e,r=this.options.spawnArgs??this.options.args,i=(0,n.spawn)(t,r,{stdio:["pipe","pipe","pipe"],env:this.options.env,cwd:this.options.cwd});if(!i.pid)throw Error(`Failed to spawn Codex CLI`)};let n="local"===this.options.hostConfig.kind&&null==t.spawnCommand&&null==this.options.startupCommand?await this.options.getAppServerArgs?.(t.executablePath):void 0;return this.kind="stdio",new Q({...t,args:[...t.args,...n??[]]},this.ioStatsTracker)';
+  const host = 'this.options.hostConfig.id;process.parentPort.on("message",e=>{});constructor(e,t,r){this.options=e,this.ioStatsTracker=t,this.onProcessClose=r,this.stdoutMessageReader=null,this.spawnProcess()}spawnProcess(){let e=this.options.spawnCommand??this.options.executablePath,t=p.K.resolve(e,{env:this.options.env})??e,r=this.options.spawnArgs??this.options.args,i=(0,n.spawn)(t,r,{stdio:["pipe","pipe","pipe"],env:this.options.env,cwd:this.options.cwd});if(!i.pid)throw Error(`Failed to spawn Codex CLI`)};let n="local"===this.options.hostConfig.kind&&null==r.spawnCommand&&null==this.options.startupCommand?await this.options.getAppServerArgs?.(r.executablePath):void 0;return this.kind="stdio",new Q({...r,args:[...r.args,...n??[]]},this.ioStatsTracker,e)';
   const patched = patchHost(host);
   assert.ok(patched);
   assert.match(patched, /bridge-utility\.js/);
   assert.match(patched, /spawnProcess\(codexLinuxChild\)/);
   assert.doesNotMatch(patched, /async spawnProcess/);
+  // The child follows upstream's process-close callback instead of replacing it.
+  assert.match(patched, /this\.spawnProcess\(arguments\[3\]\)/);
+  assert.match(patched, /new Q\(codexLinuxOptions,this\.ioStatsTracker,e,codexLinuxChild\)/);
   const start = patched.indexOf('let n="local"===this.options.hostConfig.kind');
   const body = patched.slice(start);
   let bridgeCalls = 0;
@@ -106,10 +109,10 @@ test("keeps non-bridged spawn failures synchronous and rejects bridged connect f
   const load = (name) => name === "node:path" ? { join: () => "bridge" } : bridge;
   const connectionFailure = Error("Failed to spawn Codex CLI");
   const Q = class { constructor() { throw connectionFailure; } };
-  const connect = new Function("t", "Q", "p", "require", `return (async function(){${body}}).call(this)`); // eslint-disable-line no-new-func
+  const connect = new Function("r", "e", "Q", "p", "require", `return (async function(){${body}}).call(this)`); // eslint-disable-line no-new-func
   const launch = { executablePath: "/codex", args: [], env: {} };
   const invoke = (hostConfig, options = {}, overrides = {}) => connect.call(
-    { options: { hostConfig, ...options } }, { ...launch, ...overrides }, Q, { K: { resolve: () => null } }, load,
+    { options: { hostConfig, ...options } }, { ...launch, ...overrides }, () => {}, Q, { K: { resolve: () => null } }, load,
   );
   for (const [hostConfig, options, overrides] of [
     [{ kind: "ssh", id: "local" }, {}, {}],
@@ -123,7 +126,9 @@ test("keeps non-bridged spawn failures synchronous and rejects bridged connect f
   for (const [before, after] of [
     ['p.K.resolve(e,{env:this.options.env})', 'p.X.resolve(e,{env:this.options.env})'],
     ['this.options.startupCommand?', 'this.options.renamedStartup?'],
-    ['this.options.hostConfig.kind&&null==t.spawnCommand', 'this.options.hostConfig.type&&null==t.spawnCommand'],
+    ['this.options.hostConfig.kind&&null==r.spawnCommand', 'this.options.hostConfig.type&&null==r.spawnCommand'],
+    ['this.ioStatsTracker,e)', 'this.ioStatsTracker)'],
+    ['this.onProcessClose=r,', ''],
     ['this.spawnProcess()', 'this.spawnChanged()'],
     ['this.options.hostConfig.id;', 'this.options.hostConfig.hostId;'],
   ]) {
