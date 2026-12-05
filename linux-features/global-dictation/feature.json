@@ -7,6 +7,13 @@
     "patchDescriptors": "./patch.js",
     "stageHook": "./stage.sh"
   },
+  "runtimeHooks": {
+    "launcher": {
+      "source": "hyprland-launcher.sh",
+      "name": "global-dictation-hyprland.sh",
+      "mode": "0755"
+    }
+  },
   "resources": [
     {
       "source": "bin/global-dictation-release-monitor",

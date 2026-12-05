@@ -180,18 +180,21 @@ function navigationLabelModule(id = "Y6nA", define = "a") {
   return `${id}(e,t,n){var ${define}=n("PzR1");${NAVIGATION_LABELS.replace("DEFINE", define)}n.d(t,{A:()=>o})}`;
 }
 
-function sectionTitleModule(id = "QyE3", jsx = "i", message = "a") {
-  return `${id}(e,t,n){var ${jsx}=n("ABep"),${message}=n("oyxz"),r=n("QosV");function s(e){let t=(0,r.c)(60),{slug:n}=e;switch(n){` +
-    `case"local-environments":{let e;return t[45]===Symbol.for("react.memo_cache_sentinel")?(e=(0,${jsx}.jsx)(${message}.A,{id:"settings.section.local-environments",defaultMessage:"Environments",description:"Title for environments settings section"}),t[45]=e):e=t[45],e}` +
-    `case"worktrees":{let e;return t[46]===Symbol.for("react.memo_cache_sentinel")?(e=(0,${jsx}.jsx)(${message}.A,{id:"settings.section.worktrees.v2",defaultMessage:"Worktrees"}),t[46]=e):e=t[46],e}` +
+// Section titles: most slugs share one memoized branch rendering the
+// navigation label for the slug.
+function sectionTitleModule(id = "QyE3", jsx = "i", label = "u") {
+  return `${id}(e,t,n){var ${jsx}=n("ABep"),r=n("QosV"),d=n("Y6nA");function ${label}(e){return(0,${jsx}.jsx)("label",{label:(0,d.A)(e.slug)})}` +
+    `function s(e){let t=(0,r.c)(60),{slug:n}=e;switch(n){` +
+    `case"account":case"git-settings":case"browser-use":case"local-environments":case"environments":case"mcp-settings":{let e;return t[19]!==n?(e=(0,${jsx}.jsx)(${label},{slug:n}),t[19]=n,t[20]=e):e=t[20],e}` +
+    `case"worktrees":{let e;return t[34]===Symbol.for("react.memo_cache_sentinel")?(e=(0,${jsx}.jsx)("message",{id:"settings.section.worktrees.v2",defaultMessage:"Worktrees"}),t[34]=e):e=t[34],e}` +
     "default:return null}}n.d(t,{A:()=>s})}";
 }
 
 function routeModule(id = "n74t") {
-  return `${id}(e,t,n){var a=n("XyTt"),i=n("v4LA");let l=(0,i.e)(async()=>(await Promise.all([n.e(107421),n.e(572868)]).then(n.bind(n,"G3wX"))).GeneralSettings),` +
-    'c={gateways:(0,i.e)(async()=>(await n.e(290502).then(n.bind(n,"Buxm"))).GatewaysSettings),billing:(0,i.e)(a.xk),"general-settings":l,' +
-    'notifications:(0,i.e)(async()=>(await Promise.all([n.e(107421),n.e(778057)]).then(n.bind(n,"EaZO"))).NotificationsSettingsPage),' +
-    '"local-environments":(0,i.e)(async()=>(await n.e(399689).then(n.bind(n,"ZU8Z"))).LocalEnvironmentsSettings)};n.d(t,{},{Fu:c})}';
+  return `${id}(e,t,n){var a=n("XyTt"),i=n("v4LA");let l=(0,i.e)(async()=>(await Promise.all([n.e(107421),n.e(572868)]).then(()=>n("G3wX"))).GeneralSettings),` +
+    'c={gateways:(0,i.e)(async()=>(await n.e(290502).then(()=>n("Buxm"))).GatewaysSettings),billing:(0,i.e)(a.xk),"general-settings":l,' +
+    'notifications:(0,i.e)(async()=>(await Promise.all([n.e(107421),n.e(778057)]).then(()=>n("EaZO"))).NotificationsSettingsPage),' +
+    '"local-environments":(0,i.e)(async()=>(await n.e(399689).then(()=>n("ZU8Z"))).LocalEnvironmentsSettings)};n.d(t,{},{Fu:c})}';
 }
 
 function catalogItemsModule() {
@@ -216,15 +219,25 @@ function visibilityModule() {
 }
 
 function iconModule() {
-  return 'cuNJ(e,t,n){var ey=n("Iy01"),_=n("Ic16"),k=n("Ic20"),eO=n("Wt01"),u=n("Wt16"),h=n("Wt20");let i={"general-settings":{component:ey.A},' +
-    '"local-environments":{component:ey.A,commandAsset:_.x,navigation:{assets:{16:_.x,20:k.Q},ariaHidden:!1}},worktrees:{component:eO.A,commandAsset:u.T,navigation:{assets:{16:u.T,20:h.w},ariaHidden:!1}},' +
-    "environments:{component:ey.A}};n.d(t,{},{icons:i})}";
+  return 'cuNJ(e,t,n){var ey=n("Iy01"),_=n("Ic16"),k=n("Ic20"),eO=n("Wt01"),u=n("Wt16"),h=n("Wt20");' +
+    'function eD({component:e,assets:t}){return{component:e,commandAsset:t[16],navigation:{assets:t,ariaHidden:!1}}}let i={"general-settings":{component:ey.A},' +
+    '"local-environments":eD({component:ey.A,assets:{16:_.x,20:k.Q}}),worktrees:eD({component:eO.A,assets:{16:u.T,20:h.w}}),' +
+    'environments:eD({component:ey.A,assets:{16:_.x,20:k.Q}}),"mcp-settings":{component:ey.A}};n.d(t,{},{icons:i})}';
+}
+
+function searchEntriesModule(registry = "eQ") {
+  return 'Search(e,t,n){let query={queryKey:["parental-controls-settings-search-module"]},' +
+    `${registry}={"general-settings":({locale:e})=>[e],notifications:()=>[],"code-review":()=>[],"git-settings":()=>[],` +
+    '"local-environments":({get:e})=>e("local-entries"),"mcp-settings":()=>["mcp-entry"],worktrees:()=>[],"browser-use":()=>[],"computer-use":()=>[]};' +
+    `let catalog=({sections:e,locale:t,availability:a,selectedHostId:i},{get:o})=>e.flatMap(e=>${registry}[e]({get:o,locale:t,availability:a,selectedHostId:i}));` +
+    'n.d(t,{},{catalog})}';
 }
 
 function codexRequestModule() {
-  return 'M8aW(e,t,n){n.d(t,{vF:()=>"vscode",Xb:()=>s,IF:()=>a});var r=n("DBCl"),i=n("GDNt");function a(e,t){return["vscode",e,t]}' +
-    "async function s(...e){let[t,n]=e,{params:r,select:i,signal:a,source:l,responsePriority:u}=n??{};return o(t,r,i,a,l,u)}" +
-    "async function o(e,t,n,a,s,o){let l=(await i._n.getInstance().post(`vscode://codex/${e}`,JSON.stringify(t),a,o)).body;return n?n(l):l}}";
+  return 'GDNt(e,t,n){n.d(t,{_n:()=>p});var l=n("Bus");class p{static instance=null;static getInstance(){return this.instance??=new p}constructor(){l.QY.getInstance().subscribe("fetch-response",e=>this.onFetchResponse(e))}onFetchResponse(e){}' +
+    'async post(e,t,n,i,r){return this.sendRequest("POST",e,{body:t,headers:n,signal:i,responsePriority:r})}' +
+    'async sendRequest(e,t,n){if("/codex/dictation-stream-connect-info"!==t)return this.fetchJson(t,{...n,method:e});l.QY.getInstance().dispatchMessage("fetch",{method:e,url:t})}' +
+    'async fetchJson(){return{body:null}}}}';
 }
 
 function reactModule() {
@@ -242,6 +255,8 @@ const SETTINGS_CHUNKS = {
   "async/839193.c984fb13f2.js": () => rspackChunk(839193, catalogSlugsModule("a")),
   "async/968499.fa029184f4.js": () => rspackChunk(968499, navigationModule()),
   "async/61039.1021918763.js": () => rspackChunk(61039, visibilityModule(), iconModule()),
+  "async/333098.9edb440b83.js": () => rspackChunk(333098, searchEntriesModule()),
+  "async/333099.1a2b3c4d5e.js": () => rspackChunk(333099, searchEntriesModule("lookup")),
 };
 
 function syntheticComposerBundle() {
@@ -284,7 +299,6 @@ function loadChunkModule(source, id, modules = {}, extra = {}) {
     e: async (chunkId) => {
       extra.__loadedChunks?.push(chunkId);
     },
-    bind: () => async () => ({}),
   });
   factories[id]({}, exports, require);
   return exports;
@@ -529,18 +543,18 @@ test("main bridge answers its own fetch methods in the view-message route and fo
   await host.handleMessage(webContents, {
     type: "fetch",
     requestId: "r1",
-    url: `vscode://codex/${GLOBAL_STATE_GET_METHOD}`,
+    url: `/${GLOBAL_STATE_GET_METHOD}`,
     body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }),
   });
   await host.handleMessage(webContents, {
     type: "fetch",
     requestId: "r2",
-    url: `vscode://codex/${GLOBAL_STATE_GET_METHOD}`,
+    url: `/${GLOBAL_STATE_GET_METHOD}`,
     body: JSON.stringify({ key: "other-feature-key" }),
   });
   await host.handleMessage(webContents, { type: "fetch", requestId: "r3", url: "/codex/dictation-stream-connect-info" });
-  await host.handleMessage(webContents, { type: "fetch", requestId: "r4", url: "vscode://codex/get-global-state", body: "{}" });
-  assert.deepEqual(forwarded, ["/codex/dictation-stream-connect-info", "vscode://codex/get-global-state"]);
+  await host.handleMessage(webContents, { type: "fetch", requestId: "r4", url: "/get-global-state", body: "{}" });
+  assert.deepEqual(forwarded, ["/codex/dictation-stream-connect-info", "/get-global-state"]);
   assert.deepEqual(JSON.parse(JSON.stringify(responses)), [
     {
       webContents: { id: 7 },
@@ -613,7 +627,7 @@ test("main bridge route composes with other Linux routes and handler helpers in 
     const { ViewMessageHandler } = loadMainBundle(patched, { require, process: { platform: "linux", env: {} } });
     const host = new ViewMessageHandler({ handleRequest: async () => assert.fail("forwarded") }, { get: () => "/opt/agent-workspace-linux" },
       { sendInlineMessageForView: (webContents, message) => responses.push(message) });
-    await host.handleMessage({ id: 1 }, { type: "fetch", requestId: "aw", url: `vscode://codex/${GLOBAL_STATE_GET_METHOD}`, body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }) });
+    await host.handleMessage({ id: 1 }, { type: "fetch", requestId: "aw", url: `/${GLOBAL_STATE_GET_METHOD}`, body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }) });
     await host.handleMessage({ id: 1 }, { type: "fetch", requestId: "tray", url: "vscode://codex/codex-linux-start-minimized-to-tray", body: "{}" });
     assert.deepEqual(responses.map(({ requestId, responseType }) => [requestId, responseType]), [["aw", "success"], ["tray", "success"]]);
   }
@@ -2229,16 +2243,52 @@ test("generated settings UI auto-opens the GPUI viewer after approved workspace 
   });
 });
 
+test("settings search dispatches every navigation section after Agent Workspaces is added", (t) => {
+  const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-search-"));
+  t.after(() => fs.rmSync(tempApp, { recursive: true, force: true }));
+  const { assetsDir } = writeSyntheticExtractedApp(tempApp);
+  assert.equal(patchAgentWorkspaceSettingsAssets(tempApp).matched, true);
+  const sections = loadChunkModule(readAsset(assetsDir, "async/968499.fa029184f4.js"), "Nh8F", {
+    PzR1: { zR: (entries) => entries },
+  }).order;
+  assert.ok(sections.includes(SETTINGS_SLUG));
+  const args = { sections: [...sections, "mcp-settings"], locale: "ru", selectedHostId: "local" };
+  const context = { get: (key) => key === "local-entries" ? ["local-entry"] : [] };
+  for (const name of ["async/333098.9edb440b83.js", "async/333099.1a2b3c4d5e.js"]) {
+    const { catalog } = loadChunkModule(readAsset(assetsDir, name), "Search");
+    assert.deepEqual(catalog(args, context), ["ru", "local-entry", "mcp-entry"]);
+    assert.deepEqual(catalog({ ...args, sections: [SETTINGS_SLUG] }, context), []);
+    assert.throws(() => catalog({ ...args, sections: ["unknown-section"] }, context), TypeError);
+  }
+});
+
+test("shared transport and catalog chunk retains both patches on repeated builds", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-shared-chunk-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { assetsDir } = writeSyntheticExtractedApp(root);
+  const name = "async/24191.7b05d5cf83.js";
+  fs.writeFileSync(path.join(assetsDir, "async/91641.b7e1e9981c.js"), rspackChunk(91641, routeModule()));
+  fs.writeFileSync(path.join(assetsDir, name), rspackChunk(24191, codexRequestModule(), catalogItemsModule()));
+  for (let pass = 0; pass < 2; pass++) {
+    const result = patchAgentWorkspaceSettingsAssets(root);
+    assert.equal(result.matched, true);
+    const chunk = readAsset(assetsDir, name);
+    assert.ok(chunk.includes('t.startsWith("/linux-agent-workspace")'));
+    assert.ok(chunk.includes('{slug:"agent-workspaces"}'));
+    if (pass === 1) assert.equal(result.changed, 0);
+  }
+});
+
 test("settings asset patches add every rspack settings contract to each module copy", async (t) => {
   const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-settings-"));
   t.after(() => fs.rmSync(tempApp, { recursive: true, force: true }));
   const { assetsDir } = writeSyntheticExtractedApp(tempApp);
   const before = Object.fromEntries(Object.keys(SETTINGS_CHUNKS).map((name) => [name, readAsset(assetsDir, name)]));
 
-  assert.deepEqual(patchAgentWorkspaceSettingsAssets(tempApp), { matched: true, changed: 9 });
+  assert.deepEqual(patchAgentWorkspaceSettingsAssets(tempApp), { matched: true, changed: 12 });
   const after = Object.fromEntries(Object.keys(SETTINGS_CHUNKS).map((name) => [name, readAsset(assetsDir, name)]));
   assert.equal(after["727403.97d7d53b0c.js"], before["727403.97d7d53b0c.js"]);
-  assert.equal(after["async/24191.7b05d5cf83.js"], before["async/24191.7b05d5cf83.js"]);
+  assert.notEqual(after["async/24191.7b05d5cf83.js"], before["async/24191.7b05d5cf83.js"]);
   for (const name of Object.keys(SETTINGS_CHUNKS)) {
     const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { encoding: "utf8", input: after[name] });
     assert.equal(check.status, 0, `${name}: ${check.stderr}`);
@@ -2248,30 +2298,44 @@ test("settings asset patches add every rspack settings contract to each module c
   for (const name of ["async/107421.74436fcebb.js", "async/124801.fe71f64eb7.js", "async/500349.e309564b08.js", "async/968499.fa029184f4.js"]) {
     assert.match(after[name], label, name);
   }
-  assert.match(after["async/107421.74436fcebb.js"], /case"agent-workspaces":return\(0,i\.jsx\)\(a\.A,\{id:"settings\.section\.agent-workspaces",defaultMessage:"Agent Workspaces"/);
-  assert.match(after["async/124801.fe71f64eb7.js"], /case"agent-workspaces":return\(0,l\.jsx\)\(o\.A,\{id:"settings\.section\.agent-workspaces"/);
+  for (const name of ["async/107421.74436fcebb.js", "async/124801.fe71f64eb7.js"]) {
+    assert.match(after[name], /case"browser-use":case"local-environments":case"agent-workspaces":case"environments":case"mcp-settings":\{let e;return/, name);
+  }
   for (const name of ["async/836862.3979df4eb9.js", "async/839193.c984fb13f2.js"]) {
     assert.match(after[name], /"local-environments","agent-workspaces","worktrees","environments"/);
   }
   assert.match(after["async/91641.b7e1e9981c.js"], /\{slug:"local-environments"\},\{slug:"agent-workspaces"\},\{slug:"worktrees"\}/);
   assert.match(after["async/968499.fa029184f4.js"], /"git-settings","local-environments","agent-workspaces","worktrees","browser-use"/);
   assert.match(after["async/968499.fa029184f4.js"], /"local-environments","agent-workspaces","environments","worktrees"\]/);
-  assert.match(after["async/61039.1021918763.js"], /"local-environments":(\{component:ey\.A,commandAsset:_\.x,navigation:\{assets:\{16:_\.x,20:k\.Q\},ariaHidden:!1\}\}),"agent-workspaces":\1,worktrees:/);
+  assert.match(after["async/61039.1021918763.js"], /"local-environments":(eD\(\{component:ey\.A,assets:\{16:_\.x,20:k\.Q\}\}\)),"agent-workspaces":\1,worktrees:/);
+  const { icons } = loadChunkModule(after["async/61039.1021918763.js"], "cuNJ", {
+    Iy01: { A: "environments-icon" }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
+  });
+  assert.deepEqual({ ...icons[SETTINGS_SLUG] }, { ...icons["local-environments"] });
+  assert.equal(icons[SETTINGS_SLUG].component, "environments-icon");
   assert.ok(after["async/91641.b7e1e9981c.js"].includes(
     '"agent-workspaces":(0,i.e)(async()=>{let[{createAgentWorkspacesSettings:codexLinuxCreate}]=await Promise.all([import("../agent-workspaces-linux.js"),n.e(24191)]);' +
-      'return codexLinuxCreate({React:n("Vlts"),post:n("M8aW").Xb})}),"general-settings":l,',
+      'return codexLinuxCreate({React:n("Vlts"),post:(codexLinuxMethod,{params:codexLinuxParams,signal:codexLinuxSignal,responsePriority:codexLinuxPriority}={})=>n("GDNt")._n.getInstance().post("/"+codexLinuxMethod,JSON.stringify(codexLinuxParams??{}),void 0,codexLinuxSignal,codexLinuxPriority).then(({body})=>body)})}),"general-settings":l,',
   ));
+  assert.match(after["async/24191.7b05d5cf83.js"], /"\/codex\/dictation-stream-connect-info"!==t&&!t\.startsWith\("\/linux-agent-workspace"\)/);
 
-  // The section title renders through the module's own JSX runtime.
+  // The section title renders the patched navigation label through the
+  // module's own JSX runtime, exactly like local environments.
   const jsx = (type, props) => ({ type, props });
-  const title = loadChunkModule(after["async/124801.fe71f64eb7.js"], "QyE3", {
-    ABep: { jsx }, oyxz: { A: "message" }, QosV: { c: () => [] },
-  }).A({ slug: SETTINGS_SLUG });
-  assert.deepEqual(title, jsx("message", {
-    id: "settings.section.agent-workspaces",
+  const labels = loadChunkModule(after["async/124801.fe71f64eb7.js"], "Y6nA", { PzR1: { zR: (entries) => entries } }).A;
+  const titles = loadChunkModule(after["async/124801.fe71f64eb7.js"], "QyE3", {
+    ABep: { jsx }, QosV: { c: () => [] }, Y6nA: { A: (slug) => labels[slug] },
+  }).A;
+  const title = titles({ slug: SETTINGS_SLUG });
+  assert.equal(title.props.slug, SETTINGS_SLUG);
+  assert.deepEqual(title.type(title.props), jsx("label", { label: {
+    id: "settings.nav.agent-workspaces",
     defaultMessage: "Agent Workspaces",
     description: "Title for Agent Workspaces settings section",
-  }));
+  } }));
+  assert.equal(loadChunkModule(before["async/124801.fe71f64eb7.js"], "QyE3", {
+    ABep: { jsx }, QosV: { c: () => [] }, Y6nA: { A: (slug) => labels[slug] },
+  }).A({ slug: SETTINGS_SLUG }), null);
 
   // Visibility and host policy behave as for local environments.
   const visibility = loadChunkModule(after["async/61039.1021918763.js"], "Noba");
@@ -2286,10 +2350,15 @@ test("settings asset patches add every rspack settings contract to each module c
   const React = { createElement: () => null };
   const imported = [];
   const loadedChunks = [];
+  class RequestClient {
+    static instance = new RequestClient();
+    static getInstance() { return this.instance; }
+    post(...args) { posted.push(args); return Promise.resolve({ body: { ok: true } }); }
+  }
   const routes = loadChunkModule(
     after["async/91641.b7e1e9981c.js"].replace('import("../agent-workspaces-linux.js")', '__import("../agent-workspaces-linux.js")'),
     "n74t",
-    { v4LA: { e: (loader) => loader }, Vlts: React, M8aW: { Xb: (...args) => posted.push(args) } },
+    { v4LA: { e: (loader) => loader }, Vlts: React, GDNt: { _n: RequestClient } },
     {
       __loadedChunks: loadedChunks,
       __import: async (specifier) => {
@@ -2302,8 +2371,9 @@ test("settings asset patches add every rspack settings contract to each module c
   assert.deepEqual(imported, ["../agent-workspaces-linux.js"]);
   assert.deepEqual(loadedChunks, [24191]);
   assert.equal(component.dependencies.React, React);
-  component.dependencies.post("linux-agent-workspace", { params: {} });
+  assert.deepEqual(await component.dependencies.post("linux-agent-workspace", { params: {} }), { ok: true });
   assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].slice(0, 3), ["/linux-agent-workspace", "{}", undefined]);
   assert.ok(Object.keys(routes).indexOf(SETTINGS_SLUG) < Object.keys(routes).indexOf("general-settings"));
 
   assert.equal(readAsset(assetsDir, SETTINGS_ASSET), buildAgentWorkspaceSettingsSource());
@@ -2316,14 +2386,18 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
   const drifts = [
     ["async/61039.1021918763.js", (s) => s.replace(preload, '"hooks-settings","gateways","storage"'), /settings preload allowlist/],
     ["async/61039.1021918763.js", (s) => s.replace('"archived-chats"]', `"archived-chats",${preload}]`), /settings preload allowlist/],
-    ["async/124801.fe71f64eb7.js", (s) => s.replace('(0,l.jsx)(o.A,{id:"settings.section.local-environments"', 'renderMessage({id:"settings.section.local-environments"'), /settings section renderer aliases/],
+    ["async/124801.fe71f64eb7.js", (s) => s.replace("(e=(0,l.jsx)(o,{slug:n})", '(e=(0,l.jsx)(o,{slug:"account"})'), /settings section title group/],
     ["async/91641.b7e1e9981c.js", (s) => s.replace(".GeneralSettings)", ".GeneralPreferences)"), /semantic owners \(route=0\)/],
     ["async/107421.74436fcebb.js", (s) => s.replace("};\n//#", `,${routeModule("Dup1")}};\n//#`), /semantic owners \(route=2\)/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","worktrees"]'), /settings navigation group/],
-    ["async/61039.1021918763.js", (s) => s.replace("ariaHidden:!1}},worktrees:", "ariaHidden:!0}},worktrees:"), /settings icon descriptor/],
-    ["async/24191.7b05d5cf83.js", (s) => s.replace("Xb:()=>s,", ""), /Codex request API asset/],
+    ["async/61039.1021918763.js", (s) => s.replace("assets:{16:_.x,20:k.Q}}),worktrees:", "assets:{16:_.x}}),worktrees:"), /settings icon descriptor/],
+    ["async/24191.7b05d5cf83.js", (s) => s.replace('subscribe("fetch-response"', 'subscribe("fetch-result"'), /webview fetch transport/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","agent-workspaces","environments","worktrees"]'), /navigation is partially patched/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>load()'), /settings search registry/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>[],"mcp-settings":()=>[]'), /settings search registry/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":null,"mcp-settings":()=>['), /searchEntries is partially patched/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":()=>[],"agent-workspaces":()=>[],"mcp-settings":()=>['), /searchEntries is partially patched/],
   ];
   for (const [name, change, error] of drifts) {
     const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-drift-"));
@@ -2389,6 +2463,14 @@ test("signed official app exposes one main fetch route and every settings contra
   assert.ok(patches.length >= 9);
   const route = patches.map(({ patchedSource }) => patchedSource).find((source) => source.includes("createAgentWorkspacesSettings"));
   assert.match(route, new RegExp(`\\.e\\(${request.chunkId}\\)`));
+  const searchPatches = patches.filter(({ currentSource }) =>
+    currentSource.includes('"parental-controls-settings-search-module"'),
+  );
+  assert.ok(searchPatches.length > 0);
+  for (const { currentSource, patchedSource } of searchPatches) {
+    assert.doesNotMatch(currentSource, /"agent-workspaces":/);
+    assert.equal(patchedSource.split('"agent-workspaces":()=>[],"mcp-settings":()=>[').length - 1, 1);
+  }
   for (const { patchedSource } of patches) {
     const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { encoding: "utf8", input: patchedSource });
     assert.equal(check.status, 0, check.stderr);

@@ -1,6 +1,8 @@
 "use strict";
 
 const PATCH_MARKER = "codex-linux-global-dictation-v3";
+const { webviewAssetPatch } = require("../../scripts/patches/descriptor.js");
+const { applyHyprlandOverlayPatch } = require("./hyprland-overlay.js");
 const {
   insertBeforeRegistration,
   installPortalBackend,
@@ -10,6 +12,30 @@ const {
   replaceInRegistrationModule,
 } = require("../../scripts/patches/lib/global-shortcuts-portal.js");
 const IDENT = "[A-Za-z_$][\\w$]*";
+
+const DICTATION_SCOPE_NEEDLES = ["dictation.composer", "dictation.chatgpt", "dictation.global", "os-global"];
+const DICTATION_SCOPE_SELECTOR = new RegExp(
+  `return${literal("linux")}===(?<platform>${IDENT})\\?` +
+    `(?<get>${IDENT})\\((?<capability>${IDENT}\\.${IDENT}),\\{name:${literal("dictation.composer")}\\}\\)\\.isCapable\\|\\|` +
+    `\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.chatgpt")}\\}\\)\\.isCapable\\?${literal("app")}:null:` +
+    `\\(${literal("darwin")}===\\k<platform>\\|\\|${literal("win32")}===\\k<platform>\\)&&` +
+    `(?<globalCapability>\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.global")}\\}\\)\\.isCapable)\\?${literal("os-global")}:null`,
+  "gu",
+);
+
+function applyLinuxGlobalDictationSettingsPatch(source) {
+  const matches = [...source.matchAll(DICTATION_SCOPE_SELECTOR)];
+  if (matches.length > 1) {
+    throw new Error("Ambiguous dictation shortcut scope selector");
+  }
+  if (matches.length === 0) return source;
+
+  const { index, groups: { platform, globalCapability } } = matches[0];
+  // Keep the upstream in-app fallback when the global service is unavailable.
+  return source.slice(0, index) +
+    `return"linux"===${platform}&&${globalCapability}?"os-global":` +
+    source.slice(index + "return".length);
+}
 
 function warn(message) {
   console.warn(`WARN: ${message} - skipping Linux global dictation patch`);
@@ -84,18 +110,30 @@ function unsupportedPlatformCases(message) {
   );
 }
 
-function hotkeyRegistration(registerFunction, gesture, optionsPattern) {
-  const pressedGesture = gesture === "primary"
-    ? `(?:${literal(gesture)}|this\\.hasSharedHotkey\\(\\)\\?${literal("shared")}:${literal(gesture)})`
-    : literal(gesture);
+// Hold-to-talk ("primary") and toggle ("single-tap") share one gesture
+// registration method; both callers must stay the only two gestures.
+const GESTURE_COMMANDS = { primary: ["globalDictationHold", "hold"], "single-tap": ["globalDictationSingleTap", "toggle"] };
+
+function gestureRegistration(registerFunction) {
   return new RegExp(
-    `${escapeRegexLiteral(registerFunction)}\\((?<accelerator>${IDENT}),\\{(?<callbacks>(?:(?!\\},\\{(?:ownership:|bareModifierTrigger:))[\\s\\S]){0,1200}?` +
-      `shortcutGestures\\.press\\(${pressedGesture},[\\s\\S]{0,300}?` +
-      `shortcutGestures\\.release\\(${literal(gesture)}\\)[\\s\\S]{0,300}?` +
-      `shortcutGestures\\.cancelPress\\(${literal(gesture)}\\)[\\s\\S]{0,120}?)\\},` +
-      `\\{${optionsPattern}\\}\\)`,
+    `(?<header>(?<method>${IDENT})\\((?<accelerator>${IDENT}),(?<ownership>${IDENT}),(?<gesture>${IDENT})\\)\\{return )` +
+      `${escapeRegexLiteral(registerFunction)}\\(\\k<accelerator>,\\{(?<callbacks>(?:(?!\\},\\{)[\\s\\S]){0,1200}?` +
+      `shortcutGestures\\.press\\(${literal("primary")}===\\k<gesture>&&this\\.hasSharedHotkey\\(\\)\\?${literal("shared")}:\\k<gesture>,[\\s\\S]{0,300}?` +
+      `shortcutGestures\\.release\\(\\k<gesture>\\)[\\s\\S]{0,300}?` +
+      `shortcutGestures\\.cancelPress\\(\\k<gesture>\\)[\\s\\S]{0,120}?)\\},` +
+      `\\{ownership:\\k<ownership>,bareModifierTrigger:${literal("cancellablePress")}\\}\\)`,
     "u",
   );
+}
+
+function assertGestureCallers(source, method) {
+  const callers = [...source.matchAll(new RegExp(`this\\.${escapeRegexLiteral(method)}\\(${IDENT},${IDENT},(?<gesture>"[^"]*"|\`[^\`]*\`)\\)`, "gu"))]
+    .map((match) => match.groups.gesture.slice(1, -1)).sort();
+  const expected = Object.keys(GESTURE_COMMANDS).sort();
+  const total = source.split(`this.${method}(`).length - 1;
+  if (total !== expected.length || JSON.stringify(callers) !== JSON.stringify(expected)) {
+    throw new Error(`dictation gesture registration callers drifted: ${callers.join(",") || "none"}`);
+  }
 }
 
 function normalizeCurrentQuitLifecycle(source) {
@@ -155,7 +193,7 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
 
     replace(
       new RegExp(
-        `function (${IDENT})\\((${IDENT})\\)\\{(?=if\\(${platformIs("win32")}&&${IDENT}\\(\\2\\)\\)return[\\s\\S]{0,220}?;let ${IDENT}=${IDENT}\\(\\2,process\\.platform,\\{allowUnmodified:!0\\}\\))`,
+        `function (${IDENT})\\((${IDENT})\\)\\{(?=[\\s\\S]{0,160}?if\\(${platformIs("win32")}&&${IDENT}\\(\\2\\)\\)return[\\s\\S]{0,220}?;let ${IDENT}=${IDENT}\\(\\2,process\\.platform,\\{allowUnmodified:!0\\}\\))`,
         "u",
       ),
       (_original, functionName, accelerator) =>
@@ -191,22 +229,16 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
       "Linux global dictation paste branch",
     );
 
+    const gesture = gestureRegistration(registerFunction).exec(patched);
+    if (gesture != null) assertGestureCallers(patched, gesture.groups.method);
     replace(
-      hotkeyRegistration(registerFunction, "primary", `ownership:(?<ownership>${IDENT}),bareModifierTrigger:${literal("cancellablePress")}`),
+      gestureRegistration(registerFunction),
       (...args) => {
-        const { accelerator, callbacks, ownership } = args.at(-1);
-        return `${registerFunction}(${accelerator},{linuxCommandId:"globalDictationHold",${callbacks},onUnavailable:n=>{this.handleLinuxHotkeyUnavailable("hold",n)}},{ownership:${ownership},bareModifierTrigger:"cancellablePress"})`;
+        const { header, accelerator, callbacks, ownership, gesture: kind } = args.at(-1);
+        const commands = (index) => `{${Object.entries(GESTURE_COMMANDS).map(([name, value]) => `${JSON.stringify(name)}:${JSON.stringify(value[index])}`).join(",")}}[${kind}]`;
+        return `${header}${registerFunction}(${accelerator},{linuxCommandId:${commands(0)},${callbacks},onUnavailable:n=>{this.handleLinuxHotkeyUnavailable(${commands(1)},n)}},{ownership:${ownership},bareModifierTrigger:"cancellablePress"})`;
       },
-      "hold hotkey registration",
-    );
-
-    replace(
-      hotkeyRegistration(registerFunction, "single-tap", `bareModifierTrigger:${literal("cancellablePress")},ownership:(?<ownership>${IDENT})`),
-      (...args) => {
-        const { accelerator, callbacks, ownership } = args.at(-1);
-        return `${registerFunction}(${accelerator},{linuxCommandId:"globalDictationSingleTap",${callbacks},onUnavailable:n=>{this.handleLinuxHotkeyUnavailable("toggle",n)}},{bareModifierTrigger:"cancellablePress",ownership:${ownership}})`;
-      },
-      "toggle hotkey registration",
+      "dictation gesture hotkey registration",
     );
 
     replace(
@@ -228,9 +260,27 @@ const descriptors = [
     order: 145,
     apply: applyLinuxGlobalDictationMainProcessPatch,
   },
+  {
+    id: "linux-global-dictation-hyprland-overlay",
+    phase: "main-bundle",
+    order: 146,
+    enforceWhenEnabled: false,
+    apply: applyHyprlandOverlayPatch,
+  },
+  webviewAssetPatch({
+    id: "linux-global-dictation-settings",
+    phase: "webview-asset",
+    order: 20_150,
+    ciPolicy: "optional",
+    assetNeedles: DICTATION_SCOPE_NEEDLES,
+    missingDescription: "dictation shortcut scope bundle",
+    skipDescription: "Linux global dictation settings",
+    apply: applyLinuxGlobalDictationSettingsPatch,
+  }),
 ];
 
 module.exports = {
   applyLinuxGlobalDictationMainProcessPatch,
+  applyLinuxGlobalDictationSettingsPatch,
   descriptors,
 };

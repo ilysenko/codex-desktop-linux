@@ -74,7 +74,8 @@
         runtimeLibraries = with pkgs; [
           alsa-lib atk at-spi2-atk at-spi2-core cairo cups dbus expat
           gdk-pixbuf glib graphite2 gtk3 libdrm libgbm libglvnd libnotify libusb1
-          libxkbcommon mesa nspr nss openssl pango pipewire systemd stdenv.cc.cc.lib
+          libpulseaudio libxkbcommon mesa nspr nss openssl pango pipewire systemd
+          stdenv.cc.cc.lib
           tpm2-tss wayland xz zstd libX11 libXcomposite libXcursor libXdamage libXext
           libXfixes libXi libXrandr libXScrnSaver libXtst libxcb libxcrypt-legacy zlib
         ];
@@ -640,10 +641,10 @@
         computerUse = codexDesktop.override { linuxFeatureIds = [ "computer-use-linux" ]; };
         chronicleSkysight = codexDesktop.override { linuxFeatureIds = [ "chronicle-skysight" ]; };
         # Maximal profiles keep the historical shared-profile feature set.
-        # Community profile isolation and account switching intentionally
-        # conflict with shared-app-server-socket; enable them separately.
+        # Community profile isolation, account switching and the main-process
+        # bridge conflict with shared-app-server-socket; enable them separately.
         maximalSharedProfileFeatureIds = lib.filter (
-          featureId: !(lib.elem featureId [ "community-profile-isolation" "account-switcher" ])
+          featureId: !(lib.elem featureId [ "community-profile-isolation" "account-switcher" "app-server-main-process" ])
         ) nixLinuxFeatures.supportedFeatureIds;
         maximalDirectoryFeatureIds = lib.filter (
           featureId: featureId != "shallow-repository-watches"
@@ -1082,6 +1083,12 @@
               --require-applied feature:nix-store-bundled-marketplace-permissions:executor-plugin-copy-permissions
             ''}
             test -x ${pkgs.pipewire}/lib/alsa-lib/libasound_module_pcm_pipewire.so
+            # Chromium dlopen()s libpulse.so.0 for audio output. The audit above
+            # proves runtimeLibraryPath is in every RUNPATH; without libpulse
+            # there, Chromium falls back to ALSA and plays silence (#1725).
+            test -e ${lib.getLib pkgs.libpulseaudio}/lib/libpulse.so.0
+            printf '%s\n' "${runtimeLibraryPath}" | tr ':' '\n' \
+              | grep -Fx '${lib.getLib pkgs.libpulseaudio}/lib'
             ! grep -q 'LD_LIBRARY_PATH=' ${package}/bin/codex-desktop
             ! grep -q '/usr/bin/' ${package}/share/applications/codex-desktop.desktop
             ! grep -q 'CheckForUpdates\|InstallReadyUpdate' \

@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
 const ZH_CN_LOCALE_MODULE = "../locales/zh-CN.json";
 const ENGLISH_REASONING_LABELS = Object.freeze({
@@ -37,69 +38,51 @@ function escapeRegExp(value) {
 }
 
 // The rspack webview loads each locale through one lazy map entry such as
-// "../locales/zh-CN.json":function(){return i.e(216360).then(i.t.bind(i,"wrpI",19))}.
+// "../locales/zh-CN.json":function(){return i.e(547807).then(()=>i("F4or"))}.
 // The locale file name is the only stable identity of the Simplified Chinese
 // catalog; its chunk and module ids are captured from that entry, never assumed.
 function zhCnLoaderPattern() {
   return new RegExp(
     `"${escapeRegExp(ZH_CN_LOCALE_MODULE)}":function\\(\\)\\{return (?<require>${IDENT})\\.e\\((?<chunk>\\d+)\\)` +
-      `\\.then\\(\\k<require>\\.t\\.bind\\(\\k<require>,"(?<module>[^"\\\\]+)",\\d+\\)\\)\\}`,
+      `\\.then\\(\\(\\)=>\\k<require>\\("(?<module>[^"\\\\]+)"\\)\\)\\}`,
     "g",
   );
 }
 
-// The catalog module is `<id>(e){e.exports=JSON.parse('{...}')}`: messages are
-// JSON members inside a single-quoted JavaScript string literal.
+// The catalog module fetches two gzip-compressed JSON arrays, the shared
+// message keys and the zh-CN values at the same indexes, and zips them:
+// F4or(e,o,s){...Promise.all([t("assets/locales/keys.<h>.json.codex-gzip"),
+// t("assets/locales/zh-CN.keys.<h>.<h>.json.codex-gzip")])...}
 function localeCatalogPattern(moduleId) {
+  const escaped = escapeRegExp(moduleId);
   return new RegExp(
-    `[{,]${escapeRegExp(moduleId)}\\((?<module>${IDENT})\\)\\{\\k<module>\\.exports=JSON\\.parse\\('`,
+    `(?:^|[,{])(?:"${escaped}"|${escaped})\\(${IDENT}(?:,${IDENT})*\\)\\{[\\s\\S]{0,800}?` +
+      `Promise\\.all\\(\\[${IDENT}\\("(?<keys>assets/locales/keys\\.[^"\\\\/]+\\.json\\.codex-gzip)"\\),` +
+      `${IDENT}\\("(?<values>assets/locales/zh-CN\\.[^"\\\\/]+\\.json\\.codex-gzip)"\\)\\]\\)`,
     "g",
   );
 }
 
-function labelPattern(key) {
-  return new RegExp(`"${escapeRegExp(key)}":"[^"\\\\']*"`, "g");
-}
-
-function applyEnglishReasoningLabels(source, context = {}) {
-  try {
-    if (typeof source !== "string") {
-      warn("Asset source is not a string");
-      return source;
-    }
-    if (!enabled(context)) {
-      return source;
-    }
-
-    const missingKeys = [];
-    const replacements = [];
-    for (const [key, label] of Object.entries(ENGLISH_REASONING_LABELS)) {
-      const matches = [...source.matchAll(labelPattern(key))];
-      if (matches.length !== 1) {
-        missingKeys.push(key);
-        continue;
-      }
-      const replacement = `"${key}":"${label}"`;
-      if (matches[0][0] !== replacement) {
-        replacements.push([labelPattern(key), replacement]);
-      }
-    }
-
-    if (missingKeys.length > 0) {
-      if (context.warnOnMissingMarkers === true) {
-        warn(`Could not find exactly one ${missingKeys.join(", ")}`);
-      }
-      return source;
-    }
-    let patched = source;
-    for (const [pattern, replacement] of replacements) {
-      patched = patched.replace(pattern, replacement);
-    }
-    return patched;
-  } catch (error) {
-    warn(`Unexpected error: ${error instanceof Error ? error.message : String(error)}`);
-    return source;
+// Returns the catalog values with the reasoning labels kept in English, or
+// throws when any label key is missing or ambiguous.
+function applyEnglishReasoningLabels(keys, values) {
+  if (!Array.isArray(keys) || !Array.isArray(values) || keys.length !== values.length) {
+    throw new Error("Invalid Simplified Chinese compressed catalog");
   }
+  const patched = [...values];
+  const missingKeys = [];
+  for (const [key, label] of Object.entries(ENGLISH_REASONING_LABELS)) {
+    const indexes = keys.flatMap((candidate, index) => candidate === key ? [index] : []);
+    if (indexes.length !== 1 || typeof values[indexes[0]] !== "string") {
+      missingKeys.push(key);
+      continue;
+    }
+    patched[indexes[0]] = label;
+  }
+  if (missingKeys.length > 0) {
+    throw new Error(`Could not find exactly one ${missingKeys.join(", ")}`);
+  }
+  return patched;
 }
 
 // Relative to webview/assets: entry chunks plus lazily loaded async chunks.
@@ -114,7 +97,11 @@ function listWebviewScriptAssets(extractedDir) {
   }).sort();
 }
 
-function findZhCnLocaleAsset(extractedDir) {
+function readGzipJson(filePath) {
+  return JSON.parse(zlib.gunzipSync(fs.readFileSync(filePath)).toString("utf8"));
+}
+
+function findZhCnLocaleCatalog(extractedDir) {
   const assetsDir = path.join(extractedDir, "webview", "assets");
   const assetNames = listWebviewScriptAssets(extractedDir);
   const loaders = [];
@@ -133,33 +120,39 @@ function findZhCnLocaleAsset(extractedDir) {
   }
   const assetName = chunkAssets[0];
   const source = fs.readFileSync(path.join(assetsDir, assetName), "utf8");
-  if (!source.startsWith(`export const __rspack_esm_id=${chunk};`) &&
-      !source.startsWith(`export const __rspack_esm_ids=[${chunk}];`)) {
+  if (!source.startsWith(`export const __rspack_esm_ids=[${chunk}];`)) {
     throw new Error(`Simplified Chinese locale chunk ${assetName} does not declare rspack chunk ${chunk}`);
   }
   const catalogs = [...source.matchAll(localeCatalogPattern(moduleId))];
   if (catalogs.length !== 1) {
-    throw new Error(`Expected one Simplified Chinese locale catalog in ${assetName}, found ${catalogs.length}`);
+    throw new Error(`Expected one Simplified Chinese compressed catalog in ${assetName}, found ${catalogs.length}`);
   }
-  return { assetName, source };
+  const keysPath = path.join(extractedDir, "webview", catalogs[0].groups.keys);
+  const valuesPath = path.join(extractedDir, "webview", catalogs[0].groups.values);
+  for (const filePath of [keysPath, valuesPath]) {
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Simplified Chinese compressed catalog ${path.relative(extractedDir, filePath)} is missing`);
+    }
+  }
+  return { keysPath, valuesPath };
 }
 
 function applyEnglishReasoningLabelsToApp(extractedDir, context = {}) {
   if (!enabled(context)) return { matched: 0, changed: 0 };
-  let locale;
   try {
-    locale = findZhCnLocaleAsset(extractedDir);
+    const { keysPath, valuesPath } = findZhCnLocaleCatalog(extractedDir);
+    const values = readGzipJson(valuesPath);
+    const patched = applyEnglishReasoningLabels(readGzipJson(keysPath), values);
+    const changed = patched.some((value, index) => value !== values[index]);
+    if (changed) {
+      fs.writeFileSync(valuesPath, zlib.gzipSync(Buffer.from(JSON.stringify(patched), "utf8")));
+    }
+    return { matched: 1, changed: Number(changed), targets: [path.relative(extractedDir, valuesPath)] };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     warn(reason);
     return { matched: 0, changed: 0, reason };
   }
-  const patched = applyEnglishReasoningLabels(locale.source, { ...context, warnOnMissingMarkers: true });
-  const changed = patched !== locale.source;
-  if (changed) {
-    fs.writeFileSync(path.join(extractedDir, "webview", "assets", locale.assetName), patched);
-  }
-  return { matched: 1, changed: Number(changed), targets: [path.join("webview", "assets", locale.assetName)] };
 }
 
 const descriptors = [
@@ -179,5 +172,5 @@ module.exports = {
   applyEnglishReasoningLabels,
   applyEnglishReasoningLabelsToApp,
   descriptors,
-  findZhCnLocaleAsset,
+  findZhCnLocaleCatalog,
 };

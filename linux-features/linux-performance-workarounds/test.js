@@ -20,17 +20,17 @@ const {
   matchesLinuxMarkdownAnimationPerformanceContract,
 } = require("./implementation.js");
 
-// Shapes below follow the signed 26.1103.31037 rspack webview.
+// Shapes below follow the current signed rspack webview.
 function currentAppShellTabLayoutFixture() {
   return 'function tabs(){let e8=!0,ez=!0,eN=!1,t$=ew.map((e,t)=>{let n=t===eW,i=e.render({disabled:e.disabled,isActive:n,isClosable:e.isClosable,isPresented:!!e.presentedContent,isRenaming:e.renameState.active,animateLayout:e8,animateExit:ez&&!eN,animatePosition:ez&&eN,animateWidth:tA,closeButtonTabIndex:-1,controller:eF,dragActivator:"tab",shortcutHint:null});return i});return t$}';
 }
 
 function currentSidebarFixture() {
-  return '(0,r.jsxs)("div",{...cU.rW.sidebarScroll,className:(0,s.A)("relative isolate flex [contain:layout_paint] browser:gap-5",bi.A.headerFadeMask,V?bi.A.withoutFooterFade:"vertical-scroll-fade-mask",t&&"pointer-events-none"),ref:T,onScroll:e=>{let t=J.current;(null==t||e.timeStamp-t>=250)&&(J.current=e.timeStamp);let{scrollTop:n}=e.currentTarget;G||v(n)},children:[]})';
+  return '(0,r.jsxs)("div",{...pi.rW.sidebarScroll,className:(0,o.A)("relative isolate flex min-h-0 flex-1 flex-col gap-(--sidebar-section-gap) overflow-x-hidden overflow-y-auto contain-pane-overscroll scroll-pb-[var(--padding-row-x)] pt-(--sidebar-scroll-content-top-padding) pb-row-x [--radius-token-row:10px] [contain:layout_paint]",pL.A.threadScroller,pL.A.headerFadeMask,pL.A.withoutFooterFade,null!=O&&"[--sidebar-scroll-content-top-padding:var(--spacing-nav-row-gap)]",U&&pL.A.stickySectionHeaders),ref:P,onScroll:e=>{if(P.current!==e.currentTarget)return;let t=Q.current;(null==t||e.timeStamp-t>=250)&&((0,lZ.e)(),Q.current=e.timeStamp),(0,pR.yg)();let{scrollTop:n}=e.currentTarget;K||(Y.current.revealCanceledByScroll=!0,j?.(n>0),_(n))},children:[]})';
 }
 
 function currentMarkdownStylesheetFixture() {
-  return ".MarkdownRoot-rZKhxa[data-markdown-animated] :is(.FadeIn-RqQvGR,.HorizontalRule-ByOEk_,.ListItem-ncLgmg,.TableRow-ENsaGm,.Blockquote-EqEEot){opacity:1;animation:fade-in-HYTrVJ var(--duration,var(--transition-duration-basic)) var(--fade-easing,cubic-bezier(.37, .55, .86, .88)) both;animation-delay:var(--fade-delay,0s)}.MarkdownRoot-rZKhxa[data-markdown-animated] .FadeListDecoration-F9SN5z::marker{animation:fade-in-marker-re9IOT var(--duration,var(--transition-duration-basic)) var(--fade-easing,cubic-bezier(.37, .55, .86, .88)) forwards;animation-delay:var(--fade-delay,0s)}.MarkdownRoot-rZKhxa.AdaptiveStreaming-uuYOZc .FadeIn-RqQvGR,.MarkdownRoot-rZKhxa.AdaptiveStreaming-uuYOZc .FadeListDecoration-F9SN5z::marker{--duration:var(--animation-duration-streaming-text)}.MarkdownRoot-rZKhxa[data-markdown-animated] .ImageEnter-TCwnvk{transform-origin:50%;animation:.18s ease-out both image-enter-VfEUgK}";
+  return ".MarkdownRoot-rZKhxa[data-markdown-animated] :is(.FadeIn-RqQvGR,.HorizontalRule-ByOEk_),.MarkdownRoot-rZKhxa[data-markdown-animated]:where(:not(.AdaptiveStreaming-uuYOZc)) :is(.ListItem-ncLgmg,.TableRow-ENsaGm,.Blockquote-EqEEot){opacity:1;animation:fade-in-HYTrVJ var(--duration,var(--transition-duration-basic)) var(--fade-easing,cubic-bezier(.37, .55, .86, .88)) both;animation-delay:var(--fade-delay,0s)}.MarkdownRoot-rZKhxa[data-markdown-animated] .FadeListDecoration-F9SN5z::marker{animation:fade-in-marker-re9IOT var(--duration,var(--transition-duration-basic)) var(--fade-easing,cubic-bezier(.37, .55, .86, .88)) forwards;animation-delay:var(--fade-delay,0s)}.MarkdownRoot-rZKhxa.AdaptiveStreaming-uuYOZc .FadeIn-RqQvGR,.MarkdownRoot-rZKhxa.AdaptiveStreaming-uuYOZc .FadeListDecoration-F9SN5z::marker{--duration:var(--animation-duration-streaming-text)}.MarkdownRoot-rZKhxa[data-markdown-animated] .ImageEnter-TCwnvk{transform-origin:50%;animation:.18s ease-out both image-enter-VfEUgK}";
 }
 
 function withExtractedApp(files, callback) {
@@ -80,7 +80,7 @@ test("sidebar workaround locates the current semantic container after asset move
   const source = currentSidebarFixture();
   assert.equal(descriptors[0].assetMatch(source), true);
   const patched = descriptors[0].apply(source);
-  assert.match(patched, /,style:\{animationName:"none",animationTimeline:"auto","--bottom-fade":"calc\(var\(--spacing\) \* 10\)"\},ref:T,onScroll:/u);
+  assert.match(patched, /,style:\{animationName:"none",animationTimeline:"auto","--bottom-fade":"calc\(var\(--spacing\) \* 10\)"\},ref:P,onScroll:/u);
   assert.doesNotThrow(() => new Function(patched));
   assert.equal(descriptors[0].assetMatch(patched), true);
   assert.equal(descriptors[0].apply(patched), patched);
@@ -91,7 +91,7 @@ test("sidebar workaround fails closed for duplicate or drifted containers", () =
   for (const drifted of [
     source + source,
     source.replace("[contain:layout_paint]", "[contain:paint]"),
-    source.replace("let{scrollTop:n}=e.currentTarget;", ""),
+    source.replace("Y.current.revealCanceledByScroll=!0,", ""),
   ]) {
     assert.equal(descriptors[0].assetMatch(drifted), false);
     const result = captureWarnings(() => descriptors[0].apply(drifted));
@@ -144,6 +144,8 @@ test("Markdown animation workaround fails closed without the image rule or with 
   const source = currentMarkdownStylesheetFixture();
   for (const drifted of [
     source.replace("both image-enter-VfEUgK", "both image-pop-VfEUgK"),
+    source.replace(":where(:not(.AdaptiveStreaming-uuYOZc)) ", " "),
+    source.replace("[data-markdown-animated]:where", "[data-markdown-animated-legacy]:where"),
     source + source,
   ]) {
     assert.equal(matchesLinuxMarkdownAnimationPerformanceContract(drifted), false);

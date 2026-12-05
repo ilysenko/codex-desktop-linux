@@ -70,7 +70,8 @@ function shortcutContract(source) {
     `(?<handler>${IDENT})=(?<event>${IDENT})=>\\{` +
       `(?<guard>/\\*${escapeRegExp(HANDLER_MARKER)}\\*/` +
         `if\\(${GUARD_NAME}\\(${escapeRegExp(command)},\\k<event>\\)\\)return;)?` +
-      `if\\(\\k<event>\\.target instanceof Element&&\\k<event>\\.target,\\k<event>\\.defaultPrevented\\)return;`,
+      `let ${IDENT}=\\k<event>\\.target instanceof Element\\?\\k<event>\\.target:null;` +
+      `if\\(\\k<event>\\.defaultPrevented\\)return;`,
     "app shortcut keydown handler");
   const event = handler.groups.event;
   uniqueMatch(body, `\\(0,${IDENT}\\.${IDENT}\\)\\(${escapeRegExp(command)},${escapeRegExp(event)}\\)\\)*&&\\(?` +

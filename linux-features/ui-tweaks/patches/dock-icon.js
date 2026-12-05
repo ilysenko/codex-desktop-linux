@@ -3,6 +3,10 @@
 const identifier = "[A-Za-z_$][\\w$]*";
 const dockIconResourceHelper = "codexLinuxDockIconResourcePath";
 const dockIconPatchMarker = "codexLinuxDockIcon";
+const DOCK_ICON_WEBVIEW_ASSET_NEEDLES = Object.freeze([
+  'queryKey:["dock-icon-previews"]',
+  "getDockIconPreviews?.()",
+]);
 
 function matches(source, pattern) {
   if (typeof source !== "string") return [];
@@ -36,12 +40,12 @@ function currentMainPatterns() {
 
   return {
     preview: new RegExp(
-      `dockIconPreviews:(?<include>${id})\\?function\\((?<arg>${id})\\)\\{if\\("darwin"!==process\\.platform\\)return null;let (?<theme>${id})=(?<themeHelper>${id})\\(\\k<arg>\\),` +
-        `(?<defaultIcon>${id})=(?<resource>${id})\\(\`\\$\\{(?<iconName>${id})\\(\\k<arg>\\)\\}\\.png\`\\),` +
+      `getDockIconPreviews\\(\\)\\{if\\("darwin"!==process\\.platform\\)return null;let (?<preference>${id})=(?<preferenceResolver>${id}(?:\\.${id})*)\\(\\),` +
+        `(?<theme>${id})=(?<themeHelper>${id})\\(\\k<preference>\\),(?<defaultIcon>${id})=(?<resource>${id})\\(\`\\$\\{(?<iconName>${id})\\(\\k<preference>\\)\\}\\.png\`\\),` +
         `(?<codexDark>${id})=\\k<resource>\\(\\k<theme>\\.dark\\),(?<codexLight>${id})=\\k<resource>\\(\\k<theme>\\.light\\),` +
         `(?<spaceDark>${id})=\\k<resource>\\(\\k<theme>\\.spaceDark\\),(?<spaceLight>${id})=\\k<resource>\\(\\k<theme>\\.spaceLight\\);` +
         "return null==\\k<defaultIcon>\\|\\|null==\\k<codexDark>\\|\\|null==\\k<codexLight>\\|\\|null==\\k<spaceDark>\\|\\|null==\\k<spaceLight>\\?null:" +
-        `\\{appDefault:\\k<defaultIcon>,codexDark:\\k<codexDark>,codexLight:\\k<codexLight>,spaceDark:\\k<spaceDark>,spaceLight:\\k<spaceLight>\\}\\}\\((?<preference>${id})\\):null`,
+        `\\{appDefault:\\k<defaultIcon>,codexDark:\\k<codexDark>,codexLight:\\k<codexLight>,spaceDark:\\k<spaceDark>,spaceLight:\\k<spaceLight>\\}\\}`,
       "g",
     ),
     appInfo: new RegExp(appInfoOwner, "g"),
@@ -69,6 +73,79 @@ function dockIconConfig(context) {
 
 function dockIconEnabled(context) {
   return dockIconConfig(context).enabled === true;
+}
+
+// The preview query is duplicated into the settings route and its lazy chunk.
+// Match the complete query/visibility pair by behavior, then require the
+// minified query, atom and store aliases to agree before extending Linux.
+function dockIconPreviewQueryPattern() {
+  return new RegExp(
+    `(?<query>${id})=\\(0,(?<atom>${id})\\.${id}\\)\\((?<store>${id}\\.${id}),\\(\\)=>\\(\\{` +
+      'queryKey:\\["dock-icon-previews"\\],queryFn:async\\(\\)=>\\{' +
+      `let (?<preview>${id})=(?<services>${id})\\.appServices\\.appInfo\\.getDockIconPreviews\\?\\.\\(\\);` +
+      `return null==\\k<preview>\\?null:\\(0,(?<serializer>${id})\\.${id}\\)\\(\\k<preview>\\)\\},` +
+      `networkMode:"always",staleTime:(?<time>${id})\\.${id}\\.INFINITE,gcTime:1/0\\}\\)\\)`,
+    "g",
+  );
+}
+
+function dockIconVisibilityPattern(patched) {
+  const platformGate = patched
+    ? `!\\["macOS","linux"\\]\\.includes\\(\\k<get>\\((?<platform>${id}\\.${id})\\)\\)`
+    : `"macOS"!==\\k<get>\\((?<platform>${id}\\.${id})\\)`;
+  return new RegExp(
+    `(?<result>${id})=\\(0,(?<atom>${id})\\.${id}\\)\\((?<store>${id}\\.${id}),` +
+      `\\(\\{get:(?<get>${id})\\}\\)=>\\{if\\("prod"===(?<flavor>${id}\\.${id})\\.Agent\\|\\|${platformGate}\\)return null;` +
+      `let\\{data:(?<data>${id}),isPending:(?<pending>${id})\\}=\\k<get>\\((?<query>${id})\\);` +
+      `return \\k<pending>\\?void 0:\\k<data>\\?\\?null\\}\\)`,
+    "g",
+  );
+}
+
+function dockIconWebviewContract(source) {
+  if (typeof source !== "string" ||
+      DOCK_ICON_WEBVIEW_ASSET_NEEDLES.some((needle) => !source.includes(needle))) {
+    return { state: "drifted" };
+  }
+  const queries = matches(source, dockIconPreviewQueryPattern());
+  const current = matches(source, dockIconVisibilityPattern(false));
+  const patched = matches(source, dockIconVisibilityPattern(true));
+  const visibility = current[0] ?? patched[0];
+  const aliasesAgree = queries.length === 1 && visibility != null &&
+    queries[0].groups.query === visibility.groups.query &&
+    queries[0].groups.atom === visibility.groups.atom &&
+    queries[0].groups.store === visibility.groups.store;
+  if (aliasesAgree && current.length === 1 && patched.length === 0) {
+    return { state: "current", match: current[0] };
+  }
+  if (aliasesAgree && current.length === 0 && patched.length === 1) {
+    return { state: "patched" };
+  }
+  return { state: "drifted" };
+}
+
+function applyDockIconWebviewPatch(source, context) {
+  if (!dockIconEnabled(context)) return source;
+  const contract = dockIconWebviewContract(source);
+  if (contract.state === "patched") return source;
+  if (contract.state !== "current") {
+    console.warn(
+      "WARN: Could not find the unique current Dock icon preview visibility contract - skipping Dock icon webview patch",
+    );
+    return source;
+  }
+  const { get, platform } = contract.match.groups;
+  const currentGate = `"macOS"!==${get}(${platform})`;
+  const patchedGate = `!["macOS","linux"].includes(${get}(${platform}))`;
+  const replacement = contract.match[0].replace(currentGate, patchedGate);
+  const result = replaceMatch(source, contract.match, replacement);
+  if (dockIconWebviewContract(result).state !== "patched") {
+    console.warn(
+      "WARN: Could not validate the complete Dock icon webview patch - leaving the asset unchanged",
+    );
+    return source;
+  }
+  return result;
 }
 
 function replaceMatch(source, match, replacement) {
@@ -145,7 +222,7 @@ function applyCurrentDockIconMainPatch(source, current) {
   const trayState = groups.trayState.trayState;
   const linux = '"linux"===process.platform';
   const replacements = [
-    [contract.preview, `dockIconPreviews:${preview.include}?function(${preview.arg}){if("darwin"!==process.platform&&"linux"!==process.platform)return null;let ${preview.theme}=${preview.themeHelper}(${preview.arg}),${preview.defaultIcon}=${preview.resource}(\`\${${preview.iconName}(${preview.arg})}.png\`),${preview.codexDark}=${preview.resource}(${preview.theme}.dark),${preview.codexLight}=${preview.resource}(${preview.theme}.light),${preview.spaceDark}=${linux}?${preview.codexDark}:${preview.resource}(${preview.theme}.spaceDark),${preview.spaceLight}=${linux}?${preview.codexLight}:${preview.resource}(${preview.theme}.spaceLight);return null==${preview.defaultIcon}||null==${preview.codexDark}||null==${preview.codexLight}||null==${preview.spaceDark}||null==${preview.spaceLight}?null:{appDefault:${preview.defaultIcon},codexDark:${preview.codexDark},codexLight:${preview.codexLight},spaceDark:${preview.spaceDark},spaceLight:${preview.spaceLight}}}(${preview.preference}):null`],
+    [contract.preview, `getDockIconPreviews(){if("darwin"!==process.platform&&"linux"!==process.platform)return null;let ${preview.preference}=${preview.preferenceResolver}(),${preview.theme}=${preview.themeHelper}(${preview.preference}),${preview.defaultIcon}=${preview.resource}(\`\${${preview.iconName}(${preview.preference})}.png\`),${preview.codexDark}=${preview.resource}(${preview.theme}.dark),${preview.codexLight}=${preview.resource}(${preview.theme}.light),${preview.spaceDark}=${linux}?${preview.codexDark}:${preview.resource}(${preview.theme}.spaceDark),${preview.spaceLight}=${linux}?${preview.codexLight}:${preview.resource}(${preview.theme}.spaceLight);return null==${preview.defaultIcon}||null==${preview.codexDark}||null==${preview.codexLight}||null==${preview.spaceDark}||null==${preview.spaceLight}?null:{appDefault:${preview.defaultIcon},codexDark:${preview.codexDark},codexLight:${preview.codexLight},spaceDark:${preview.spaceDark},spaceLight:${preview.spaceLight}}}`],
     [contract.appInfo, `var ${dockIconPatchMarker}=1;function ${dockIconResourceHelper}(${info.arg}){return ${linux}?(0,${info.path}.join)(process.resourcesPath,"dock-icon",${info.arg}):(0,${info.path}.join)(process.resourcesPath,${info.arg})}function ${info.owner}(${info.arg}){if(null==${info.arg})return null;let ${info.candidate}=${info.electron}.app.isPackaged||${linux}?${dockIconResourceHelper}(${info.arg}):null;return ${info.normalize}(null!=${info.candidate}&&(0,${info.exists}.existsSync)(${info.candidate})?${info.candidate}:(0,${info.path}.join)(${info.electron}.app.getAppPath(),"src","icons",${info.arg}))}`],
     [contract.owner, contract.owner[0].replace(`${groups.owner.isMac}?function`, `${groups.owner.isMac}||${linux}?function`)],
     [contract.roots, `${roots.roots}=[...${roots.electron}.app.isPackaged?[${linux}?(0,${roots.path}.join)(process.resourcesPath,"dock-icon"):process.resourcesPath]:[],(0,${roots.path}.join)(${roots.repo},"electron","src","icons")]`],
@@ -175,49 +252,6 @@ function applyDockIconMainPatch(source) {
   return source;
 }
 
-// The current official webview is an rspack/SWC build. The Dock icon row
-// visibility gate is one small webpack module that rspack duplicates into
-// every async chunk that needs it, so each copy is patched independently:
-//   function n({platform:e,dockIconPreviews:t,buildFlavor:a="prod"}){
-//     return"macOS"!==e||a===s.x1u.Agent?null:t}
-const settingsGateHead =
-  `(?:function ${id}|${id}:function)\\(\\{platform:(?<platform>${id}),dockIconPreviews:(?<previews>${id}),` +
-  `buildFlavor:(?<flavor>${id})="prod"\\}\\)\\{return"macOS"!==\\k<platform>`;
-const settingsGateTail =
-  `\\|\\|\\k<flavor>===${id}(?:\\.${id})*\\.Agent\\?null:\\k<previews>\\}`;
-const currentSettingsGatePattern = new RegExp(`${settingsGateHead}${settingsGateTail}`, "g");
-const patchedSettingsGatePattern = new RegExp(
-  `${settingsGateHead}&&"linux"!==\\k<platform>${settingsGateTail}`,
-  "g",
-);
-const SETTINGS_ASSET_NEEDLES = ["dockIconPreviews", "buildFlavor", '"macOS"!=='];
-
-function dockIconSettingsContract(source) {
-  const currentMatches = matches(source, currentSettingsGatePattern);
-  const patchedMatches = matches(source, patchedSettingsGatePattern);
-  if (currentMatches.length === 1 && patchedMatches.length === 0) return "current";
-  if (currentMatches.length === 0 && patchedMatches.length === 1) return "patched";
-  return "drifted";
-}
-
-function applyDockIconSettingsPatch(source) {
-  const contract = dockIconSettingsContract(source);
-  if (contract === "patched") return source;
-  if (contract !== "current") {
-    console.warn("WARN: Could not find the current Dock icon settings contract - skipping Dock icon settings patch");
-    return source;
-  }
-  const match = oneMatch(source, currentSettingsGatePattern);
-  const platform = match.groups.platform;
-  const gate = `return"macOS"!==${platform}`;
-  const offset = match[0].indexOf(gate) + gate.length;
-  return replaceMatch(
-    source,
-    match,
-    `${match[0].slice(0, offset)}&&"linux"!==${platform}${match[0].slice(offset)}`,
-  );
-}
-
 const descriptors = [
   {
     id: "appearance-dock-icon-main-process",
@@ -232,22 +266,20 @@ const descriptors = [
     phase: "webview-asset",
     order: 20_950,
     ciPolicy: "optional",
-    // No assetMatch: every rspack chunk carrying a copy of the gate module is
-    // patched, and a candidate without the gate is left unchanged with a warning.
-    assetNeedles: SETTINGS_ASSET_NEEDLES,
-    missingDescription: "official Linux Dock icon setting visibility bundle",
-    skipDescription: "Dock icon settings row patch",
     enabled: dockIconEnabled,
-    apply: applyDockIconSettingsPatch,
+    assetNeedles: DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+    missingDescription: "current Dock icon preview visibility bundles",
+    skipDescription: "Dock icon settings row patch",
+    apply: applyDockIconWebviewPatch,
   },
 ];
 
 module.exports = {
-  SETTINGS_ASSET_NEEDLES,
+  DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+  applyDockIconWebviewPatch,
   applyDockIconMainPatch,
-  applyDockIconSettingsPatch,
   descriptors,
   dockIconConfig,
-  dockIconSettingsContract,
   dockIconEnabled,
+  dockIconWebviewContract,
 };

@@ -92,6 +92,18 @@ If the dependencies are already installed, use:
 make install-native
 ```
 
+Repeated builds reuse verified package bodies in
+`${XDG_CACHE_HOME:-$HOME/.cache}/codex-desktop/upstream-packages/`.
+Every build still downloads and verifies the current signed stable metadata and
+checks the cached package against it; a new release downloads a new package.
+Downloads show progress, speed, and cache hits on stderr. Interactive terminals
+refresh one line; redirected logs get a progress line every ten seconds, plus
+start and finish messages. Downloads fail after five minutes of socket
+inactivity. Only fully downloaded, verified packages enter the cache.
+After a successful cache write, older cached packages are removed. If the cache
+cannot be updated, the installer continues with the verified package. Set
+`CODEX_UPSTREAM_CACHE_DIR` to use a different dedicated cache directory.
+
 For the graphical guided installer, run the standalone repository entrypoint:
 
 ```bash
@@ -276,6 +288,7 @@ requirements, known limitations, configuration, and tests.
 | `agent-workspace` | Agent-workspace settings and bridge for hidden desktop environments | [Docs](linux-features/agent-workspace/README.md) |
 | `api-key-model-visibility` | Show models reported by API-key authenticated compatible providers | [Docs](linux-features/api-key-model-visibility/README.md) |
 | `api-key-service-tier` | Fast/service-tier UI for API-key authenticated compatible providers | [Docs](linux-features/api-key-service-tier/README.md) |
+| `app-server-main-process` | Allow authorized sudo in Full access by launching the local app-server from the main process | [Docs](linux-features/app-server-main-process/README.md) |
 | `appshots` | Capture and crop the focused Linux window from the composer | [Docs](linux-features/appshots/README.md) |
 | `authored-message-visibility` | Keep assistant and user messages visible after tool activity collapses | [Docs](linux-features/authored-message-visibility/README.md) |
 | `authenticated-proxy` | Username/password support for HTTP proxies | [Docs](linux-features/authenticated-proxy/README.md) |
@@ -283,7 +296,7 @@ requirements, known limitations, configuration, and tests.
 | `browser-proxy` | Pass explicit proxy settings to Browser Use network helpers | [Docs](linux-features/browser-proxy/README.md) |
 | `chatgpt-dil-markdown-fallback` | Show saved Markdown when an interactive ChatGPT reply cannot render | [Docs](linux-features/chatgpt-dil-markdown-fallback/README.md) |
 | `chatgpt-dots-any-country` | Keep ChatGPT Dots entry points visible when the account response is country-gated | [Docs](linux-features/chatgpt-dots-any-country/README.md) |
-| `chatgpt-sidebar-separate-history` | Default the ChatGPT history filter to Chat and remember Chat / Work / All selections | [Docs](linux-features/chatgpt-sidebar-separate-history/README.md) |
+| `chatgpt-sidebar-separate-history` | Show only ChatGPT conversations in the ChatGPT sidebar; Codex Work stays in the Codex sidebar | [Docs](linux-features/chatgpt-sidebar-separate-history/README.md) |
 | `chronicle-skysight` | Opt-in Linux desktop activity memory and restricted Skysight MCP tools | [Docs](linux-features/chronicle-skysight/README.md) |
 | `codex-micro` | Work Louder Codex Micro hotplug and hidraw policy using upstream `node-hid` | [Docs](linux-features/codex-micro/README.md) |
 | `community-features-in-gui-settings` | Browse public features, declared subfeatures and enabled local features atop General settings; build-selection counts and statuses, English and Simplified Chinese UI | [Docs](linux-features/community-features-in-gui-settings/README.md) |
@@ -295,7 +308,6 @@ requirements, known limitations, configuration, and tests.
 | `directory-only-working-tree-watch` | Bounded Watchbound working-tree watching | [Docs](linux-features/directory-only-working-tree-watch/README.md) |
 | `filesystem-root-follow-ups` | Allow follow-ups in existing local tasks rooted at `/` | [Docs](linux-features/filesystem-root-follow-ups/README.md) |
 | `flatpak-chrome-native-messaging` | Bridge the official Chrome extension into Flatpak Google Chrome | [Docs](linux-features/flatpak-chrome-native-messaging/README.md) |
-| `fork-sidebar-fallback` | Allow chat forks without a ready optional sidebar rollout client | [Docs](linux-features/fork-sidebar-fallback/README.md) |
 | `frameless-titlebar` | Hide official Linux overlay buttons for compositor-managed decorations | [Docs](linux-features/frameless-titlebar/README.md) |
 | `global-dictation` | X11 and XDG portal global dictation hotkeys | [Docs](linux-features/global-dictation/README.md) |
 | `wayland-global-shortcuts` | Native Wayland support for the app's Popout, Mini/Pet and other global shortcuts; independent of dictation | [Docs](linux-features/wayland-global-shortcuts/README.md) |
@@ -320,7 +332,6 @@ requirements, known limitations, configuration, and tests.
 | `shared-app-server-socket` | Share one protocol-transparent Unix app-server socket | [Docs](linux-features/shared-app-server-socket/README.md) |
 | `start-minimized-to-tray` | Add opt-in General settings to start hidden in the tray, either on every launch or only at login autostart | [Docs](linux-features/start-minimized-to-tray/README.md) |
 | `thorium-chrome-plugin` | Add Thorium to the official bundled Chrome integration | [Docs](linux-features/thorium-chrome-plugin/README.md) |
-| `tray-usage` | Show usage remaining in the Linux system-tray menu | [Docs](linux-features/tray-usage/README.md) |
 | `usage-limit-send-attempt` | Keep Send available in local Codex threads when the signed-in account reports exhausted usage | [Docs](linux-features/usage-limit-send-attempt/README.md) |
 | `ui-tweaks` | Optional visual and interaction customizations | [Docs](linux-features/ui-tweaks/README.md) |
 

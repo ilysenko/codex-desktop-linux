@@ -94,6 +94,7 @@ test("official Linux validation runs fully on every pull request but not hourly"
   assert.match(workflow, /^      - \.github\/workflows\/upstream-build-app\.yml$/m);
   const signedBaseline = job(workflow, "signed-baseline");
   assert.match(signedBaseline, /architecture: \[amd64, arm64\]/);
+  assert.match(signedBaseline, /runs-on: .*matrix\.architecture == 'arm64'.*'ubuntu-24\.04-arm'/);
   assert.match(signedBaseline, /name: Build required default baseline/);
   assert.match(signedBaseline, /report\.enabledFeatures\.length !== 0/);
   assert.match(signedBaseline, /requiredPatchNamesForProfile\("upstream-build"\)/);
@@ -105,6 +106,10 @@ test("official Linux validation runs fully on every pull request but not hourly"
   assert.match(signedBaseline, /preservedByteForByte !== \(required\.size === 0\)/);
   assert.match(signedBaseline, /report\.upstreamAppAsar\?\.sha256 !== upstreamSha256/);
   assert.match(signedBaseline, /report\.outputAppAsar\?\.sha256 !== outputSha256/);
+  assert.match(signedBaseline, /report\.upstreamWebviewAsar\?\.preservedByteForByte !== true/);
+  assert.match(signedBaseline, /report\.upstreamWebviewAsar\?\.sha256 !== upstreamWebviewSha256/);
+  assert.match(signedBaseline, /report\.outputWebviewAsar\?\.sha256 !== outputWebviewSha256/);
+  assert.match(signedBaseline, /upstreamWebviewSha256 !== outputWebviewSha256/);
   assert.match(signedBaseline, /required\.size === 0/);
   assert.match(signedBaseline, /unexpected required default patch report/);
   assert.doesNotMatch(signedBaseline, /quit-confirmation-focus/);
@@ -113,13 +118,16 @@ test("official Linux validation runs fully on every pull request but not hourly"
   assert.match(signedBaseline, /name: Test required core patches against the signed bundle/);
   assert.match(
     signedBaseline,
-    /dpkg-deb --fsys-tarfile "\$package" \| \\\s+tar -xf - -C "\$asar_dir" --strip-components=4 \\\s+\.\/usr\/lib\/chatgpt\/ChatGPT \\\s+\.\/usr\/lib\/chatgpt\/resources\/app\.asar \\\s+\.\/usr\/lib\/chatgpt\/resources\/app\.asar\.unpacked/,
+    /dpkg-deb --fsys-tarfile "\$package" \| \\\s+tar -xf - -C "\$asar_dir" --strip-components=4 \\\s+\.\/usr\/lib\/chatgpt\/ChatGPT \\\s+\.\/usr\/lib\/chatgpt\/resources\/app\.asar \\\s+\.\/usr\/lib\/chatgpt\/resources\/app\.asar\.unpacked \\\s+\.\/usr\/lib\/chatgpt\/resources\/webview\.asar/,
   );
   assert.match(signedBaseline, /asar="\$asar_dir\/resources\/app\.asar"/);
+  assert.match(signedBaseline, /webview_asar="\$asar_dir\/resources\/webview\.asar"/);
   assert.match(signedBaseline, /test -x "\$asar_dir\/ChatGPT"/);
   assert.match(signedBaseline, /test -s "\$asar"/);
+  assert.match(signedBaseline, /test -s "\$webview_asar"/);
   assert.match(signedBaseline, /test -d "\$asar\.unpacked"/);
   assert.match(signedBaseline, /echo "asar=\$asar" >> "\$GITHUB_OUTPUT"/);
+  assert.match(signedBaseline, /echo "webview_asar=\$webview_asar" >> "\$GITHUB_OUTPUT"/);
   assert.match(signedBaseline, /echo "app_dir=\$asar_dir" >> "\$GITHUB_OUTPUT"/);
   assert.match(signedBaseline, /echo "executable=\$asar_dir\/ChatGPT" >> "\$GITHUB_OUTPUT"/);
   assert.doesNotMatch(signedBaseline, /dpkg-deb -x/);
@@ -128,6 +136,10 @@ test("official Linux validation runs fully on every pull request but not hourly"
     6,
   );
   assert.match(signedBaseline, /CODEX_SIGNED_EXTRACTED_APP="\$extracted_asar"/);
+  assert.match(
+    signedBaseline,
+    /@electron\/asar extract \\\s+"\$\{\{ steps\.upstream\.outputs\.webview_asar \}\}" \\\s+"\$extracted_asar"/,
+  );
   assert.match(signedBaseline, /corePatchDescriptors\(\)/);
   assert.match(signedBaseline, /ciPolicy \}\) => ciPolicy === "required-upstream"/);
   assert.match(signedBaseline, /path\.join\(path\.dirname\(sourcePath\), "test\.js"\)/);
@@ -311,7 +323,7 @@ test("Community profile isolation is validated alone against the signed package"
   const signedBaseline = job(workflow, "signed-baseline");
   assert.match(
     signedBaseline,
-    /Test profile isolation, Computer Use and account menu against the signed bundle/,
+    /Test profile isolation, Computer Use, account menu and Global Dictation against the signed bundle/,
   );
   assert.match(
     signedBaseline,
@@ -336,9 +348,14 @@ test("Community profile isolation is validated alone against the signed package"
     "linux-features/computer-use-linux/current-signed.test.js",
     "linux-features/computer-use-linux/native-applications.test.js",
     "linux-features/account-switcher/test.js",
+    "linux-features/global-dictation/test.js",
   ]) {
     assert.ok(testPaths.includes(file), `${file} must run in the signed baseline`);
   }
+  assert.match(signedBaseline, /Build Global Dictation alone from the signed package/);
+  assert.match(signedBaseline, /runs-on: .*matrix\.architecture == 'arm64'.*'ubuntu-24\.04-arm'/);
+  assert.match(signedBaseline, /mktemp -d "\$RUNNER_TEMP\/global-dictation\.XXXXXX"/);
+  assert.match(signedBaseline, /--require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay/);
 });
 
 test("official Linux metadata expires after seven days", () => {

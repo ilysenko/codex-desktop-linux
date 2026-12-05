@@ -65,8 +65,9 @@ What it changes:
   upstream re-enrollment predicate, which only recognizes the prefixed form.
 - Lets the remote-control Connections UI render on Linux when upstream marks
   the feature unavailable or withholds the remote-control visibility rollout.
-- Keeps the `Control other devices` settings tab reachable on Linux so this
-  desktop can authorize outbound control of another enrolled device.
+- Keeps the `Control other devices` settings tab and its panels reachable on
+  Linux so this desktop can authorize outbound control of another enrolled
+  device. Upstream connection state and account authorization still apply.
 - Refreshes the remote Connections settings state every 5 seconds and
   immediately after focus, visibility, online, or resume signals.
 - Extends the current upstream event-discovery queue to buffer late
@@ -197,6 +198,12 @@ Native: Desktop -> codex app-server --remote-control
 Nix:    Desktop -> codex app-server proxy --sock <owner socket>
                -> Unix control socket -> systemd app-server --remote-control
 ```
+
+Desktop's Owl utility process launches the local server from
+`.vite/build/app-server-host.js`. The launch descriptor and Desktop ownership
+marker both validate this bundle. The main-process argument builder remains
+unchanged for one-shot startup checks. An absent or drifted utility-host launch
+contract rejects a build with this feature enabled.
 
 Upstream owns Desktop's single-instance lifecycle. In the Nix topology, Desktop
 proxies to the same declarative owner. The selected CLI must provide

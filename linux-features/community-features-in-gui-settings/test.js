@@ -11,9 +11,10 @@ const {
   UI, GENERAL_SETTINGS_NEEDLES, descriptors, settingsContract, settingComponent, applySettingsPatch,
 } = require("./patch.js");
 const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
+const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
 const { buildFeatureTree, renderCommunityFeaturesInGuiSettings } = require("./runtime.js");
 const { loadLocaleResources, createTranslator } = require("./i18n.js");
-const { CATALOG_ASSET, CATALOG_NAME, SNAPSHOT_NAME, buildCatalog, validateCatalog,
+const { CATALOG_ARCHIVE, CATALOG_ASSET, CATALOG_NAME, SNAPSHOT_NAME, buildCatalog, validateCatalog,
   readCatalogFromAsar, prepareUpdateBuilderCatalog } = require("./catalog.js");
 const { loadLinuxFeaturePatchDescriptors, enabledLinuxFeaturePackageHooks,
   stageEnabledLinuxFeatureInstall } = require("../../scripts/lib/linux-features.js");
@@ -21,6 +22,7 @@ const { gentooFeaturePlan, validateGentooFeatureSnapshot,
   renderGentooEbuild } = require("../../scripts/lib/gentoo-feature-support.js");
 const { applyExtractedAppPatchDescriptors } = require("../../scripts/patches/engine.js");
 const { createPatchReport, enabledFeatureFailuresFromReport } = require("../../scripts/lib/patch-report.js");
+const { dockIconWebviewContract } = require("../ui-tweaks/patches/dock-icon.js");
 
 function temporary(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "community-features-in-gui-settings-test-"));
@@ -43,8 +45,8 @@ function manifest(root, id, extra = {}) {
 // layouts that both render the macOS menu row, and a page with the
 // `general-settings` slug.
 const SETTINGS_MODULE =
-  'a.d(t,{GeneralSettings:()=>generalPage});var j=a("ABep"),r=a("QosV"),Ui=a("AWNZ"),msg=a("oyxz"),intlMod=a("Wf1j"),keys=a("DBCl"),settings=a("RxZZ");' +
-  'function menu(e){let{appName:d}=e,i=(0,intlMod.A)(),{platform:p}=(0,platMod.V)(),v=(0,settings.iK)(keys.U6S.macMenuBarEnabled);if("macOS"!==p)return null;let description=(0,j.jsx)(msg.A,{id:"settings.general.macMenuBar.description",values:{appName:d}}),label=i.formatMessage({id:"settings.general.macMenuBar.ariaLabel"}),c=(0,j.jsx)(Toggle,{checked:v,onChange:change,ariaLabel:label});return(0,j.jsx)(Ui.ic,{label:title,description:description,control:c})}' +
+  'a.d(t,{GeneralSettings:()=>generalPage});var j=a("ABep"),r=a("QosV"),Ui=a("AWNZ"),Rows=a("pO0d"),Entries=a("XADK"),msg=a("oyxz"),intlMod=a("Wf1j"),keys=a("DBCl"),settings=a("RxZZ");' +
+  'function menu(e){let{appName:d}=e,i=(0,intlMod.A)(),{platform:p}=(0,platMod.V)(),v=(0,settings.iK)(keys.U6S.macMenuBarEnabled);if("macOS"!==p)return null;let description=(0,j.jsx)(msg.A,{id:"settings.general.macMenuBar.description",values:{appName:d}}),label=i.formatMessage({id:"settings.general.macMenuBar.ariaLabel"}),c=(0,j.jsx)(Toggle,{checked:v,onChange:change,ariaLabel:label});return(0,j.jsx)(Rows.GC,{entry:Entries.$j.menuBar,description:description,control:c})}' +
   'var React=a("zd8w");function another(){let[e,t]=(0,React.useState)(!1)}' +
   'var Sec=a("BSnr"),Stk=a("ZEx5"),pageMod=a("eG01"),platMod=a("ed01");' +
   'function generalA(){let header=(0,j.jsx)(Sec.X.Header,{title:(0,j.jsx)(msg.A,{id:"settings.general.groupTitle",defaultMessage:"General"})});return(0,j.jsxs)(Sec.X,{children:[header,(0,j.jsx)(Sec.X.Content,{children:(0,j.jsxs)(Stk.t,{children:[(0,j.jsx)(menu,{appName:"ChatGPT"})]})})]})}' +
@@ -383,7 +385,7 @@ test("UI Tweaks exposes nine independently counted modules with parent-gated def
   assert.equal(module.props["aria-label"], "Dock 图标，已安装");
   module.children[0].props.onClick(clickEvent());
   const detail = collect(render(), (node) => node.type === "native-row").at(-1);
-  assert.equal(detail.props.label, "Dock 图标");
+  assert.equal(detail.props.entry.title.localizedText, "Dock 图标");
   assert.ok(JSON.stringify(detail.props.description).includes("所属功能：UI Tweaks"));
   assert.ok(JSON.stringify(detail.props.description).includes("ui-tweaks/dock-icon"));
 });
@@ -539,7 +541,7 @@ const stubModules = (overrides = {}) => ({
   ABep: { jsx: jsxStub, jsxs: jsxStub, Fragment: "fragment" },
   zd8w: { Fragment: "fragment", createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
     useId: () => "tree-panel", useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
-  AWNZ: { ic: "native-row" }, ygO2: { $: "native-button" }, BSnr: { X: { Header: "native-header", Content: "native-content" } },
+  AWNZ: { ic: "native-row" }, pO0d: { GC: "native-row" }, ygO2: { $: "native-button" }, BSnr: { X: { Header: "native-header", Content: "native-content" } },
   ZEx5: { t: "native-stack" }, eG01: { P: "page", s: "page-title" }, oyxz: { A: "message" },
   Wf1j: { A: () => ({ locale: "zh-CN", formatMessage: () => "label" }) }, ed01: { V: () => ({ platform: "linux" }) },
   ...overrides,
@@ -583,6 +585,8 @@ test("semantic settings injection is module-scoped, self-contained, idempotent a
 test("missing or ambiguous anchors fail before changing settings or writing a catalog", (t) => {
   const cases = [
     (s) => s.replace("U6S.macMenuBarEnabled", "U6S.changedPreference"),
+    // The native row must still take a settings entry, not a plain label.
+    (s) => s.replace("(Rows.GC,{entry:Entries.$j.menuBar,", "(Rows.GC,{label:title,"),
     (s) => s.replace("settings.openSourceLicenses.view", "changed.action"),
     (s) => s.replace('size:"toolbar"', 'size:"changed"'),
     (s) => s.replace("title:title,children:[n,i]", "title:title,children:n"),
@@ -694,7 +698,7 @@ test("signed General settings chunk composes every Linux settings insertion in b
   ];
   const markers = [`function ${UI}(`, "function codexLinuxStartMinimizedSetting(", "function codexLinuxReasoningVisibilitySetting(",
     "codex-linux-read-aloud-settings-mount", "codexLinuxManualFontInput",
-    "codexLinuxUiTweaksSuggestedPromptsSettingsEligible"];
+    "codexLinuxUiTweaksSuggestedPromptsSettingsEligible", '["macOS","linux"].includes'];
   for (const order of [steps, [...steps].reverse()]) {
     // Only the settings chunk is copied; one synthetic locale catalog satisfies
     // the translation steps of the start-minimized and reasoning rows.
@@ -702,7 +706,7 @@ test("signed General settings chunk composes every Linux settings insertion in b
     fs.mkdirSync(asyncDir, { recursive: true });
     fs.writeFileSync(path.join(app, "webview", "assets", name), original);
     fs.writeFileSync(path.join(asyncDir, "900001.loader.js"),
-      'export const __webpack_modules__={ld(e,t,r){var m={"../locales/de-DE.json":function(){return r.e(900002).then(r.t.bind(r,"deCatalog",19))}}}};');
+      'export const __webpack_modules__={ld(e,t,r){var m={"../locales/de-DE.json":function(){return r.e(900002).then(()=>r("deCatalog"))}}}};');
     fs.writeFileSync(path.join(asyncDir, "900002.catalog.js"),
       `export const __webpack_modules__={deCatalog(e){e.exports=JSON.parse('{"settings.general.macMenuBar.label":"Menüleiste"}')}};`);
     const warnings = [], originalWarn = console.warn;
@@ -713,7 +717,7 @@ test("signed General settings chunk composes every Linux settings insertion in b
       for (const step of order) step(app);
       assert.equal(fs.readFileSync(path.join(app, "webview", "assets", name), "utf8"), patched);
       for (const marker of markers) assert.ok(patched.includes(marker), marker);
-      assert.match(patched, /return"macOS"!==([\w$]+)&&"linux"!==\1/);
+      assert.equal(dockIconWebviewContract(patched).state, "patched");
       assert.equal(patched.split(`(0,${nativeContract.jsx}.jsx)(${UI},{})`).length, 2);
       const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: patched, encoding: "utf8" });
       assert.equal(check.status, 0, check.stderr);
@@ -730,9 +734,29 @@ test("signed official General settings chunk exposes one module-scoped contract"
   const appDir = process.env.CODEX_SIGNED_EXTRACTED_APP;
   const candidates = findWebviewAssetsContaining(appDir, GENERAL_SETTINGS_NEEDLES);
   assert.equal(candidates.length, 1);
-  const contract = settingsContract(fs.readFileSync(path.join(appDir, "webview", "assets", candidates[0]), "utf8"));
+  const settings = fs.readFileSync(path.join(appDir, "webview", "assets", candidates[0]), "utf8");
+  const contract = settingsContract(settings);
   assert.ok(contract);
   assert.ok([contract.row, contract.button, contract.section, contract.stack].every((reference) => /^[\w$]+\.[\w$]+$/.test(reference)));
+  // The captured row's definition takes a settings entry whose title may be a
+  // literal `localizedText`, which is the shape the catalog renders (#1728).
+  const [root, member] = contract.row.split(".");
+  const moduleId = settings.match(new RegExp(`[,;\\s]${escapeRegExp(root)}=[\\w$]+\\("([^"]+)"\\)`))?.[1];
+  assert.ok(moduleId, contract.row);
+  const assets = path.join(appDir, "webview", "assets");
+  const definitions = fs.readdirSync(assets, { recursive: true }).filter((file) => file.endsWith(".js"))
+    .map((file) => fs.readFileSync(path.join(assets, file), "utf8"))
+    .flatMap((source) => {
+      // rspack emits each copy of the module as a method-shorthand entry.
+      const start = source.search(new RegExp(`[,{]${escapeRegExp(moduleId)}\\([\\w$]+,[\\w$]+,[\\w$]+\\)\\{`));
+      const row = start < 0 ? -1 : source.indexOf(`${member}:function(`, start);
+      return row < 0 ? [] : [{ module: source.slice(start, row), row: source.slice(row, row + 600) }];
+    });
+  assert.ok(definitions.length >= 1);
+  for (const definition of definitions) {
+    assert.match(definition.module, /"localizedText"in /);
+    assert.match(definition.row, /^[\w$]+:function\(([\w$]+)\)\{.{0,200}?\(\{entry:([\w$]+),anchored:[\w$]+,[^}]*\}=\1,.{0,200}?\2\.title/);
+  }
 });
 
 function uiHarness(catalog, locale = "zh-CN", platform = "linux", resources = loadLocaleResources()) {
@@ -803,7 +827,7 @@ test("a new resource file adds a locale and feature translations with per-messag
   assert.equal(item(render(), "beta/alpha").props["aria-label"], "Alpha traduit, Installed");
   item(render(), "beta/alpha").children[0].props.onClick(clickEvent());
   const detail = collect(render(), (node) => node.type === "native-row").at(-1);
-  assert.equal(detail.props.label, "Alpha traduit");
+  assert.equal(detail.props.entry.title.localizedText, "Alpha traduit");
   assert.ok(JSON.stringify(detail.props.description).includes("Description traduite"));
   assert.ok(JSON.stringify(detail.props.description).includes("Requires: Bêta"));
   assert.equal(JSON.stringify(catalog), original);
@@ -894,7 +918,7 @@ test("the embedded renderer carries its graph helper without depending on anothe
   const result = vm.runInNewContext(component + `;${UI}()`, {
     React: { Fragment: "fragment", createElement: jsx, useId: () => "tree-panel",
       useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
-    platMod: { V: () => ({ platform: "linux" }) }, intlMod: { A: () => ({ locale: "zh-CN" }) }, Ui: { ic: "row" },
+    platMod: { V: () => ({ platform: "linux" }) }, intlMod: { A: () => ({ locale: "zh-CN" }) }, Rows: { GC: "row" },
     Btn: { $: "button" }, Sec: { X: { Header: "native-header", Content: "native-content" } }, Stk: { t: "native-stack" },
   });
   assert.equal(result.children[0].props.title, "社区功能");
@@ -977,7 +1001,7 @@ test("keyboard navigation expands feature roots, selects details and collapses w
   pressTreeKey(render, "ArrowRight", "beta");
   assert.equal(item(render(), "beta").props["aria-expanded"], true);
   assert.equal(pressTreeKey(render, "ArrowDown", "beta"), "beta/alpha");
-  assert.equal(collect(render(), (node) => node.type === "native-row").at(-1).props.label, "alpha title");
+  assert.equal(collect(render(), (node) => node.type === "native-row").at(-1).props.entry.title.localizedText, "alpha title");
   assert.equal(pressTreeKey(render, "ArrowLeft", "beta/alpha"), "beta");
   pressTreeKey(render, "ArrowLeft", "beta");
   assert.equal(item(render(), "beta").props.tabIndex, 0);
@@ -1012,7 +1036,7 @@ test("read-only tree uses the active locale, per-node status and selectable nati
     assert.equal(item(tree, "beta").props["aria-label"], `beta title${punctuation}${title === "社区功能" ? "未安装" : "Not installed"}`);
     item(tree, "beta/alpha").children[0].props.onClick(clickEvent());
     const detailRows = collect(render(), (node) => node.type === "native-row");
-    assert.equal(detailRows.at(-1).props.label, "alpha title");
+    assert.equal(detailRows.at(-1).props.entry.title.localizedText, "alpha title");
     assert.ok(JSON.stringify(detailRows.at(-1).props.description).includes("beta title"));
     assert.equal(collect(tree, (node) => node.props.role === "region")[0].props.id, "community-panel");
     collect(tree, (node) => node.type === "native-button")[0].props.onClick();
@@ -1022,6 +1046,31 @@ test("read-only tree uses the active locale, per-node status and selectable nati
   assert.equal(summaryRow(uiHarness(catalog)()).props.control.props["aria-expanded"], false);
 });
 
+// Mirrors the prop contract of the official native settings row: it
+// destructures `entry`, reads `entry.title` unconditionally, renders a
+// `localizedText` title as text and anchors to `entry.id` unless
+// `anchored:false`. A label-shaped row threw "reading 'title'" (#1728).
+function nativeEntryRow({ entry, anchored, description, renderLabel, ...rest }) {
+  const title = entry.title;
+  assert.ok("localizedText" in title, "catalog rows use literal titles, not message descriptors");
+  assert.equal(anchored, false);
+  assert.equal(rest.label, undefined);
+  return { label: title.localizedText, searchAnchor: anchored === false ? undefined : entry.id, description };
+}
+
+test("summary and selected-detail rows satisfy the native entry-based row contract", (t) => {
+  const render = uiHarness(buildCatalog(fixture(t).context), "en");
+  const rows = () => collect(render(), (node) => node.type === "native-row");
+  assert.deepEqual(rows().map((row) => nativeEntryRow(row.props).label), ["Feature catalog"]);
+  summaryRow(render()).props.control.props.onClick();
+  item(render(), "beta").children[0].children[0].props.onClick(clickEvent());
+  item(render(), "beta/alpha").children[0].props.onClick(clickEvent());
+  const rendered = rows().map((row) => nativeEntryRow(row.props));
+  assert.equal(rendered.length, 2);
+  assert.equal(rendered[1].label, "alpha title");
+  assert.ok(rendered.every((row) => row.searchAnchor === undefined));
+});
+
 test("empty groups render clearly and no metadata is interpreted as markup", () => {
   const feature = { id: "test", title: "<script>title</script>", description: "<img onerror=bad>", origin: "repo", enabled: false, requires: [], conflicts: [] };
   const catalog = validateCatalog({ schemaVersion: 1, sourceCommit: null, features: [feature] });
@@ -1029,7 +1078,7 @@ test("empty groups render clearly and no metadata is interpreted as markup", () 
   summaryRow(collapsed).props.control.props.onClick();
   item(render(), "test").children[0].props.onClick(clickEvent());
   const rows = collect(render(), (node) => node.type === "native-row");
-  assert.equal(rows[1].props.label, feature.title);
+  assert.equal(rows[1].props.entry.title.localizedText, feature.title);
   assert.equal(rows[1].props.description.children[0].children[0], feature.description);
   assert.equal(collect(render(), (node) => node.props.dangerouslySetInnerHTML != null).length, 0);
 });
@@ -1061,7 +1110,7 @@ test("native hooks generate builder snapshots and remove only the staged legacy 
     fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
     fs.writeFileSync(path.join(feature, "keep.txt"), "unrelated owned resource");
     fs.writeFileSync(manifestFile, `install.sh\nlinux-features/community-features-in-gui-settings/${SNAPSHOT_NAME}\n`);
-    writeAsar(path.join(app, "resources/app.asar"), catalog);
+    writeAsar(path.join(app, CATALOG_ARCHIVE), catalog);
     const run = spawnSync("bash", [path.join(__dirname, "package.sh")], {
       env: { ...process.env, PACKAGE_FORMAT: format, PACKAGE_APP_DIR: app }, encoding: "utf8",
     });
@@ -1098,11 +1147,30 @@ test("native packaging rejects disabled private metadata before changing staged 
   fs.writeFileSync(path.join(feature, CATALOG_NAME), "unchanged staged snapshot");
   fs.writeFileSync(path.join(feature, SNAPSHOT_NAME), "legacy snapshot");
   fs.writeFileSync(manifestFile, "unchanged\n");
-  writeAsar(path.join(app, "resources/app.asar"), catalog);
+  writeAsar(path.join(app, CATALOG_ARCHIVE), catalog);
   assert.throws(() => prepareUpdateBuilderCatalog(app), /disabled local metadata/);
   assert.equal(fs.readFileSync(manifestFile, "utf8"), "unchanged\n");
   assert.equal(fs.readFileSync(path.join(feature, CATALOG_NAME), "utf8"), "unchanged staged snapshot");
   assert.equal(fs.readFileSync(path.join(feature, SNAPSHOT_NAME), "utf8"), "legacy snapshot");
+});
+
+test("native packaging reads the catalog from the official webview archive, not app.asar", (t) => {
+  const f = fixture(t), catalog = buildCatalog(f.context);
+  const app = path.join(temporary(t), "app"), builder = path.join(app, "update-builder");
+  const feature = path.join(builder, "linux-features/community-features-in-gui-settings");
+  const manifestFile = path.join(builder, ".codex-linux/update-builder-manifest.txt");
+  fs.mkdirSync(path.join(app, "resources"), { recursive: true });
+  fs.mkdirSync(feature, { recursive: true });
+  fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
+  fs.writeFileSync(manifestFile, "install.sh\n");
+  assert.equal(CATALOG_ARCHIVE, "resources/webview.asar");
+  // A stale catalog in app.asar must not be read: the official package keeps
+  // the renderer, and therefore the generated catalog, in webview.asar.
+  writeAsar(path.join(app, "resources/app.asar"), { schemaVersion: 1, sourceCommit: "stale", features: [] });
+  assert.throws(() => prepareUpdateBuilderCatalog(app), /ENOENT.*webview\.asar/);
+  writeAsar(path.join(app, CATALOG_ARCHIVE), catalog);
+  assert.equal(prepareUpdateBuilderCatalog(app), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(feature, CATALOG_NAME), "utf8")), catalog);
 });
 
 test("malformed ASAR/catalog snapshots fail before writing builder files", (t) => {
@@ -1183,7 +1251,7 @@ test("Gentoo source rebuilds refresh the ASAR catalog without persisting a build
     fs.mkdirSync(path.join(app, "resources"), { recursive: true });
     fs.mkdirSync(state, { recursive: true });
     const catalog = buildCatalog(context);
-    const asar = path.join(app, "resources/app.asar");
+    const asar = path.join(app, CATALOG_ARCHIVE);
     writeAsar(asar, catalog);
     fs.writeFileSync(path.join(state, "build-info.json"), JSON.stringify({ linuxFeatures: { enabled } }));
     const report = { enabledFeatures: enabled, patches: [{ name: `feature:${id}:general-list`,

@@ -92,9 +92,9 @@ function settingComponent({ row, toggle, react, platformHook, jsx, intlHook }) {
 
 // Locale catalogs are lazily loaded JSON modules. The loader map names each
 // locale with its chunk id and module key:
-// `"../locales/pl-PL.json":function(){return r.e(507233).then(r.t.bind(r,"AbCd",19))}`.
+// `"../locales/pl-PL.json":function(){return r.e(507233).then(()=>r("AbCd"))}`.
 function localeCatalogs(loaderSource) {
-  const entries = [...loaderSource.matchAll(new RegExp(`"\\.\\./locales/([\\w-]+)\\.json":function\\(\\)\\{return (${ID})\\.e\\((\\d+)\\)\\.then\\(\\2\\.(?:t\\.)?bind\\(\\2,"([^"]+)"(?:,\\d+)?\\)\\)\\}`, "g"))];
+  const entries = [...loaderSource.matchAll(new RegExp(`"\\.\\./locales/([\\w-]+)\\.json":function\\(\\)\\{return (${ID})\\.e\\((\\d+)\\)\\.then\\(\\(\\)=>\\2\\("([^"]+)"\\)\\)\\}`, "g"))];
   return entries.map(([, locale, , chunkId, moduleKey]) => ({ locale, chunkId, moduleKey }));
 }
 

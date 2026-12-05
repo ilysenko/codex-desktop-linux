@@ -142,22 +142,24 @@ function analyzeCompiledCopilotReasoningEffortUiContract(source) {
     };
   }
 
-  // The combined gate must reach the dropdown through one later
-  // `dropdown=<locked>||<combined>||...` assignment in the same composer.
+  // The combined gate must reach the dropdown through the current
+  // `<effortDisabled>=<locked>||<combined>` local that the same composer
+  // passes as `reasoningEffortDisabled:<effortDisabled>`.
   const combinedMatch = combinedMatches[0];
   const after = source.slice(combinedMatch.index + combinedMatch[0].length, combinedMatch.index + 60_000);
-  const dropdownGates = findAllMatches(after, new RegExp(
-    `[,;](?<dropdown>${JS_IDENT})=${JS_IDENT}\\|\\|` +
-      `${escapeRegExp(combinedMatch.groups.disabled)}${NOT_IDENT}`,
+  const locals = findAllMatches(after, new RegExp(
+    `[,;](?<effortDisabled>${JS_IDENT})=${JS_IDENT}\\|\\|` +
+      `${escapeRegExp(combinedMatch.groups.disabled)}(?=[,;])`,
   ));
-  const consumers = dropdownGates.filter((gate) => findAllMatches(
-    after.slice(gate.index, gate.index + 20_000),
-    new RegExp(`reasoningEffortDisabled:${escapeRegExp(gate.groups.dropdown)}${NOT_IDENT}`),
-  ).length === 1);
-  if (dropdownGates.length !== 1 || consumers.length !== 1) {
+  const consumers = locals.length === 1
+    ? findAllMatches(after.slice(locals[0].index), new RegExp(
+      `reasoningEffortDisabled:${escapeRegExp(locals[0].groups.effortDisabled)}${NOT_IDENT}`,
+    ))
+    : locals;
+  if (consumers.length !== 1) {
     return {
       state: "invalid",
-      warning: dropdownGates.length > 1
+      warning: consumers.length > 1
         ? "Found duplicate current compiled Copilot reasoning effort dropdown gates"
         : "Could not find current compiled Copilot reasoning effort dropdown gate",
     };

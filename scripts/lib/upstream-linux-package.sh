@@ -28,6 +28,13 @@ resolve_upstream_linux_package() {
             return 0
         fi
         verifier_args=(--local-package "$UPSTREAM_DEB_PATH")
+    else
+        verifier_args=(--progress)
+        local cache_home="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"
+        local cache_dir="${CODEX_UPSTREAM_CACHE_DIR:-${cache_home:+$cache_home/codex-desktop/upstream-packages}}"
+        if [ -n "$cache_dir" ]; then
+            verifier_args+=(--cache-dir "$cache_dir")
+        fi
     fi
 
     info "Resolving official chatgpt/$architecture from signed stable APT metadata"
@@ -100,6 +107,7 @@ extract_upstream_linux_package() {
 
     [ -x "$upstream_app_dir/ChatGPT" ] || error "Official package payload is missing executable /usr/lib/chatgpt/ChatGPT"
     [ -f "$upstream_app_dir/resources/app.asar" ] || error "Official package payload is missing resources/app.asar"
+    [ -f "$upstream_app_dir/resources/webview.asar" ] || error "Official package payload is missing resources/webview.asar"
     [ -x "$upstream_app_dir/resources/codex" ] || error "Official package payload is missing bundled codex"
     [ -x "$upstream_app_dir/resources/rg" ] || error "Official package payload is missing bundled rg"
     [ -x "$upstream_app_dir/resources/codex-code-mode-host" ] || error "Official package payload is missing code-mode host"

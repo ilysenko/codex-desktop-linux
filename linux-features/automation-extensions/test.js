@@ -44,14 +44,14 @@ test("automation-extensions is disabled by default and owns both optional conten
 });
 
 const DYNAMIC_TOOLS =
-  'mjAH(e,t,n){var r=n("x1"),i="codex_app";function a({tools:e,eagerToolNames:t,deferredToolNames:n,supportsDynamicToolNamespaces:s,additionalNamespaces:o}){let l=e.map(e=>({type:"function",...e,...s&&(!t.has(e.name)||n.includes(e.name))?{deferLoading:!0}:{}}));return s?[{type:"namespace",name:i,description:r.l2,tools:l},...o]:l}n.d(t,{Nz:()=>a})}';
+  'mjAH(e,t,n){var r=n("x1"),i="codex_app";function a({tools:e,eagerToolNames:t,deferredToolNames:n,additionalNamespaces:o}){let l=e.map(e=>({type:"function",...e,...!t.has(e.name)||n.includes(e.name)?{deferLoading:!0}:{}}));return[{type:"namespace",name:i,description:r.l2,tools:l},...o]}n.d(t,{Nz:()=>a})}';
 
 test("automation_update remains eager in the current dynamic tool catalog", () => {
   const source = chunk(DYNAMIC_TOOLS);
   assert.equal(matchesAutomationUpdateEagerToolContract(source), true);
   const patched = applyAutomationUpdateEagerToolPatch(source);
   assert.notEqual(patched, source);
-  assert.match(patched, /e\.name!=="automation_update"&&s&&\(!t\.has\(e\.name\)\|\|n\.includes\(e\.name\)\)/);
+  assert.match(patched, /e\.name!=="automation_update"&&\(!t\.has\(e\.name\)\|\|n\.includes\(e\.name\)\)\?/);
   assert.equal(matchesAutomationUpdateEagerToolContract(patched), true);
   assert.equal(applyAutomationUpdateEagerToolPatch(patched), patched);
 
@@ -63,7 +63,6 @@ test("automation_update remains eager in the current dynamic tool catalog", () =
     tools: [{ name: "automation_update" }, { name: "other" }],
     eagerToolNames: new Set(),
     deferredToolNames: [],
-    supportsDynamicToolNamespaces: true,
     additionalNamespaces: [],
   })[0].tools;
   assert.deepEqual(tools.map((tool) => [tool.name, tool.deferLoading ?? false]), [

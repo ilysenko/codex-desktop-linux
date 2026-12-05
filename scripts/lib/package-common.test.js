@@ -234,6 +234,15 @@ test("Chronicle-only packaging retains the shared backend for updater rebuilds",
   assert.equal(fs.statSync(retainedBackend).mode & 0o777, 0o755);
 });
 
+const shortcutPatchIds = {
+  "global-dictation": [
+    "linux-global-dictation-main-process",
+    "linux-global-dictation-hyprland-overlay",
+    "linux-global-dictation-settings",
+  ],
+  "wayland-global-shortcuts": ["wayland-global-shortcuts-actions"],
+};
+
 for (const enabled of [[], ["global-dictation"], ["wayland-global-shortcuts"], ["global-dictation", "wayland-global-shortcuts"]]) {
   test(`shortcut helper packaging and build selection: ${enabled.join(",") || "disabled"}`, (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-shortcuts-package-"));
@@ -253,10 +262,13 @@ for (const enabled of [[], ["global-dictation"], ["wayland-global-shortcuts"], [
     assert.equal(fs.existsSync(retained), enabled.length > 0);
     if (enabled.length) assert.equal(fs.statSync(retained).mode & 0o777, 0o755);
     fs.cpSync(path.join(repoRoot, "scripts/patches"), path.join(builder, "scripts/patches"), {recursive: true});
-    for (const id of ["global-dictation", "wayland-global-shortcuts"]) {
+    for (const [id, expectedPatchIds] of Object.entries(shortcutPatchIds)) {
       const feature = path.join(builder, "linux-features", id);
       assert.equal(fs.existsSync(feature), enabled.includes(id));
-      if (enabled.includes(id)) assert.equal(require(path.join(feature, "patch.js")).descriptors.length, 1);
+      if (enabled.includes(id)) {
+        const { descriptors } = require(path.join(feature, "patch.js"));
+        assert.deepEqual(descriptors.map((descriptor) => descriptor.id), expectedPatchIds);
+      }
     }
     fs.mkdirSync(binDir);
     fs.writeFileSync(path.join(binDir, "cargo"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CARGO_LOG"\n', {mode: 0o755});

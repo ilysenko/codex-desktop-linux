@@ -19,15 +19,15 @@ const {
 } = require("./patch.js");
 const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 
-// Current signed 26.1029.61003 shape: both sidebar sorters are compiled as
+// Current signed shape: both sidebar sorters are compiled as
 // inline function expressions in the same declaration list.
 const projectOrderFunction = "function(e,t){let n=new Set(e.map(e=>e.projectId)),r=(t??[]).filter(e=>n.has(e)),i=new Set(r),o=[...e.map(e=>e.projectId).filter(e=>!i.has(e)),...r],s=new Map(o.map((e,t)=>[e,t]));return[...e].sort((e,t)=>(s.get(e.projectId)??2**53-1)-(s.get(t.projectId)??2**53-1))}";
 const sidebarSource = (sorter) => [
   "let{chatSortMode:X,projectSortMode:Q}=t(f.by),Z=new Map,J=e=>recency(e),",
   "{pinnedGroups:el,unpinnedGroups:eu}=(0,y.Cy)(ea,er),ed=q({groups:el,items:V}),",
   sorter,
-  ",ep=function({explicitChatThreadKeys:e,getRecencyAt:t,items:n,projectGroups:r,projectlessThreadIds:i}){let o=new Set(r.flatMap(e=>e.threadKeys));return n.filter(e=>!o.has(e.key)).map(e=>e.key)}",
-  "({explicitChatThreadKeys:es,getRecencyAt:J,items:V,projectGroups:ea,projectlessThreadIds:new Set(en??[])});",
+  ",es=new Set(en??[]),{chatSectionThreadKeys:eo,threadKeys:ep}=function({explicitChatThreadKeys:e,getRecencyAt:t,items:n,manualThreadIds:r,projectGroups:i,projectlessThreadIds:a,sortMode:s}){let o=new Set(i.flatMap(e=>e.threadKeys));return{chatSectionThreadKeys:n.filter(e=>!o.has(e.key)).map(e=>e.key),threadKeys:n.map(e=>e.key)}}",
+  "({explicitChatThreadKeys:es,getRecencyAt:J,items:V,manualThreadIds:t(order)?.threadIds??[],projectGroups:ea,projectlessThreadIds:es,sortMode:X});",
 ].join("");
 const currentProjectSource = sidebarSource(
   "ec=function({groups:e,projectOrder:t}){return(0,a.n)(e,t)}({groups:q({groups:eu,items:V}),projectOrder:(0,o.F6)(t,i.Q2Y.PROJECT_ORDER)})",
@@ -203,7 +203,7 @@ test("patch matches the current official project sorter semantically", () => {
   );
   assert.match(
     patched,
-    /\}\(\{groups:q\(\{groups:eu,items:V\}\),projectOrder:\(0,o\.F6\)\(t,i\.Q2Y\.PROJECT_ORDER\),getRecencyAt:J,sortMode:Q\}\),ep=function/,
+    /\}\(\{groups:q\(\{groups:eu,items:V\}\),projectOrder:\(0,o\.F6\)\(t,i\.Q2Y\.PROJECT_ORDER\),getRecencyAt:J,sortMode:Q\}\),es=new Set/,
   );
 });
 

@@ -18,15 +18,26 @@ function linuxComputerUseCursorBridgeRuntimeSource() {
 }
 
 // The rspack main process inlines the macOS cursor-location registration as an
-// anonymous function inside the avatar overlay constructor. Function
-// declarations cannot be inserted there, so the bridge runtime is prepended to
-// the CommonJS chunk and the registration gains a Linux branch.
+// anonymous function inside the avatar overlay constructor. Since 26.1201 that
+// function delegates the platform check and addon load to one shared helper,
+// `function lg({addon:e,…,platform:r=process.platform,…},i){if("darwin"!==r)return!1;…}`,
+// as `function(e,t={}){lg(t,t=>t.<marker>(e))}`. Function declarations cannot
+// be inserted there, so the bridge runtime is prepended to the CommonJS chunk
+// and the registration gains a Linux branch ahead of the darwin-only helper.
 const COMPUTER_USE_CURSOR_REGISTRATION_PATTERN = new RegExp(
-  String.raw`function(?: [\w$]+)?\((?<handler>[\w$]+),\{(?:[^{}]*,)?platform:(?<platform>[\w$]+)=process\.platform(?:,[^{}]*)?\}=\{\}\)\{` +
-    String.raw`(?<linux>if\("linux"===\k<platform>\)return ${LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER}\(\k<handler>\);)?` +
-    String.raw`if\("darwin"===\k<platform>\)try\{\((?:(?!function)[^;])*?\)\.${COMPUTER_USE_CURSOR_HANDLER_MARKER}\(\k<handler>\)\}`,
+  String.raw`function(?: [\w$]+)?\((?<handler>[\w$]+),(?<options>[\w$]+)=\{\}\)\{` +
+    String.raw`(?<linux>if\("linux"===\(\k<options>\.platform\?\?process\.platform\)\)return ${LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER}\(\k<handler>\);)?` +
+    String.raw`(?<body>(?:return )?(?<helper>[\w$]+)\(\k<options>,(?<addon>[\w$]+)=>\k<addon>\.${COMPUTER_USE_CURSOR_HANDLER_MARKER}\(\k<handler>\)\))\}`,
   "g",
 );
+
+function darwinAddonHelperPattern(helper) {
+  const name = helper.replace(/\$/g, "\\$");
+  return new RegExp(
+    String.raw`function ${name}\(\{addon:[\w$]+,electronAppPath:[\w$]+,platform:(?<platform>[\w$]+)=process\.platform,resourcesPath:[\w$]+=process\.resourcesPath\},[\w$]+\)\{if\("darwin"!==\k<platform>\)return!1;try\{`,
+    "g",
+  );
+}
 
 function countOccurrences(source, needle) {
   return source.split(needle).length - 1;
@@ -46,10 +57,14 @@ function applyLinuxComputerUseAvatarCursorBridgePatch(currentSource) {
     return skip("Could not identify the Computer Use cursor registration function");
   }
 
+  const [registration] = registrations;
+  if ([...currentSource.matchAll(darwinAddonHelperPattern(registration.groups.helper))].length !== 1) {
+    return skip("Could not identify the darwin-only Computer Use addon helper");
+  }
+
   const runtime = linuxComputerUseCursorBridgeRuntimeSource();
   const runtimeCount = countOccurrences(currentSource, runtime);
   const bridgeCount = countOccurrences(currentSource, LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER);
-  const [registration] = registrations;
   if (registration.groups.linux != null) {
     // Runtime: two declarations plus three self references; guard: one call.
     if (runtimeCount === 1 && bridgeCount === countOccurrences(runtime, LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER) + 1) {
@@ -61,12 +76,11 @@ function applyLinuxComputerUseAvatarCursorBridgePatch(currentSource) {
     return skip("Computer Use cursor bridge is partially applied");
   }
 
-  const { handler, platform } = registration.groups;
-  const darwinGuard = `if("darwin"===${platform})try{`;
-  const guardIndex = registration.index + registration[0].indexOf(darwinGuard);
-  const patched = currentSource.slice(0, guardIndex) +
-    `if("linux"===${platform})return ${LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER}(${handler});` +
-    currentSource.slice(guardIndex);
+  const { handler, options, body } = registration.groups;
+  const bodyIndex = registration.index + registration[0].length - 1 - body.length;
+  const patched = currentSource.slice(0, bodyIndex) +
+    `if("linux"===(${options}.platform??process.platform))return ${LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER}(${handler});` +
+    currentSource.slice(bodyIndex);
   // Chunk files are CommonJS modules; top-level declarations are visible to
   // every module factory in the chunk and may use Node's require directly.
   return runtime + patched;

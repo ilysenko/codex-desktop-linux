@@ -20,10 +20,9 @@ if (typeof hasLinuxRemoteMobileLocalAppServerRemoteControlPatch !== "function") 
   process.exit(1);
 }
 
-const found = fs.readdirSync(buildDir).some((name) => {
-  if (!/\.m?js$/u.test(name)) return false;
-  return hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(fs.readFileSync(path.join(buildDir, name), "utf8"));
-});
+const hostBundle = path.join(buildDir, "app-server-host.js");
+const found = fs.existsSync(hostBundle) &&
+  hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(fs.readFileSync(hostBundle, "utf8"));
 process.exit(found ? 0 : 1);
 NODE
 then

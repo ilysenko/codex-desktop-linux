@@ -9,102 +9,76 @@ const test = require("node:test");
 const { loadLinuxFeaturePatchDescriptors } = require("../../scripts/lib/linux-features.js");
 const { normalizePatchDescriptors, applyWebviewAssetPatchDescriptors } = require("../../scripts/patches/engine.js");
 const { createPatchReport } = require("../../scripts/lib/patch-report.js");
-const { STORAGE_KEY, applySidebarHistoryPatch, matchesSidebarHistoryContract, descriptors } = require("./patch.js");
+const { applySidebarHistoryPatch, matchesSidebarHistoryContract, descriptors } = require("./patch.js");
 
-// Reduced rspack chunk shaped like the signed stable Linux 26.1029 webview:
-// the preference module declares the persisted sidebar settings and the
-// in-memory source atom; the sidebar module requires it and reads that atom
-// only for the ChatGPT product. Other state and the Codex branch stay intact.
-const PREFERENCES = 'RFDv(e,t,n){var r=n("ATOM"),u=n("SCOP"),f=n("PERS");' +
-  'let g=(0,f.m3)("sidebar-organize-mode-v1",void 0),O=(0,r.vP)(u.u,{codex:0,work:0}),' +
-  'R=(0,r.vP)(u.u,"all"),S=(0,r.vP)(u.u,"all");n.d(t,{},{MT:g,uM:R,vv:O,xx:S})}';
-const SIDEBAR = 'sHm2(e,t,n){var C=n("SCOP"),M=n("RFDv");' +
-  'function o(e,t){let l="chatgpt"===e?t(M.uM):"codex";return l}n.d(t,{select:()=>o})}';
+// Reduced rspack chunk shaped like the signed stable Linux 26.1201 webview:
+// the sidebar selector hard-codes the ChatGPT product source to "all" when
+// Work is visible, derives the conversation filter from it, and publishes
+// both with the Work visibility in its result object.
+const SIDEBAR = 'sHm2(e,t,n){var o=n("CAPS"),q=n("WORK");' +
+  'let W=function(e,{get:t}){let n=t(o.G,{name:"chatgpt"}),r=n.isCapable||n.isLoading,a=t(q.U,e),s="all";' +
+  '"codex"!==e&&r?a.cloudThreadsAllowed||a.localThreadsAllowed||(s="chatgpt"):s="codex";' +
+  'let l="tasks";a.cloudThreadsAllowed?"all"===s&&(l="all"):l="chats";let u="list";' +
+  'return{source:s,mode:u,workVisibility:a,conversationFilter:l,enabled:"chatgpt"===e}};' +
+  'let X="all";n.d(t,{},{On:W,vs:X})}';
 const chunk = (...modules) => "export const __rspack_esm_id=24191;export const __rspack_esm_ids=[24191];" +
   `export const __webpack_modules__={${modules.join(",")}};`;
-const CURRENT = chunk(PREFERENCES, SIDEBAR);
+const CURRENT = chunk(SIDEBAR);
 
-function load(source, saved = new Map()) {
+function load(source) {
   const marker = "export const __webpack_modules__=";
   const factories = vm.runInNewContext(`(${source.slice(source.indexOf(marker) + marker.length).replace(/;$/, "")})`);
-  const externals = {
-    SCOP: { u: {} },
-    ATOM: { vP: (_, value) => ({ value }) },
-    PERS: {
-      m3: (key, fallback, options) => ({
-        get value() {
-          const value = saved.has(key) ? saved.get(key) : fallback;
-          return options?.coerceStoredValue ? options.coerceStoredValue(value) : value;
-        },
-        set value(value) { saved.set(key, value); },
-      }),
-    },
+  const exports = {};
+  const require = Object.assign((id) => ({ CAPS: { G: "caps" }, WORK: { U: "work" } })[id], {
+    d: (target, _getters, values = {}) => Object.assign(target, values),
+  });
+  factories.sHm2({}, exports, require);
+  return (product, { capable = true, cloud = true, local = true } = {}) => {
+    const state = exports.On(product, {
+      get: (atom) => (atom === "caps"
+        ? { isCapable: capable, isLoading: false }
+        : { cloudThreadsAllowed: cloud, localThreadsAllowed: local }),
+    });
+    return [state.source, state.conversationFilter];
   };
-  const cache = new Map();
-  function require(id) {
-    if (Object.hasOwn(externals, id)) return externals[id];
-    if (!cache.has(id)) {
-      const module = { exports: {} };
-      cache.set(id, module);
-      factories[id](module, module.exports, require);
-    }
-    return cache.get(id).exports;
-  }
-  require.d = (exports, getters, values = {}) => {
-    for (const [key, get] of Object.entries(getters)) Object.defineProperty(exports, key, { get, enumerable: true });
-    Object.assign(exports, values);
-  };
-  return { ...require("RFDv"), select: require("sHm2").select };
 }
 
-test("Business Work availability makes the upstream All default mix histories", () => {
+test("Work availability makes the upstream ChatGPT sidebar mix histories; the patch keeps Chat only", () => {
   const upstream = load(CURRENT);
   const patched = load(applySidebarHistoryPatch(CURRENT));
-  const conversations = [{ id: "chat", source: "chatgpt" }, { id: "task", source: "codex" }];
-  const visible = (scope, workAllowed) => {
-    const source = scope.select("chatgpt", atom => atom.value);
-    return conversations.filter(item => item.source === "chatgpt" || workAllowed)
-      .filter(item => source === "all" || item.source === source).map(item => item.id);
-  };
-  assert.deepEqual(visible(upstream, true), ["chat", "task"]);
-  assert.deepEqual(visible(upstream, false), ["chat"]);
-  assert.deepEqual(visible(patched, true), ["chat"]);
-  assert.deepEqual(visible(patched, false), ["chat"]);
-  assert.equal(patched.select("codex", () => { throw Error("Codex must not read the Chat filter"); }), "codex");
-  assert.equal(patched.xx.value, "all");
-});
-
-test("explicit All and Work selections survive renderer recreation", () => {
-  const source = applySidebarHistoryPatch(CURRENT);
-  const saved = new Map();
-  for (const choice of ["all", "codex", "chatgpt"]) {
-    const first = load(source, saved);
-    first.uM.value = choice;
-    const second = load(source, saved);
-    assert.equal(second.select("chatgpt", atom => atom.value), choice);
-    assert.equal(saved.get(STORAGE_KEY), choice);
+  assert.deepEqual(upstream("chatgpt"), ["all", "all"]);
+  assert.deepEqual(upstream("chatgpt", { cloud: false }), ["all", "chats"]);
+  assert.deepEqual(patched("chatgpt"), ["chatgpt", "chats"]);
+  assert.deepEqual(patched("chatgpt", { cloud: false }), ["chatgpt", "chats"]);
+  assert.deepEqual(patched("chatgpt", { local: false }), ["chatgpt", "chats"]);
+  for (const options of [{ cloud: false, local: false }, { capable: false }]) {
+    assert.deepEqual(patched("chatgpt", options), upstream("chatgpt", options));
   }
 });
 
-test("invalid preferences fall back to Chat", () => {
-  for (const invalid of [null, false, 1, "unknown", {}, ["all"]]) {
-    const scope = load(applySidebarHistoryPatch(CURRENT), new Map([[STORAGE_KEY, invalid]]));
-    assert.equal(scope.uM.value, "chatgpt");
+test("the Codex product and other products keep the upstream selector", () => {
+  const upstream = load(CURRENT);
+  const patched = load(applySidebarHistoryPatch(CURRENT));
+  for (const product of ["codex", "chatgpt_work"]) {
+    for (const options of [{}, { cloud: false }, { local: false }, { cloud: false, local: false }, { capable: false }]) {
+      assert.deepEqual(patched(product, options), upstream(product, options));
+    }
   }
 });
 
 test("matching follows renamed aliases and applying twice is idempotent", () => {
-  const renamed = chunk(
-    PREFERENCES.replaceAll("R=", "$R=").replace("uM:R", "uM:$R").replaceAll("f.m3", "$f.m3").replace("f=n(", "$f=n("),
-    SIDEBAR.replaceAll("M.uM", "$M.uM").replace("M=n(", "$M=n("),
-  );
+  const renamed = chunk(SIDEBAR
+    .replaceAll("s=", "$s=").replaceAll('===s', "===$s").replace("source:s", "source:$s")
+    .replaceAll("a.", "$a.").replace(",a=t(", ",$a=t(").replace("workVisibility:a", "workVisibility:$a")
+    .replaceAll("l=", "$l=").replace("conversationFilter:l", "conversationFilter:$l"));
   for (const source of [CURRENT, renamed]) {
     const patched = applySidebarHistoryPatch(source);
     assert.notEqual(patched, source);
     assert.equal(matchesSidebarHistoryContract(patched), true);
     assert.equal(applySidebarHistoryPatch(patched), patched);
-    assert.ok(patched.endsWith(source.slice(source.indexOf("sHm2("))));
+    assert.ok(patched.endsWith(source.slice(source.indexOf("let u="))));
   }
+  assert.deepEqual(load(applySidebarHistoryPatch(renamed))("chatgpt"), ["chatgpt", "chats"]);
 });
 
 test("missing, ambiguous, drifted, and partly patched contracts fail closed", () => {
@@ -113,14 +87,14 @@ test("missing, ambiguous, drifted, and partly patched contracts fail closed", ()
   try {
     for (const source of [
       "const unrelated=true;",
-      CURRENT.replace("}};", `},${SIDEBAR.replace("sHm2", "sHm3")}};`),
-      CURRENT.replace('R=(0,r.vP)(u.u,"all")', 'R=(0,r.vP)(u.u,"codex")'),
-      CURRENT.replace('uM:R', "uM:S").replace('S=(0,r.vP)(u.u,"all")', 'S=(0,r.vP)(u.u,"codex")'),
-      CURRENT.replace('M=n("RFDv")', 'M=n("ZZZZ")'),
-      CURRENT.replace("sidebar-organize-mode-v1", "sidebar-organize-mode-v2"),
-      CURRENT.replace("}};", `},XXXX(e,t,n){const stray="${STORAGE_KEY}"}};`),
-      applySidebarHistoryPatch(CURRENT).replace("S=(0,r.vP)", 'R=(0,r.vP)(u.u,"all"),S=(0,r.vP)'),
-      CURRENT.replace("export const __webpack_modules__=", "export const modules="),
+      chunk(SIDEBAR, SIDEBAR.replace("sHm2", "sHm3")),
+      chunk(SIDEBAR, applySidebarHistoryPatch(CURRENT).match(/sHm2\(.*\}(?=\};$)/s)[0].replace("sHm2", "sHm3")),
+      CURRENT.replace('s="all";', 's="codex";'),
+      CURRENT.replace('let l="tasks";', 'let l="chats";'),
+      CURRENT.replace("return{source:s,", "return{origin:s,"),
+      CURRENT.replace("workVisibility:a", "workVisibility:n"),
+      CURRENT.replace("conversationFilter:l", "conversationFilter:u"),
+      applySidebarHistoryPatch(CURRENT).replace('&&"chatgpt"!==s?', "?"),
     ]) {
       assert.equal(matchesSidebarHistoryContract(source), false);
       assert.equal(applySidebarHistoryPatch(source), source);

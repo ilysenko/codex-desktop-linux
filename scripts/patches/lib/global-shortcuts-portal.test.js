@@ -30,14 +30,17 @@ test("shared backend fails closed for missing and ambiguous lifecycle anchors", 
   const source = mainBundleFixture();
   for (const input of [source.replace("generation:0", "generation:1"), source + source,
     source.replace("beginCapture()", "renamedCapture()"), source.replace("suspendDepth+=1", "suspendDepth+=2"),
-    source.replace('status:"loading"', 'status:"pending"'), source.replace("flushAndDisposeContext:p", "flushContext:p"),
+    source.replace('spotlight&&"ready"===e.status', 'spotlight&&"ready"===e.state'),
+    source.replace("this.unsubscribeAccess=(0,tq.sn)", "this.unsubscribeFeatures=(0,tq.sn)"),
+    source.replace("this.unsubscribeAccess=(0,tq.sn)", "this.unsubscribeAccess=(0,other.sn)"),
+    source.replace("flushAndDisposeContext:p", "flushContext:p"),
     source.replace("markAppQuitting:()=>", "markQuitting:()=>"),
     source.replace('c.app.on("will-quit",', 'c.app.on("before-quit",'),
     source.replaceAll("a.dispose(),o.dispose(),Promise.allSettled([", "o.dispose(),a.dispose(),Promise.allSettled([")]) {
     assert.throws(() => installPortalBackend(input));
   }
   const misleading = "function unrelated(e){if(wrongCheck(e)||otherCheck(e))return;}" + source;
-  assert.equal(registrationContract(misleading).bareModifier, "Rk");
+  assert.equal(registrationContract(misleading).bareModifier, "uV");
   const retiredWithoutRegistrationCallback = source.replace(
     "o=null==i?t:{onRegistrationChanged:t.onRegistrationChanged,onPressed:",
     "o=null==i?t:{onPressed:",
@@ -60,8 +63,9 @@ test("shared backend installs into the rspack module that owns the registration 
   assert.doesNotThrow(() => new vm.Script(patched));
   assert.equal(installPortalBackend(patched), patched);
 
-  const accessStart = source.indexOf("var accessState=");
-  const accessEnd = source.indexOf("function flushWithTimeout(");
+  // Access is read through the owner's own namespace import, never another module's.
+  const accessStart = source.indexOf("class SpotlightController{");
+  const accessEnd = source.indexOf("function Kk(");
   const split = chunk(source.slice(0, accessStart) + source.slice(accessEnd), source.slice(accessStart, accessEnd));
   assert.throws(() => installPortalBackend(split), /application access readiness is outside the global shortcut module/);
 });

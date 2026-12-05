@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         architecture: [amd64, arm64]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -88,13 +88,17 @@ jobs:
             tar -xf - -C "$asar_dir" --strip-components=4 \
               ./usr/lib/chatgpt/ChatGPT \
               ./usr/lib/chatgpt/resources/app.asar \
-              ./usr/lib/chatgpt/resources/app.asar.unpacked
+              ./usr/lib/chatgpt/resources/app.asar.unpacked \
+              ./usr/lib/chatgpt/resources/webview.asar
           asar="$asar_dir/resources/app.asar"
+          webview_asar="$asar_dir/resources/webview.asar"
           test -x "$asar_dir/ChatGPT"
           test -s "$asar"
+          test -s "$webview_asar"
           test -d "$asar.unpacked"
           echo "package=$package" >> "$GITHUB_OUTPUT"
           echo "asar=$asar" >> "$GITHUB_OUTPUT"
+          echo "webview_asar=$webview_asar" >> "$GITHUB_OUTPUT"
           echo "app_dir=$asar_dir" >> "$GITHUB_OUTPUT"
           echo "executable=$asar_dir/ChatGPT" >> "$GITHUB_OUTPUT"
       - name: Require the dispatched signed campaign
@@ -168,7 +172,9 @@ jobs:
         run: |
           ./install.sh "${{ steps.upstream.outputs.package }}"
           node - "${{ steps.upstream.outputs.asar }}" \
+            "${{ steps.upstream.outputs.webview_asar }}" \
             "$CODEX_INSTALL_DIR/resources/app.asar" \
+            "$CODEX_INSTALL_DIR/resources/webview.asar" \
             "$CODEX_INSTALL_DIR/.codex-linux/patch-report.json" <<'NODE'
           const crypto = require("node:crypto");
           const fs = require("node:fs");
@@ -176,8 +182,10 @@ jobs:
           const sha256 = (file) => crypto.createHash("sha256")
             .update(fs.readFileSync(file)).digest("hex");
           const upstreamSha256 = sha256(process.argv[2]);
-          const outputSha256 = sha256(process.argv[3]);
-          const report = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+          const upstreamWebviewSha256 = sha256(process.argv[3]);
+          const outputSha256 = sha256(process.argv[4]);
+          const outputWebviewSha256 = sha256(process.argv[5]);
+          const report = JSON.parse(fs.readFileSync(process.argv[6], "utf8"));
           const requiredNames = requiredPatchNamesForProfile("upstream-build");
           const required = new Set(requiredNames);
           const reportedNames = new Set(report.patches.map(({ name }) => name));
@@ -191,6 +199,10 @@ jobs:
               || report.upstreamAppAsar?.preservedByteForByte !== (required.size === 0)
               || report.upstreamAppAsar?.sha256 !== upstreamSha256
               || report.outputAppAsar?.sha256 !== outputSha256
+              || report.upstreamWebviewAsar?.preservedByteForByte !== true
+              || report.upstreamWebviewAsar?.sha256 !== upstreamWebviewSha256
+              || report.outputWebviewAsar?.sha256 !== outputWebviewSha256
+              || upstreamWebviewSha256 !== outputWebviewSha256
               || (required.size === 0
                 ? upstreamSha256 !== outputSha256
                 : upstreamSha256 === outputSha256)) {
@@ -209,6 +221,9 @@ jobs:
           trap 'rm -rf "$extracted_asar"' EXIT
           npx --yes @electron/asar extract \
             "${{ steps.upstream.outputs.asar }}" \
+            "$extracted_asar"
+          npx --yes @electron/asar extract \
+            "${{ steps.upstream.outputs.webview_asar }}" \
             "$extracted_asar"
           CODEX_SIGNED_EXTRACTED_APP="$extracted_asar" node - <<'NODE'
           const fs = require("node:fs");
@@ -230,13 +245,16 @@ jobs:
             if (result.status !== 0) process.exit(result.status ?? 1);
           }
           NODE
-      - name: Test profile isolation, Computer Use and account menu against the signed bundle
+      - name: Test profile isolation, Computer Use, account menu and Global Dictation against the signed bundle
         run: |
           set -euo pipefail
           extracted_asar="$(mktemp -d)"
           trap 'rm -rf "$extracted_asar"' EXIT
           npx --yes @electron/asar extract \
             "${{ steps.upstream.outputs.asar }}" \
+            "$extracted_asar"
+          npx --yes @electron/asar extract \
+            "${{ steps.upstream.outputs.webview_asar }}" \
             "$extracted_asar"
           CODEX_SIGNED_EXTRACTED_APP="$extracted_asar" \
             node --test linux-features/community-profile-isolation/test.js
@@ -245,7 +263,27 @@ jobs:
               linux-features/computer-use-linux/resume.test.js \
               linux-features/computer-use-linux/current-signed.test.js \
               linux-features/computer-use-linux/native-applications.test.js \
-              linux-features/account-switcher/test.js
+              linux-features/account-switcher/test.js \
+              linux-features/global-dictation/test.js
+      - name: Build Global Dictation alone from the signed package
+        run: |
+          set -euo pipefail
+          build_dir="$(mktemp -d "$RUNNER_TEMP/global-dictation.XXXXXX")"
+          trap 'rm -rf "$build_dir"' EXIT
+          export TMPDIR="$RUNNER_TEMP"
+          export CODEX_LINUX_FEATURES_CONFIG="$build_dir/features.json"
+          export CODEX_INSTALL_DIR="$build_dir/app"
+          printf '%s\n' '{"enabled":["global-dictation"]}' > "$CODEX_LINUX_FEATURES_CONFIG"
+          cargo build --locked --release --manifest-path global-dictation-linux/Cargo.toml \
+            --target-dir "$build_dir/target"
+          export CODEX_GLOBAL_DICTATION_LINUX_SOURCE="$build_dir/target/release/codex-global-dictation-linux"
+          ./install.sh "${{ steps.upstream.outputs.package }}"
+          test -x "$CODEX_INSTALL_DIR/.codex-linux/launcher.d/global-dictation-global-dictation-hyprland.sh"
+          node scripts/ci/validate-patch-report.js "$CODEX_INSTALL_DIR/.codex-linux/patch-report.json" \
+            --require-enabled-feature global-dictation \
+            --require-applied feature:global-dictation:linux-global-dictation-main-process \
+            --require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay \
+            --require-applied feature:global-dictation:linux-global-dictation-settings
       - name: Require signed renderer dependency regression
         env:
           EXPECTED_SIGNED_VERSION: ${{ inputs.version }}
@@ -267,6 +305,9 @@ jobs:
           trap 'rm -rf "$extracted_asar"' EXIT
           npx --yes @electron/asar extract \
             "${{ steps.upstream.outputs.asar }}" \
+            "$extracted_asar"
+          npx --yes @electron/asar extract \
+            "${{ steps.upstream.outputs.webview_asar }}" \
             "$extracted_asar"
           node - "$extracted_asar/webview/assets" <<'NODE'
           const fs = require("node:fs");
@@ -375,6 +416,9 @@ jobs:
           trap 'rm -rf "$extracted_asar"' EXIT
           npx --yes @electron/asar extract \
             "${{ steps.upstream.outputs.asar }}" \
+            "$extracted_asar"
+          npx --yes @electron/asar extract \
+            "${{ steps.upstream.outputs.webview_asar }}" \
             "$extracted_asar"
           node scripts/ci/verify-official-linux-features.js \
             "$extracted_asar" \

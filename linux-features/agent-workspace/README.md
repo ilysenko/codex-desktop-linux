@@ -20,8 +20,9 @@ inside the generated app and installs it for the current user at launch time to
 the agent-facing progressive routing entrypoint; the feature does not write
 `~/.codex/config.toml` or register a generic MCP server at startup.
 
-The feature adds a Linux-only settings section named **Agent Workspaces**. The
-page can point ChatGPT Community at an `agent-workspace-linux` binary, list and edit
+The feature adds a Linux-only settings section named **Agent Workspaces**,
+discoverable by its title in Settings search. The page can point ChatGPT
+Community at an `agent-workspace-linux` binary, list and edit
 saved profiles, validate profile JSON without saving, preview profile-backed
 workspace starts, require an explicit approval card before starting a hidden
 workspace, stop running workspaces, run stale workspace cleanup, and create
@@ -185,7 +186,7 @@ The feature only patches the Electron bridge and the Settings webview bundles;
 conversation and composer webview assets stay untouched.
 
 Since the official 26.1029 release the main process no longer serves webview
-`vscode://codex/<method>` requests from a handler map. The bridge therefore
+`/linux-agent-workspace…` requests from a handler map. The bridge therefore
 adds one marked route (`/*codex-linux-agent-workspace-route*/`) at the start
 of the view-message handler's `fetch` case. It answers only its own
 `linux-agent-workspace*` methods (including the allowlisted
@@ -200,8 +201,8 @@ The webview is an rspack build, so the settings page is a separate
 injected into the upstream lazy route map, imports it and passes React and the
 Codex request function through the route module's webpack require after
 loading the request module's chunk. Navigation label, section title, order,
-group, visibility, host policy, preload allowlist, icon and section catalog are
-added to every duplicated rspack module copy that owns them; any missing,
+group, visibility, host policy, preload allowlist, icon, section catalog and
+search registration are added to every duplicated rspack module copy that owns them; any missing,
 ambiguous or partially patched contract skips the whole settings patch before
 writing anything.
 

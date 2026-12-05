@@ -14,7 +14,7 @@ const CSS_HASH = "[A-Za-z0-9_-]+";
 const SIDEBAR_STYLE =
   '{animationName:"none",animationTimeline:"auto","--bottom-fade":"calc(var(--spacing) * 10)"}';
 
-const SIDEBAR_ASSET_NEEDLES = [".sidebarScroll,className:", "vertical-scroll-fade-mask", "[contain:layout_paint]"];
+const SIDEBAR_ASSET_NEEDLES = [".sidebarScroll,className:", "revealCanceledByScroll", "[contain:layout_paint]"];
 const TAB_ASSET_NEEDLES = [".render({disabled:", "animateLayout:", "animatePosition:"];
 const MARKDOWN_STYLESHEET_NEEDLES = ["[data-markdown-animated]", ".FadeListDecoration-", ".ImageEnter-"];
 const WEBVIEW_STYLESHEET_DIRECTORIES = ["", "async"];
@@ -27,15 +27,19 @@ const MARKDOWN_WARNING =
 
 function markdownRules(source) {
   const root = (group) => `\\.MarkdownRoot-${group}\\[data-markdown-animated\\]`;
-  const fadeTargets =
-    `:is\\(\\.FadeIn-${CSS_HASH},\\.HorizontalRule-${CSS_HASH},\\.ListItem-${CSS_HASH},\\.TableRow-${CSS_HASH},\\.Blockquote-${CSS_HASH}\\)`;
+  // Inline blocks always fade; list items, table rows and blockquotes fade
+  // only outside adaptive streaming roots.
+  const fadeSelector =
+    `${root(`(${CSS_HASH})`)} :is\\(\\.FadeIn-${CSS_HASH},\\.HorizontalRule-${CSS_HASH}\\),` +
+    `${root("\\2")}:where\\(:not\\(\\.AdaptiveStreaming-${CSS_HASH}\\)\\) ` +
+    `:is\\(\\.ListItem-${CSS_HASH},\\.TableRow-${CSS_HASH},\\.Blockquote-${CSS_HASH}\\)`;
   const unpatched = new RegExp(
-    `(${root(`(${CSS_HASH})`)} ${fadeTargets})\\{opacity:1;animation:([^{};]+) both;animation-delay:var\\(--fade-delay,0s\\)\\}` +
+    `(${fadeSelector})\\{opacity:1;animation:([^{};]+) both;animation-delay:var\\(--fade-delay,0s\\)\\}` +
       `(${root("\\2")} \\.FadeListDecoration-${CSS_HASH}::marker)\\{animation:[^{};]+ forwards;animation-delay:var\\(--fade-delay,0s\\)\\}`,
     "gu",
   );
   const patched = new RegExp(
-    `(${root(`(${CSS_HASH})`)} ${fadeTargets})\\{opacity:1;animation:none\\}` +
+    `(${fadeSelector})\\{opacity:1;animation:none\\}` +
       `(${root("\\2")} \\.FadeListDecoration-${CSS_HASH}::marker)\\{animation:none\\}`,
     "gu",
   );
@@ -167,12 +171,16 @@ function sidebarContainers(source) {
     const props = tail.match(/\)(?:,style:(\{[^{}]*\}))?,ref:[A-Za-z_$][\w$]*,onScroll:[A-Za-z_$][\w$]*=>\{/u);
     if (props?.index == null) continue;
     const className = tail.slice(0, props.index + 1);
-    if (!className.includes("vertical-scroll-fade-mask") || !className.includes("[contain:layout_paint]") || !className.includes(".headerFadeMask")) continue;
+    if (!className.includes("contain-pane-overscroll") || !className.includes("[contain:layout_paint]") ||
+        !className.includes(".threadScroller") || !className.includes(".headerFadeMask") ||
+        !className.includes(".withoutFooterFade")) continue;
     const open = anchor.index + props.index + props[0].lastIndexOf("{");
     const close = findMatchingBrace(source, open);
     if (close === -1) continue;
     const handler = source.slice(open, close + 1);
-    if (!/let\{scrollTop:[A-Za-z_$][\w$]*\}=[A-Za-z_$][\w$]*\.currentTarget/u.test(handler)) continue;
+    if (!/if\([A-Za-z_$][\w$]*\.current!==[A-Za-z_$][\w$]*\.currentTarget\)return;/u.test(handler) ||
+        !/let\{scrollTop:[A-Za-z_$][\w$]*\}=[A-Za-z_$][\w$]*\.currentTarget;/u.test(handler) ||
+        !/\.revealCanceledByScroll=!0/u.test(handler)) continue;
     const style = props[1] ?? null;
     containers.push({ classNameEnd: anchor.index + props.index + 1, style, styleComplete: style == null || style === SIDEBAR_STYLE });
   }

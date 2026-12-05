@@ -19,7 +19,7 @@ const patchedGroupSorterPattern = new RegExp(
   "g",
 );
 const projectlessSorterStart = new RegExp(
-  String.raw`^,${identifier}=function\(\{explicitChatThreadKeys:${identifier},getRecencyAt:${identifier},items:${identifier},projectGroups:${identifier},projectlessThreadIds:${identifier}\}\)\{`,
+  String.raw`,\{chatSectionThreadKeys:${identifier},threadKeys:${identifier}\}=function\(\{explicitChatThreadKeys:${identifier},getRecencyAt:${identifier},items:${identifier},manualThreadIds:${identifier},projectGroups:${identifier},projectlessThreadIds:${identifier},sortMode:${identifier}\}\)\{`,
 );
 const MODE_LOOKBEHIND = 3000;
 
@@ -36,12 +36,13 @@ function callContext(source, match) {
     String.raw`\{chatSortMode:${identifier},projectSortMode:(${identifier})\}=${identifier}\(${identifier}(?:\.${identifier})?\)`, "g",
   ))];
   const tailStart = match.index + match[0].length;
-  const start = source.slice(tailStart, tailStart + 400).match(projectlessSorterStart);
+  const tail = source.slice(tailStart, tailStart + 2000);
+  const start = tail.match(projectlessSorterStart);
   if (modes.length !== 1 || start == null) return null;
-  const close = findMatchingBrace(source, tailStart + start[0].length - 1);
+  const close = findMatchingBrace(source, tailStart + start.index + start[0].length - 1);
   if (close < 0) return null;
-  const resolver = source.slice(close + 1, close + 400).match(new RegExp(
-    String.raw`^\(\{explicitChatThreadKeys:${identifier},getRecencyAt:(${identifier}),items:(${identifier}),projectGroups:${identifier},projectlessThreadIds:new Set\(${identifier}\?\?\[\]\)\}\)`,
+  const resolver = source.slice(close + 1, close + 800).match(new RegExp(
+    String.raw`^\(\{explicitChatThreadKeys:${identifier},getRecencyAt:(${identifier}),items:(${identifier}),manualThreadIds:[^,]{1,160},projectGroups:${identifier},projectlessThreadIds:${identifier},sortMode:${identifier}\}\)`,
   ));
   return resolver ? { mode: modes[0][1], recency: resolver[1], items: resolver[2] } : null;
 }

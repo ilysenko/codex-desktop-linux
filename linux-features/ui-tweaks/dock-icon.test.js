@@ -16,22 +16,22 @@ const {
   stageEnabledLinuxFeatureInstall,
 } = require("../../scripts/lib/linux-features.js");
 const {
-  findWebviewAssetsContaining,
-  patchAssetFiles,
-} = require("../../scripts/patches/lib/assets.js");
-const {
+  DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+  applyDockIconWebviewPatch,
   applyDockIconMainPatch,
-  applyDockIconSettingsPatch,
   descriptors,
   dockIconEnabled,
+  dockIconWebviewContract,
 } = require("./patches/dock-icon.js");
+const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
 
 // Current official rspack/SWC main-process shape: Dock icon ownership lives in
 // the unified window manager and its macOS appearance observer.
 const currentAppInfoSource = [
   'function d_(e){return"icon-chatgpt"}',
   'function f_(e){return{dark:"icon-codex-dark-color.png",light:"icon-codex-light.png",spaceDark:"icon-space-dark.png",spaceLight:"icon-space-light.png"}}',
-  "async function Gme({includeDockIconPreviews:z=!0}={}){let q=\"prod\";return{appIconMedium:null,dockIconPreviews:z?function(e){if(\"darwin\"!==process.platform)return null;let t=f_(e),n=g_(`${d_(e)}.png`),r=g_(t.dark),i=g_(t.light),a=g_(t.spaceDark),o=g_(t.spaceLight);return null==n||null==r||null==i||null==a||null==o?null:{appDefault:n,codexDark:r,codexLight:i,spaceDark:a,spaceLight:o}}(q):null,preloadAttribution:null}}",
+  'function m_(){return"prod"}',
+  'class Gme{getDockIconPreviews(){if("darwin"!==process.platform)return null;let e=m_(),t=f_(e),n=g_(`${d_(e)}.png`),r=g_(t.dark),i=g_(t.light),a=g_(t.spaceDark),o=g_(t.spaceLight);return null==n||null==r||null==i||null==a||null==o?null:{appDefault:n,codexDark:r,codexLight:i,spaceDark:a,spaceLight:o}}}',
   'function g_(e){if(null==e)return null;let t=d.app.isPackaged?(0,g.join)(process.resourcesPath,e):null;return __(null!=t&&(0,y.existsSync)(t)?t:(0,g.join)(d.app.getAppPath(),"src","icons",e))}',
 ].join("");
 
@@ -50,17 +50,17 @@ const currentTraySource =
   'let U9=null,K9=!1;async function q9(e){let t=e.buildFlavor,n=await r8e(t,e.repoRoot),i=new d.Tray(n.defaultIcon,"win32"===process.platform&&d.app.isPackaged?function(e){switch(e){case o.i.Prod:return"tray-guid"}}(t):void 0);if(!K9)return i.destroy(),null;let a=new z0e(i,e.onOpenMainWindow);return(U9=a,await a.waitForReady()&&U9===a)?a:(U9===a&&(U9=null,a.destroy()),null)}';
 
 const currentMainSource = currentAppInfoSource + currentRuntimeSource + currentTraySource;
+const currentWebviewSource = [
+  'let c=(0,a.RD)(l.u,()=>({queryKey:["dock-icon-previews"],queryFn:async()=>{',
+  'let e=o.appServices.appInfo.getDockIconPreviews?.();return null==e?null:(0,r.P)(e)},',
+  'networkMode:"always",staleTime:d.D.INFINITE,gcTime:1/0})),',
+  'u=(0,a.un)(l.u,({get:e})=>{if("prod"===s.x1u.Agent||"macOS"!==e(n.IU))return null;',
+  'let{data:t,isPending:i}=e(c);return i?void 0:t??null});',
+].join("");
 const retiredMainSource = currentAppInfoSource + [
   'function oldDock({isMacOS:_,repoRoot:h}){let D=(0,g.join)(h,"electron","src","icons"),',
   'L=e=>{if("app-default"!==e)return;d.app.dock?.setIcon(d.nativeImage.createEmpty())};return _?L:()=>{}}',
 ].join("") + currentTraySource;
-// Current rspack/SWC webview chunk carrying the Dock icon row gate
-// module (rspack duplicates it into every async chunk that needs it).
-const currentSettingsSource =
-  'export const __rspack_esm_id=572868;export const __rspack_esm_ids=[572868];export const __webpack_modules__={' +
-  'IKhT(e,t,a){var s=a("DBCl");function n({platform:e,dockIconPreviews:t,buildFlavor:a="prod"}){return"macOS"!==e||a===s.x1u.Agent?null:t}a.d(t,{_:()=>n})},' +
-  'kQ2a(e,t,a){var s=a("IKhT");function r(e,t){let n=t?.dockIconPreviews??null;return(0,s._)({platform:e,dockIconPreviews:n})}a.d(t,{r:()=>r})}};';
-
 function renameMinifiedAliases(source) {
   const aliases = [
     "d_", "f_", "Gme", "g_", "t5e", "H8e", "U9", "K9", "q9", "r8e", "Y6e", "z0e",
@@ -105,13 +105,12 @@ function captureWarns(fn) {
 
 function evaluateLinuxPreviews(patchedSource, payloadDir) {
   const preview = patchedSource.match(
-    /dockIconPreviews:(?<include>[A-Za-z_$][\w$]*)\?(?<expression>function\((?<arg>[A-Za-z_$][\w$]*)\)\{if\("darwin"!==process\.platform&&"linux"!==process\.platform\)return null;let (?<theme>[A-Za-z_$][\w$]*)=(?<themeHelper>[A-Za-z_$][\w$]*)\(\k<arg>\),(?<defaultIcon>[A-Za-z_$][\w$]*)=(?<resource>[A-Za-z_$][\w$]*)\(`\$\{(?<iconName>[A-Za-z_$][\w$]*)\(\k<arg>\)\}\.png`\),(?<codexDark>[A-Za-z_$][\w$]*)=\k<resource>\(\k<theme>\.dark\),(?<codexLight>[A-Za-z_$][\w$]*)=\k<resource>\(\k<theme>\.light\),(?<spaceDark>[A-Za-z_$][\w$]*)="linux"===process\.platform\?\k<codexDark>:\k<resource>\(\k<theme>\.spaceDark\),(?<spaceLight>[A-Za-z_$][\w$]*)="linux"===process\.platform\?\k<codexLight>:\k<resource>\(\k<theme>\.spaceLight\);return [^}]+\}\}\((?<preference>[A-Za-z_$][\w$]*)\)):null/,
+    /getDockIconPreviews\(\)(?<body>\{if\("darwin"!==process\.platform&&"linux"!==process\.platform\)return null;let (?<preference>[A-Za-z_$][\w$]*)=(?<preferenceResolver>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\(\),(?<theme>[A-Za-z_$][\w$]*)=(?<themeHelper>[A-Za-z_$][\w$]*)\(\k<preference>\),(?<defaultIcon>[A-Za-z_$][\w$]*)=(?<resource>[A-Za-z_$][\w$]*)\(`\$\{(?<iconName>[A-Za-z_$][\w$]*)\(\k<preference>\)\}\.png`\),(?<codexDark>[A-Za-z_$][\w$]*)=\k<resource>\(\k<theme>\.dark\),(?<codexLight>[A-Za-z_$][\w$]*)=\k<resource>\(\k<theme>\.light\),(?<spaceDark>[A-Za-z_$][\w$]*)="linux"===process\.platform\?\k<codexDark>:\k<resource>\(\k<theme>\.spaceDark\),(?<spaceLight>[A-Za-z_$][\w$]*)="linux"===process\.platform\?\k<codexLight>:\k<resource>\(\k<theme>\.spaceLight\);return [^}]+\}\})/,
   );
-  assert.ok(preview, "expected one complete patched preview function");
+  assert.ok(preview, "expected one complete patched preview method");
   const sandbox = {
     process: { platform: "linux" },
-    [preview.groups.arg]: "prod",
-    [preview.groups.preference]: "prod",
+    codexPreference: () => "prod",
     [preview.groups.themeHelper]: () => ({
       dark: "icon-codex-dark-color.png",
       light: "icon-codex-light.png",
@@ -124,7 +123,8 @@ function evaluateLinuxPreviews(patchedSource, payloadDir) {
       return fs.existsSync(resource) ? fs.readFileSync(resource, "utf8") : null;
     },
   };
-  vm.runInNewContext(`result=${preview.groups.expression}`, sandbox);
+  const body = preview.groups.body.replace(`${preview.groups.preferenceResolver}()`, "codexPreference()");
+  vm.runInNewContext(`result=(function()${body})()`, sandbox);
   return sandbox.result;
 }
 
@@ -182,7 +182,13 @@ test("Dock icon descriptors remain disabled until the nested tweak is enabled", 
     const dockDescriptors = loadLinuxFeaturePatchDescriptors().filter((descriptor) =>
       descriptor.id.includes(":appearance-dock-icon-"),
     );
-    assert.equal(dockDescriptors.length, 2);
+    assert.deepEqual(
+      dockDescriptors.map((descriptor) => descriptor.id),
+      [
+        "feature:ui-tweaks:appearance-dock-icon-main-process",
+        "feature:ui-tweaks:appearance-dock-icon-settings-row",
+      ],
+    );
     assert.equal(dockDescriptors.every((descriptor) => descriptor.enabled({}) === false), true);
   });
   withFeatureConfig(dockConfig(true), () => {
@@ -193,6 +199,43 @@ test("Dock icon descriptors remain disabled until the nested tweak is enabled", 
     assert.equal(dockDescriptors.every((descriptor) => descriptor.enabled({}) === true), true);
   });
   assert.equal(dockIconEnabled({}), false);
+});
+
+test("webview patch exposes Dock previews on Linux through the complete semantic owner", () => {
+  const context = { feature: { manifest: require("./feature.json"), settings: { tweaks: {
+    appearance: { dockIcon: { enabled: true } },
+  } } } };
+  assert.equal(dockIconWebviewContract(currentWebviewSource).state, "current");
+  const patched = applyDockIconWebviewPatch(currentWebviewSource, context);
+  assert.notEqual(patched, currentWebviewSource);
+  assert.equal(dockIconWebviewContract(patched).state, "patched");
+  assert.match(patched, /!\["macOS","linux"\]\.includes\(e\(n\.IU\)\)/);
+  assert.equal(applyDockIconWebviewPatch(patched, context), patched);
+  assert.equal(applyDockIconWebviewPatch(currentWebviewSource, {
+    feature: { manifest: require("./feature.json") },
+  }), currentWebviewSource);
+});
+
+test("webview patch rejects missing, duplicate, mixed, and cross-owner contracts byte-identically", () => {
+  const context = { feature: { manifest: require("./feature.json"), settings: { tweaks: {
+    appearance: { dockIcon: { enabled: true } },
+  } } } };
+  const patched = applyDockIconWebviewPatch(currentWebviewSource, context);
+  const drifted = [
+    currentWebviewSource.replace('queryKey:["dock-icon-previews"]', 'queryKey:["changed"]'),
+    currentWebviewSource.replace("getDockIconPreviews?.()", "getChangedPreviews?.()"),
+    currentWebviewSource.replace('"macOS"!==e(n.IU)', '"changed"!==e(n.IU)'),
+    currentWebviewSource.replace("=e(c);return", "=e(otherQuery);return"),
+    currentWebviewSource.replace("u=(0,a.un)(l.u", "u=(0,other.un)(l.u"),
+    currentWebviewSource + currentWebviewSource,
+    currentWebviewSource + patched,
+  ];
+  for (const source of drifted) {
+    const result = captureWarns(() => applyDockIconWebviewPatch(source, context));
+    assert.equal(result.value, source);
+    assert.equal(dockIconWebviewContract(source).state, "drifted");
+    assert.match(result.warnings.join("\n"), /unique current Dock icon preview visibility contract/);
+  }
 });
 
 test("ui-tweaks keeps the Dock cleanup hook staged while the nested tweak is disabled", () => {
@@ -285,7 +328,7 @@ test("main patch captures every minified alias and preserves their contract rela
   assert.match(patched, /var codexLinuxDockIcon=1/);
   assert.match(patched, /globalThis\.codexLinuxDockIconImage/);
   assert.match(patched, /codexLinuxDockIconResourcePath\("sync-desktop-icon\.sh"\)/);
-  assert.match(patched, /dockIconPreviews:alias(?:\d+)\?function\(alias(?:\d+)\)\{if\("darwin"!==process\.platform&&"linux"!==process\.platform\)/);
+  assert.match(patched, /getDockIconPreviews\(\)\{if\("darwin"!==process\.platform&&"linux"!==process\.platform\)/);
   assert.equal(applyDockIconMainPatch(patched), patched);
 });
 
@@ -318,7 +361,7 @@ test("main patch rejects the retired main-process layout byte-identically", () =
 test("main patch rejects drift at every official-package insertion point byte-identically", () => {
   const patched = applyDockIconMainPatch(currentMainSource);
   const currentPoints = [
-    'dockIconPreviews:z?function(e){if("darwin"!==process.platform)return null',
+    'getDockIconPreviews(){if("darwin"!==process.platform)return null',
     'function g_(e){if(null==e)return null;let t=d.app.isPackaged?(0,g.join)(process.resourcesPath,e):null',
     "let x=_?function({buildFlavor:i,repoRoot:h,isDevMode:b,settingsStore:f,disposables:T,errorReporter:E}){",
     'D=[...d.app.isPackaged?[process.resourcesPath]:[],(0,g.join)(h,"electron","src","icons")]',
@@ -330,7 +373,7 @@ test("main patch rejects drift at every official-package insertion point byte-id
     "return(U9=a,await a.waitForReady()&&U9===a)",
   ];
   const patchedPoints = [
-    'dockIconPreviews:z?function(e){if("darwin"!==process.platform&&"linux"!==process.platform)return null',
+    'getDockIconPreviews(){if("darwin"!==process.platform&&"linux"!==process.platform)return null',
     "var codexLinuxDockIcon=1",
     '"linux"===process.platform?codexLinuxDockIconResourcePath(',
     'if("linux"===process.platform)return',
@@ -362,7 +405,7 @@ test("main patch rejects drift at every official-package insertion point byte-id
   assert.equal(captureWarns(() => applyDockIconMainPatch(duplicate)).value, duplicate);
 });
 
-test("main and settings repairs apply to unique semantic anchors in the signed bundle", {
+test("main and settings repairs apply to the signed bundle through semantic anchors", {
   skip: process.env.CODEX_SIGNED_EXTRACTED_APP == null,
 }, () => {
   const extractedApp = process.env.CODEX_SIGNED_EXTRACTED_APP;
@@ -375,7 +418,7 @@ test("main and settings repairs apply to unique semantic anchors in the signed b
     }))
     .filter(({ source }) =>
       source.includes("DOCK_ICON_PREFERENCE")
-      && source.includes("dockIconPreviews:")
+      && source.includes("getDockIconPreviews(){")
       && source.includes("CODEX_ELECTRON_DEV_DOCK_ICONS_PATH"),
     );
   assert.equal(
@@ -389,6 +432,23 @@ test("main and settings repairs apply to unique semantic anchors in the signed b
   assert.match(mainPatched, /function codexLinuxDockIconResourcePath/);
   assert.match(mainPatched, /var codexLinuxDockIcon=1/);
 
+  const settingsCandidates = findWebviewAssetsContaining(
+    extractedApp,
+    DOCK_ICON_WEBVIEW_ASSET_NEEDLES,
+  );
+  assert.equal(settingsCandidates.length, 2, "expected both signed Dock preview visibility owners");
+  const context = { feature: { manifest: require("./feature.json"), settings: { tweaks: {
+    appearance: { dockIcon: { enabled: true } },
+  } } } };
+  for (const assetName of settingsCandidates) {
+    const source = fs.readFileSync(path.join(extractedApp, "webview", "assets", assetName), "utf8");
+    assert.equal(dockIconWebviewContract(source).state, "current", assetName);
+    const patched = applyDockIconWebviewPatch(source, context);
+    assert.notEqual(patched, source, assetName);
+    assert.equal(dockIconWebviewContract(patched).state, "patched", assetName);
+    assert.equal(applyDockIconWebviewPatch(patched, context), patched, assetName);
+  }
+
   const { root, install, result } = runStage();
   try {
     assert.equal(result.status, 0, result.stderr);
@@ -401,93 +461,6 @@ test("main and settings repairs apply to unique semantic anchors in the signed b
     assert.match(mainPatched, /BrowserWindow\.getAllWindows\(\)/);
     assert.match(mainPatched, /globalThis\.codexLinuxDockIconImage/);
     assert.match(mainPatched, /codexLinuxDockIconResourcePath\("sync-desktop-icon\.sh"\)/);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-
-  const settingsDescriptor = descriptors.find((descriptor) =>
-    descriptor.id.endsWith("settings-row"),
-  );
-  const assetsDir = path.join(extractedApp, "webview", "assets");
-  const settingsCandidates = findWebviewAssetsContaining(extractedApp, settingsDescriptor.assetNeedles)
-    .map((name) => ({ name, source: fs.readFileSync(path.join(assetsDir, name), "utf8") }));
-  assert.ok(settingsCandidates.length >= 1, "expected at least one signed Dock settings gate chunk");
-  for (const { name, source } of settingsCandidates) {
-    const settingsPatched = applyDockIconSettingsPatch(source);
-    assert.notEqual(settingsPatched, source, `expected one signed Dock settings contract in ${name}`);
-    assert.match(settingsPatched, /return"macOS"!==([A-Za-z_$][\w$]*)&&"linux"!==\1\|\|/);
-    assert.equal(applyDockIconSettingsPatch(settingsPatched), settingsPatched);
-  }
-});
-
-test("settings patch exposes the official row on Linux across minified aliases", () => {
-  const patched = applyDockIconSettingsPatch(currentSettingsSource);
-  assert.match(
-    patched,
-    /\{platform:e,dockIconPreviews:t,buildFlavor:a="prod"\}\)\{return"macOS"!==e&&"linux"!==e\|\|a===s\.x1u\.Agent\?null:t\}/,
-  );
-  assert.equal(applyDockIconSettingsPatch(patched), patched);
-  assert.equal(patched.replace('&&"linux"!==e', ""), currentSettingsSource);
-
-  const aliases = currentSettingsSource
-    .replace("{platform:e,", "{platform:p,")
-    .replace('"macOS"!==e', '"macOS"!==p')
-    .replace("dockIconPreviews:t,", "dockIconPreviews:previews,")
-    .replace("?null:t}", "?null:previews}")
-    .replace('buildFlavor:a="prod"', 'buildFlavor:flavor="prod"')
-    .replace("a===s.x1u.Agent", "flavor===flavors.Agent");
-  assert.match(applyDockIconSettingsPatch(aliases), /return"macOS"!==p&&"linux"!==p\|\|flavor===flavors\.Agent\?null:previews\}/);
-});
-
-test("settings drift, duplicates, and mixed contracts remain byte-identical", () => {
-  const patched = applyDockIconSettingsPatch(currentSettingsSource);
-  for (const source of [
-    currentSettingsSource.replace("dockIconPreviews:t,", "dockIconPreviewsDrift:t,"),
-    currentSettingsSource.replace('"macOS"!==e', '"macOS"!==t'),
-    currentSettingsSource.replace("?null:t}", "?null:e}"),
-    currentSettingsSource.replace("buildFlavor:a=\"prod\"", "buildFlavor:a"),
-    currentSettingsSource + currentSettingsSource,
-    currentSettingsSource + patched,
-  ]) {
-    const result = captureWarns(() => applyDockIconSettingsPatch(source));
-    assert.equal(result.value, source);
-    assert.match(result.warnings.join("\n"), /current Dock icon settings contract/);
-  }
-});
-
-test("descriptors select only current official-package contracts", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dock-icon-assets-"));
-  try {
-    const assets = path.join(root, "webview", "assets");
-    fs.mkdirSync(path.join(assets, "async"), { recursive: true });
-    const copies = ["async/572868.36a6c86221.js", "async/968499.fa029184f4.js"];
-    for (const copy of copies) fs.writeFileSync(path.join(assets, copy), currentSettingsSource);
-    // Consumers of the gate without the gate module itself are not candidates.
-    fs.writeFileSync(
-      path.join(assets, "async", "24191.7b05d5cf83.js"),
-      'export const __webpack_modules__={x(e,t,a){let n=(0,a("IKhT")._)({platform:e,dockIconPreviews:null})}};',
-    );
-    const settingsDescriptor = descriptors.find((descriptor) =>
-      descriptor.id.endsWith("settings-row"),
-    );
-    assert.equal(settingsDescriptor.assetMatch, undefined);
-    assert.equal(settingsDescriptor.pattern ?? settingsDescriptor.assetPattern, undefined);
-    const candidates = findWebviewAssetsContaining(root, settingsDescriptor.assetNeedles);
-    assert.deepEqual(candidates, copies);
-    const result = patchAssetFiles(
-      root,
-      null,
-      settingsDescriptor.apply,
-      settingsDescriptor.missingDescription,
-      candidates,
-    );
-    assert.equal(result.matched, 2);
-    assert.equal(result.changed, 2);
-    for (const copy of copies) {
-      assert.match(fs.readFileSync(path.join(assets, copy), "utf8"), /&&"linux"!==e\|\|/);
-    }
-    const again = patchAssetFiles(root, null, settingsDescriptor.apply, "missing", candidates);
-    assert.equal(again.changed, 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -55,11 +55,10 @@ autostart command if they would otherwise affect manual launches.
 Detection follows [systemd's XDG autostart service naming](https://github.com/systemd/systemd/blob/main/src/xdg-autostart-generator/xdg-autostart-service.c)
 and [GNOME's session launch marker](https://wiki.gnome.org/Projects%282f%29SessionManagement%282f%29GnomeSession.html).
 
-The current upstream background-window creation and progress-window guards
-keep hidden startup from showing a delayed startup dialog. Upstream restores
-saved maximization when the window is revealed, so it cannot make the initial
-hidden window visible. Tray Open and second-instance activation
-also work while upstream host initialization is still pending.
+Upstream creates the first window hidden behind its startup screen. The
+feature only skips that window's first reveal and keeps upstream's
+primary-window visibility gate closed until an interactive launch or app
+activation clears the hidden-start decision.
 The renderer's delayed app/onboarding window-mode requests are deferred until
 the hidden window is revealed. Only the latest mode is applied, including its
 geometry, maximization, and fullscreen state. This prevents the authenticated
@@ -69,8 +68,8 @@ The feature waits at most three seconds for upstream tray setup. If the tray
 fails, times out, or is not ready, the window opens normally. A shell that
 supports upstream's system tray is required; an Electron tray-ready signal
 does not guarantee that a particular shell displays its icon.
-Startup logs tagged `[start-minimized-to-tray]` report the preference, launch
-decision, and tray readiness without logging arguments or profile contents.
+Startup logs tagged `[start-minimized-to-tray]` report tray readiness without
+logging arguments or profile contents.
 
 ## Compatibility and removal
 

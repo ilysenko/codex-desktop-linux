@@ -20,6 +20,7 @@ const {
 } = require("../../scripts/lib/linux-features.js");
 const {
   createPatchReport,
+  enabledFeatureFailuresFromReport,
 } = require("../../scripts/lib/patch-report.js");
 const {
   patchExtractedApp,
@@ -137,15 +138,17 @@ test("remote mobile README assigns every descriptor to one control topology", ()
   assert.match(readme, /service-owned auto-connect choices/);
 });
 
-// Mirrors the rspack/SWC-minified 26.1029 main-process provider: a base class
-// routes every method through getAddon() and signBytes(); its subclass inlines
-// the signing payload serializer, validated by module-level helpers.
+// Mirrors the rspack/SWC-minified 26.1201 main-process provider: a base class
+// routes every method through getAddon() and signBytes() and also backs the
+// Mac installation ID store; its separately declared subclass inlines the
+// signing payload serializer, validated by module-level helpers.
 function syntheticDeviceKeyProvider({ digestValidator, noncePattern, nonceValidator, pathAlias, provider, requireVar }) {
   const base = `${provider}Base`;
   return [
     `let ${requireVar}=(0,b.createRequire)(__filename),${provider}Schema={parse:e=>e};`,
-    `class ${base}{resourcesPath;addon=null;constructor(e){this.resourcesPath=e}createDeviceKey(e){return this.getAddon().createDeviceKey(e??"hardware_only")}deleteDeviceKey(e){return this.getAddon().deleteDeviceKey(e)}getDeviceKeyPublic(e){return this.getAddon().getDeviceKeyPublic(e)}signBytes(e,t){return this.getAddon().signDeviceKey(e,t)}`,
-    `getAddon(){if(null==this.resourcesPath)throw Error("Device keys require resourcesPath");return null==this.addon&&(this.addon=${provider}Schema.parse(${requireVar}((0,${pathAlias}.join)(this.resourcesPath,"native","remote-control-device-key.node")))),this.addon}}`,
+    `class ${base}{resourcesPath;addon=null;constructor(e){this.resourcesPath=e}createDeviceKey(e){return this.getAddon().createDeviceKey(e??"hardware_only")}deleteDeviceKey(e){return this.getAddon().deleteDeviceKey(e)}getDeviceKeyPublic(e){return this.getAddon().getDeviceKeyPublic(e)}getOrCreateMacInstallationId(e,t){let r=this.getAddon().getOrCreateMacInstallationId;if(null==r)throw Error("Mac installation ID storage is unavailable");return r(e,t)}signBytes(e,t){return this.getAddon().signDeviceKey(e,t)}`,
+    `getAddon(){return null==this.addon&&(this.addon=${provider}Schema.parse(function(e){if(null==e)throw Error("Device keys require resourcesPath");return ${requireVar}((0,${pathAlias}.join)(e,"native","remote-control-device-key.node"))}(this.resourcesPath))),this.addon}}`,
+    `class ${provider}Installation{constructor(e){this.keychain="darwin"===process.platform?new ${base}(e.resourcesPath):null}}`,
     `let ${noncePattern}=/^[A-Za-z0-9_-]+$/u;class ${provider} extends ${base}{async signDeviceKey(e,t){var r;let n=(r=t,Buffer.from(JSON.stringify({domain:"codex-device-key-sign-payload/v1",payload:function(e){switch(e.type){case"remoteControlClientConnection":if(${nonceValidator}(e.nonce),"remote_control_client_websocket"!==e.audience)throw Error("Invalid remote-control device-key connection audience");if(1!==e.scopes.length||"remote_control_controller_websocket"!==e.scopes[0])throw Error("Invalid remote-control device-key connection scopes");return ${digestValidator}(e.tokenSha256Base64url),{accountUserId:e.accountUserId,audience:e.audience,clientId:e.clientId,nonce:e.nonce,scopes:e.scopes,sessionId:e.sessionId,targetOrigin:e.targetOrigin,targetPath:e.targetPath,tokenExpiresAt:e.tokenExpiresAt,tokenSha256Base64url:e.tokenSha256Base64url,type:e.type};case"remoteControlClientEnrollment":if(${nonceValidator}(e.nonce),"remote_control_client_enrollment"!==e.audience)throw Error("Invalid remote-control device-key enrollment audience");return ${digestValidator}(e.deviceIdentitySha256Base64url),{accountUserId:e.accountUserId,audience:e.audience,challengeExpiresAt:e.challengeExpiresAt,challengeId:e.challengeId,clientId:e.clientId,deviceIdentitySha256Base64url:e.deviceIdentitySha256Base64url,nonce:e.nonce,targetOrigin:e.targetOrigin,targetPath:e.targetPath,type:e.type}}}(r)}),"utf8"));return{...await this.signBytes(e,n),signedPayloadBase64:n.toString("base64")}}}`,
     `function ${nonceValidator}(e){if(!${noncePattern}.test(e)||Buffer.from(e,"base64url").length<32)throw Error("Invalid remote-control device-key nonce")}`,
     `function ${digestValidator}(e){if(!${noncePattern}.test(e)||32!==Buffer.from(e,"base64url").length)throw Error("Invalid remote-control device-key SHA-256 digest")}`,
@@ -348,6 +351,10 @@ function syntheticCurrentLocalAppServerLaunchChunk() {
   return `exports.ids=[824],exports.modules={10824(e,t,r){"use strict";r.d(t,{uB:()=>uB});${syntheticCurrentLocalAppServerLaunchBundle()}}};`;
 }
 
+function syntheticAppServerHostBundle() {
+  return `(()=>{"use strict";${syntheticStartupCommandAppServerLaunchBundle()}globalThis.hostLaunch=bc})();`;
+}
+
 function syntheticCurrentSettingsRefreshBundle() {
   return [
     'var Jn="[remote-connections/settings]",Xn=[],Zn=[];',
@@ -406,14 +413,16 @@ function loadRevokeSettings(patched, data) {
   return { handler, query, writes };
 }
 
-function syntheticCurrentOutboundSidebarBundle() {
-  return 'function sidebar(state,get,gate,route,platform){let id="782640499",items=[];state&&!get(gate.enabled,id)&&items.push(route("access-other-devices",platform));return items}';
+// The outbound tab gate of the remote connections settings tab list: the
+// hide gate id is imported from the module that also supplies the slingshot gate.
+function syntheticOutboundTabGateBundle() {
+  return 'function Uo(e){let t=(0,a.tR)(e(l.V,{enabled:!1}).data?.platform),n=e(d.h9),s=null!=n&&(0,h.Zi)({remoteControlConnectionsState:n,slingshotEnabled:e(c.P,m.i2)}),o=[];if(o.push(x("ssh",t)),(e(d.K)?.length??0)>0&&o.push(x("wsl",t)),s&&!e(c.P,m.K0)&&o.push(x("access-other-devices",t)),s&&1){o.push(x("control-this-mac",t))}return o}';
 }
 
-function syntheticCurrentOutboundConnectionsBundle() {
-  return syntheticCurrentOutboundSidebarBundle() +
-    'const modules={side(e,t,n){let flag="782640499";n.d(t,{},{shared:flag})},page(e,t,n){let connectionFlags=n("side");' +
-    'function settings(remoteEnabled,enabled,tab,authorized){let flags={read:()=>remoteEnabled},loader=(0,flags.read)(connectionFlags.shared);let[rendered]=[[]],gate=!loader,visible=gate&&(enabled||!1),cache=[];if(cache[0]!==enabled||cache[1]!==visible||cache[2]!==enabled){let tabs=[];enabled&&tabs.push("control-this-mac"),visible&&tabs.push("access-other-devices"),tabs.push("ssh"),rendered=tabs.map(e=>e),cache[3]=rendered}else rendered=cache[3];return [rendered,gate&&"access-other-devices"===tab&&authorized?"devices":null,gate&&"access-other-devices"===tab&&!authorized?"authorize":null]}globalThis.settings=settings}};function load(){let t={};modules.side(null,t,{d:(t,u,e)=>Object.assign(t,e)});return t}modules.page(null,null,load);';
+// The Connections settings page keeps its own negated outbound hide gate. Its
+// tab list and both "Control other devices" panels read that local gate.
+function syntheticOutboundSettingsGateBundle() {
+  return 'function Ws(tT,nX,ss,ed){let nk=0,n$=!tT,nW=null==nX,n0=n$&&(nX||!1),n1=nX&&!0,t_=[],tt;if(t_[203]!==n0||t_[204]!==n1){let e=[];n1&&e.push("control-this-mac"),n0&&e.push("access-other-devices"),e.push("ssh"),tt=e}let tm=n$&&"access-other-devices"===ss&&ed?"devices":null,tg=n$&&"access-other-devices"===ss&&!ed?"authorize":null;return[tt,tm,tg]}';
 }
 
 function syntheticCurrentAppServerManagerSignalsBundle() {
@@ -436,6 +445,10 @@ function syntheticCurrentConversationHydrationBundle() {
     .replace(
       "beginDiscovery(e,t){let n=",
       "beginDiscovery(e,t){if(this.pending.has(e)||this.context.threadStore.conversations.has(e)||this.context.threadStore.isConversationSuppressed(e))return;let n=",
+    )
+    .replace(
+      "return null!=a?(a.ignored.add(t),this.buffer.buffer(e,t)):",
+      'return null!=a?(a.ignored.add(t),"thread/started"!==n.method&&this.buffer.buffer(e,t)&&"thread/status/changed"!==n.method):',
     );
 }
 
@@ -641,7 +654,7 @@ test("remote mobile stage hook preserves official single-instance and browser RP
 
     fs.mkdirSync(buildDir, { recursive: true });
     fs.writeFileSync(
-      path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"),
+      path.join(buildDir, "app-server-host.js"),
       applyLinuxRemoteMobileAppServerRemoteControlPatch(syntheticCurrentLocalAppServerLaunchBundle()),
     );
 
@@ -672,7 +685,7 @@ test("remote mobile stage hook preserves official single-instance and browser RP
   }
 });
 
-test("remote mobile stage hook removes a stale ownership marker when only the legacy WSL patch marker exists", () => {
+test("remote mobile stage hook rejects a patched bootstrap copy without a patched utility host", () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-stage-"));
   try {
     const installDir = path.join(tempRoot, "package", "opt", "codex-desktop");
@@ -682,20 +695,25 @@ test("remote mobile stage hook removes a stale ownership marker when only the le
 
     fs.mkdirSync(buildDir, { recursive: true });
     fs.mkdirSync(path.dirname(marker), { recursive: true });
-    fs.writeFileSync(path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"), "globalThis.codexLinuxRemoteMobileAppServerArgs=true;");
-    fs.writeFileSync(marker, "stale\n");
+    fs.writeFileSync(
+      path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"),
+      applyLinuxRemoteMobileAppServerRemoteControlPatch(syntheticCurrentLocalAppServerLaunchBundle()),
+    );
+    for (const source of [null, syntheticCurrentLocalAppServerLaunchBundle()]) {
+      if (source != null) fs.writeFileSync(path.join(buildDir, "app-server-host.js"), source);
+      fs.writeFileSync(marker, "stale\n");
+      const result = runStageHook({
+        ARCH: "x64",
+        CODEX_UPSTREAM_APP_DIR: path.join(tempRoot, "upstream-app"),
+        INSTALL_DIR: installDir,
+        SCRIPT_DIR: REPO_ROOT,
+        WORK_DIR: workDir,
+      });
 
-    const result = runStageHook({
-      ARCH: "x64",
-      CODEX_UPSTREAM_APP_DIR: path.join(tempRoot, "upstream-app"),
-      INSTALL_DIR: installDir,
-      SCRIPT_DIR: REPO_ROOT,
-      WORK_DIR: workDir,
-    });
-
-    assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.equal(fs.existsSync(marker), false);
-    assert.match(result.stderr, /Desktop app-server remote-control marker not found/);
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.equal(fs.existsSync(marker), false);
+      assert.match(result.stderr, /Desktop app-server remote-control marker not found/);
+    }
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -710,7 +728,7 @@ test("remote mobile stage hook rejects an incomplete local Desktop patch marker"
     const marker = path.join(installDir, ".codex-linux", "desktop-app-server-remote-control-enabled");
 
     fs.mkdirSync(buildDir, { recursive: true });
-    fs.writeFileSync(path.join(buildDir, "src.js"), "globalThis.codexLinuxRemoteMobileLocalAppServerArgs=true;");
+    fs.writeFileSync(path.join(buildDir, "app-server-host.js"), "globalThis.codexLinuxRemoteMobileLocalAppServerArgs=true;");
 
     const result = runStageHook({
       ARCH: "x64",
@@ -740,7 +758,7 @@ test("remote mobile stage hook replaces an ownership marker symlink without foll
     fs.mkdirSync(buildDir, { recursive: true });
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(
-      path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"),
+      path.join(buildDir, "app-server-host.js"),
       applyLinuxRemoteMobileAppServerRemoteControlPatch(syntheticCurrentLocalAppServerLaunchBundle()),
     );
     fs.writeFileSync(target, "preserved\n");
@@ -1012,8 +1030,8 @@ test("remote mobile cold-start hook preserves live pid files from both daemon na
   }
 });
 
-// Writes an extracted app in the official rspack layout: main-process
-// `early-bootstrap-*` chunks and lazily loaded webview chunks under
+// Writes an extracted app in the official rspack layout: main-process and
+// app-server utility-host bundles, plus lazily loaded webview chunks under
 // webview/assets/async, each found by its content rather than its name.
 const RSPACK_REMOTE_MOBILE_ASSETS = {
   loadGate: "async/24191.7b05d5cf83.js",
@@ -1028,7 +1046,7 @@ const RSPACK_REMOTE_MOBILE_ASSETS = {
 };
 const RSPACK_REMOTE_MOBILE_MAIN = {
   deviceKey: "early-bootstrap-45-628adb74a9c47df1.js",
-  appServer: "early-bootstrap-824-1f55dca514436ade.js",
+  appServer: "app-server-host.js",
   featureSync: "early-bootstrap-339-305d03d30317c879.js",
 };
 
@@ -1040,7 +1058,7 @@ function writeRspackRemoteMobileApp(tempApp, overrides = {}) {
   fs.writeFileSync(path.join(tempApp, "package.json"), JSON.stringify({ name: "codex" }));
   const main = {
     deviceKey: syntheticMainBundle() + syntheticAutoConnectServiceBundle() + syntheticRecoverableErrorPredicateBundle(),
-    appServer: syntheticCurrentLocalAppServerLaunchChunk(),
+    appServer: syntheticAppServerHostBundle(),
     featureSync: syntheticAppMainFeatureSyncBundle(),
     ...overrides.main,
   };
@@ -1055,7 +1073,7 @@ function writeRspackRemoteMobileApp(tempApp, overrides = {}) {
     visibility: syntheticCurrentUsePluginVisibilityBundle(),
     visibilityCopy: syntheticCurrentUsePluginVisibilityBundle().replace("slingshotEnabled:t}){return t&&", "slingshotEnabled:n}){return n&&"),
     settings: syntheticCurrentRevokeSetupResetBundle() + syntheticRemoteConnectionsSettingsCopyBundle() +
-      syntheticCurrentOutboundConnectionsBundle() + syntheticCurrentSettingsRefreshBundle(),
+      syntheticOutboundTabGateBundle() + syntheticOutboundSettingsGateBundle() + syntheticCurrentSettingsRefreshBundle(),
     mobileSetup: syntheticMobileSetupDialogCopyBundle() + syntheticMobileSetupDialogComputerUseBundle(),
     bridge: syntheticCurrentAppMainEnablementBridgeBundle(),
     activeStatus: syntheticAppMainActiveStatusBundle(),
@@ -1103,7 +1121,8 @@ test("remote mobile control feature exposes opt-in main-bundle and webview patch
       "linux-remote-control-load-gate": syntheticRemoteConnectionVisibilityBundle(),
       "linux-remote-control-visibility": syntheticCurrentUsePluginVisibilityBundle(),
       "linux-remote-control-copy": syntheticMobileSetupDialogCopyBundle(),
-      "linux-remote-control-settings-ux": syntheticCurrentOutboundConnectionsBundle() + syntheticCurrentSettingsRefreshBundle(),
+      "linux-remote-control-settings-ux":
+        syntheticOutboundTabGateBundle() + syntheticOutboundSettingsGateBundle() + syntheticCurrentSettingsRefreshBundle(),
       "linux-remote-control-client-revoke-setup-reset": syntheticCurrentRevokeSetupResetBundle(),
       "linux-remote-connections-refresh": syntheticCurrentSettingsRefreshBundle(),
       "linux-remote-mobile-reasoning-summary-none": syntheticCurrentReasoningSummaryTurnStartBundle(),
@@ -1624,6 +1643,23 @@ test("Linux remote mobile app-server launch preserves current configured-base ar
   ]);
 });
 
+test("utility-host launch preserves upstream arguments outside Linux", () => {
+  const patched = applyLinuxRemoteMobileAppServerRemoteControlPatch(
+    syntheticCurrentLocalAppServerLaunchBundle(),
+  );
+  for (const platform of ["darwin", "win32"]) {
+    const context = {
+      JSON,
+      module: { exports: {} },
+      process: { env: { CODEX_REMOTE_CONTROL_APP_SERVER_MODE: "proxy" }, platform },
+    };
+    vm.runInNewContext(`${patched};module.exports=uB;`, context);
+    assert.deepEqual(Array.from(context.module.exports()), [
+      "-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled",
+    ]);
+  }
+});
+
 test("Linux startup config check never runs app-server with --remote-control", () => {
   const patched = applyLinuxRemoteMobileAppServerRemoteControlPatch(
     syntheticStartupCommandAppServerLaunchBundle(),
@@ -1686,17 +1722,18 @@ test("Linux remote mobile app-server launch does not treat the legacy WSL path a
   assert.equal(applyLinuxRemoteMobileAppServerRemoteControlPatch(source), source);
 });
 
-test("Linux remote mobile extracted-app patch modifies only the local Desktop transport", () => {
+test("Linux remote mobile extracted-app patch modifies the utility host, not the bootstrap copy", () => {
   const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-local-transport-"));
   try {
     const buildDir = path.join(tempApp, ".vite", "build");
     const wslFile = path.join(buildDir, "early-bootstrap-339-20e50e14cac1f3bf.js");
-    const localFile = path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js");
+    const bootstrapFile = path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js");
+    const localFile = path.join(buildDir, "app-server-host.js");
     const unrelatedFile = path.join(buildDir, "worker.js");
     fs.mkdirSync(buildDir, { recursive: true });
     fs.writeFileSync(wslFile, syntheticLegacyWslAppServerLaunchBundle());
-    fs.writeFileSync(localFile, syntheticCurrentLocalAppServerLaunchChunk());
-    // Only main-process chunks are launch candidates.
+    fs.writeFileSync(bootstrapFile, syntheticCurrentLocalAppServerLaunchChunk());
+    fs.writeFileSync(localFile, syntheticAppServerHostBundle());
     fs.writeFileSync(unrelatedFile, syntheticCurrentLocalAppServerLaunchBundle());
 
     const descriptor = remoteMobilePatchDescriptors.find(
@@ -1706,23 +1743,18 @@ test("Linux remote mobile extracted-app patch modifies only the local Desktop tr
 
     assert.deepEqual(result, { matched: 1, changed: 1 });
     assert.equal(fs.readFileSync(wslFile, "utf8"), syntheticLegacyWslAppServerLaunchBundle());
+    assert.equal(fs.readFileSync(bootstrapFile, "utf8"), syntheticCurrentLocalAppServerLaunchChunk());
     assert.equal(fs.readFileSync(unrelatedFile, "utf8"), syntheticCurrentLocalAppServerLaunchBundle());
     const patchedChunk = fs.readFileSync(localFile, "utf8");
-    assert.match(patchedChunk, /^function codexLinuxRemoteMobileLocalAppServerArgs\(e,t\)\{.*\}exports\.ids=\[824\]/u);
+    assert.match(patchedChunk, /^function codexLinuxRemoteMobileLocalAppServerArgs\(e,t\)\{/u);
     assert.deepEqual(descriptor.apply(tempApp), { matched: 1, changed: 0 });
 
-    // The helper declared at the top of the chunk resolves from module factories.
-    const chunk = { exports: {} };
-    vm.runInNewContext(patchedChunk, {
+    const context = {
       JSON,
-      exports: chunk.exports,
       process: { env: {}, platform: "linux" },
-    });
-    const moduleExports = {};
-    chunk.exports.modules[10824]({}, moduleExports, { d: (target, getters) => {
-      for (const [name, getter] of Object.entries(getters)) Object.defineProperty(target, name, { get: getter });
-    } });
-    assert.deepEqual(Array.from(moduleExports.uB()), [
+    };
+    vm.runInNewContext(patchedChunk, context);
+    assert.deepEqual(Array.from(context.hostLaunch({}).args), [
       "-c",
       "features.code_mode_host=true",
       "app-server",
@@ -1734,24 +1766,38 @@ test("Linux remote mobile extracted-app patch modifies only the local Desktop tr
   }
 });
 
-test("Linux remote mobile extracted-app patch rejects WSL-only and partial local matches", () => {
+test("Linux remote mobile extracted-app patch rejects missing, drifted and ambiguous utility hosts", () => {
   const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-partial-transport-"));
   try {
     const buildDir = path.join(tempApp, ".vite", "build");
     fs.mkdirSync(buildDir, { recursive: true });
     fs.writeFileSync(path.join(buildDir, "early-bootstrap-339-20e50e14cac1f3bf.js"), syntheticLegacyWslAppServerLaunchBundle());
-    fs.writeFileSync(path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"), "globalThis.codexLinuxRemoteMobileLocalAppServerArgs=true;");
-
+    fs.writeFileSync(path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"), syntheticCurrentLocalAppServerLaunchChunk());
+    const hostFile = path.join(buildDir, "app-server-host.js");
     const descriptor = remoteMobilePatchDescriptors.find(
       ({ id }) => id === "linux-remote-mobile-app-server-remote-control",
     );
-    const result = descriptor.apply(tempApp);
-
-    assert.deepEqual(result, {
-      matched: 0,
-      changed: 0,
-      reason: "no local Desktop app-server base args found",
-    });
+    for (const source of [
+      null,
+      "globalThis.codexLinuxRemoteMobileLocalAppServerArgs=true;",
+      syntheticCurrentLocalAppServerLaunchBundle().replace('"--analytics-default-enabled"', '"--changed"'),
+      syntheticCurrentLocalAppServerLaunchBundle() + syntheticCurrentLocalAppServerLaunchBundle(),
+    ]) {
+      if (source != null) fs.writeFileSync(hostFile, source);
+      const { value: result } = captureWarns(() => descriptor.apply(tempApp));
+      assert.deepEqual(result, {
+        matched: 0,
+        changed: 0,
+        reason: source == null
+          ? "missing app-server utility-host bundle"
+          : "incomplete app-server utility-host remote-control patch",
+      });
+      if (source != null) assert.equal(fs.readFileSync(hostFile, "utf8"), source);
+      assert.equal(
+        fs.readFileSync(path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"), "utf8"),
+        syntheticCurrentLocalAppServerLaunchChunk(),
+      );
+    }
   } finally {
     fs.rmSync(tempApp, { recursive: true, force: true });
   }
@@ -2173,238 +2219,88 @@ test("Linux remote-control settings UX preserves the retired upstream SSH instal
   assert.equal(applyLinuxRemoteControlSettingsUxPatch(patched), patched);
 });
 
-test("Linux remote-control settings UX patch preserves the sidebar connection state", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle();
-  const { result: patched, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.deepEqual(warnings, []);
+test("Linux remote-control settings UX patch bypasses outbound tab hide gate on Linux", () => {
+  const source = [
+    "function $n(e,t){return e.displayName.localeCompare(t.displayName)}",
+    syntheticOutboundTabGateBundle(),
+  ].join("");
+  const patched = applyLinuxRemoteControlSettingsUxPatch(source);
 
-  function render(userAgent, state, hidden) {
-    const sidebar = vm.runInNewContext(`${patched};sidebar`, { navigator: { userAgent } });
-    return [...sidebar(state, () => hidden, {}, (route) => route, userAgent)];
-  }
-
-  assert.deepEqual(render("Linux", true, true), ["access-other-devices"]);
-  assert.deepEqual(render("Linux", false, true), []);
-  assert.deepEqual(render("Windows", true, true), []);
-  assert.deepEqual(render("Windows", true, false), ["access-other-devices"]);
-});
-
-test("Linux remote-control settings UX accepts flag names reused in sibling functions", () => {
-  const source = 'function unrelated(){let id="782640499";return id}' + syntheticCurrentOutboundConnectionsBundle();
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.match(result, /codexLinuxRemoteControlOutboundTabGate/);
-  assert.deepEqual(warnings, []);
-});
-
-test("Linux remote-control settings UX accepts an import alias that overlaps its flag slot", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle().replaceAll("connectionFlags", "ared");
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-  assert.deepEqual(warnings, []);
-});
-
-test("Linux remote-control settings UX accepts dollar signs in minified bindings", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle().replace(
-    /\b(?:id|flag|connectionFlags|shared|loader|gate|visible|cache|rendered|tabs|authorized)\b/g,
-    (name) => `$${name}`,
-  );
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.match(result, /codexLinuxRemoteControlOutboundTabGate/);
-  assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-  assert.deepEqual(warnings, []);
-});
-
-test("Linux remote-control settings UX accepts a flag exported beside live exports", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle().replace(
-    'let flag="782640499";n.d(t,{},{shared:flag})',
-    'let flag="782640499",extra=1;n.d(t,{extra:()=>{return extra}},{shared:flag})',
-  );
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-  assert.deepEqual(warnings, []);
-});
-
-test("Linux remote-control settings UX accepts visibility as the last cache comparison", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle().replace(
-    "cache[1]!==visible||cache[2]!==enabled",
-    "cache[2]!==enabled||cache[1]!==visible",
-  );
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-  assert.deepEqual(warnings, []);
-});
-
-test("Linux remote-control settings UX rejects a shadowed sidebar flag", () => {
-  const original = syntheticCurrentOutboundConnectionsBundle();
-  for (const sidebar of [
-    'function unrelated(){let id="782640499";return id}function sidebar(state,get,gate,route,platform,id){let items=[];state&&!get(gate.enabled,id)&&items.push(route("access-other-devices",platform));return items}',
-    'function sidebar(state,get,gate,route,platform,id){for(let id="782640499";false;){}let items=[];state&&!get(gate.enabled,id)&&items.push(route("access-other-devices",platform));return items}',
-    syntheticCurrentOutboundSidebarBundle().replace("state&&!get", "!state&&!get"),
-    'function sidebar(state,get,gate,route,platform){let id="782640499",items=[];[false].forEach(id=>{state&&!get(gate.enabled,id)&&items.push(route("access-other-devices",platform))});return items}',
-    'function sidebar(state,get,gate,route,platform){let id="782640499",items=[];(()=>{state&&!get(gate.enabled,id)&&items.push(route("access-other-devices",platform));var id})();return items}',
-  ]) {
-    const source = original.replace(syntheticCurrentOutboundSidebarBundle(), sidebar);
-    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-    assert.doesNotMatch(result, /codexLinuxRemoteControlOutboundTabGate/);
-    assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /^WARN: .*unique remote-control outbound sidebar gate/);
-  }
-});
-
-test("Linux remote-control settings UX accepts an intact settings gate after sidebar-only drift", () => {
-  for (const sidebar of [
-    'state&&!get(gate.enabled,flag)||items.push(route("access-other-devices",platform))',
-    'state&&!get(flag,gate.enabled)&&items.push(route("access-other-devices",platform))',
-  ]) {
-    const source = syntheticCurrentOutboundConnectionsBundle()
-      .replace(syntheticCurrentOutboundSidebarBundle(), "")
-      .replace('let flag="782640499";n.d', `let flag="782640499",items=[];${sidebar};n.d`);
-    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-    assert.doesNotMatch(result, /codexLinuxRemoteControlOutboundTabGate/);
-    assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /^WARN: .*unique remote-control outbound sidebar gate/);
-  }
-});
-
-test("Linux remote-control settings page keeps its outbound tab and panels reachable", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle();
-  const { result: patched, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
   assert.notEqual(patched, source);
-  assert.deepEqual(warnings, []);
-  assert.deepEqual(captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(patched)), {
-    result: patched,
-    warnings: [],
-  });
+  assert.match(patched, /s&&\/\*codexLinuxRemoteControlOutboundTabGate\*\/\(typeof navigator!=`undefined`&&navigator\.userAgent\.includes\(`Linux`\)\|\|!e\(c\.P,m\.K0\)\)&&o\.push\(x\("access-other-devices",t\)\)/);
+  assert.doesNotMatch(patched, /s&&!e\(c\.P,m\.K0\)/);
+  assert.equal(applyLinuxRemoteControlSettingsUxPatch(patched), patched);
 
-  function render(platform, loader, enabled, authorized) {
-    const context = vm.createContext({ navigator: { userAgent: platform } });
-    const result = vm.runInContext(
-      `${patched};JSON.stringify(settings(${loader},${enabled},"access-other-devices",${authorized}))`,
-      context,
-    );
-    const [tabs, ...panels] = JSON.parse(result);
-    return [tabs.filter((id) => id === "access-other-devices"), ...panels];
-  }
-
-  assert.deepEqual(render("Linux", true, true, true), [["access-other-devices"], "devices", null]);
-  assert.deepEqual(render("Linux", true, true, false), [["access-other-devices"], null, "authorize"]);
-  assert.deepEqual(render("Linux", true, false, true)[0], []);
-  assert.deepEqual(render("Windows", true, true, true), [[], null, null]);
-  assert.deepEqual(render("Windows", false, true, true), [["access-other-devices"], "devices", null]);
-});
-
-test("Linux remote-control settings UX ignores callable syntax in literals and comments", () => {
-  const source = syntheticCurrentOutboundConnectionsBundle().replace(
-    "return [rendered", 'let unused=/=>{/;/* ()=>{ ,gate&&"access-other-devices"===tab&&authorized? */return [rendered',
-  );
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-  assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-  assert.deepEqual(warnings, []);
-});
-
-test("Linux remote-control settings UX handles division around the settings code", () => {
-  for (const prefix of [
-    "let first={}/2;",
-    "let first=true?{}/2:0,r=/}/;",
-    "let first=true?0:{}/2,r=/}/;",
-    "let first={a:{}/2,b:/}/};",
-    "function prefix(){return{}/2,r=/}/;}",
-    "let first=function(){}/2,r=/}/;",
-    "let first=async function(){}/2,r=/}/;",
-    "let first=class{}/2,r=/}/;",
-    "let first=1>{}/2,r=/}/;",
-    "switch(x){case {}/2:break;case /}/:break;}",
-    "for(const x of {}/2||[]){};let r=/}/;",
-    'let first=`a${{}/2}`,r=/}/;',
-    'let of=0;of\n{}/}/.test("}");',
-    'for(;()=>{of\n{}/}/.test("}")};)break;',
-    'let first=function(){label:{}/}/.test("}");};',
-  ]) {
-    const source = prefix + syntheticCurrentOutboundConnectionsBundle() + "let last=1/3;";
-    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-    assert.match(result, /codexLinuxRemoteControlOutboundTabGate/);
-    assert.match(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-    assert.deepEqual(warnings, []);
+  for (const [userAgent, expected] of [["Linux", true], ["Macintosh", false]]) {
+    const context = {
+      a: { tR: (platform) => platform },
+      c: { P: "gate" },
+      d: { h9: "connections", K: "wsl" },
+      h: { Zi: () => true },
+      l: { V: "platform" },
+      m: { i2: "slingshot", K0: "hide-outbound" },
+      navigator: { userAgent },
+      x: (route) => route,
+    };
+    // The hide gate is on: only the Linux bypass adds the outbound tab.
+    const atoms = { platform: { data: { platform: "linux" } }, connections: {}, wsl: [] };
+    context.get = (atom, gate) => atom === "gate" ? gate === "hide-outbound" : atoms[atom];
+    vm.runInNewContext(`${patched};globalThis.__tabs=Uo(get);`, context);
+    assert.equal(context.__tabs.includes("access-other-devices"), expected, userAgent);
   }
 });
 
-test("Linux remote-control settings UX patch warns on settings gate drift even when the sidebar patches", () => {
-  const original = syntheticCurrentOutboundConnectionsBundle();
+test("Linux remote-control settings UX patch warns when the outbound tab gate drifts", () => {
+  const fixture = syntheticOutboundTabGateBundle();
   for (const source of [
-    original.replace("gate=!loader", "gate=loader"),
-    original.replace("connectionFlags.shared", "connectionFlags.unrelated"),
-    original.replace('let flag="782640499";', 'let flag="782640499";flag="other";'),
-    original.replace("tab,authorized){", "tab,authorized,connectionFlags){"),
-    original.replace('connectionFlags=n("side");', 'connectionFlags=n("side");[connectionFlags.shared,x]=["other",0];'),
-    original.replace("(connectionFlags.shared);", "(connectionFlags.shared);loader=otherFlag;"),
-    original.replace('loader=(0,flags.read)(connectionFlags.shared);',
-      'loader=otherFlag;{let local=0,loader=(0,flags.read)(connectionFlags.shared);local=loader}'),
-    original.replace('visible&&tabs.push("access-other-devices")', 'tabs.push("access-other-devices")'),
-    original.replace('tab&&!authorized?', 'tab&&authorized?'),
-    original.replace('authorized?"devices":null', 'authorized?.devices')
-      .replace('!authorized?"authorize":null', '!authorized?.authorize'),
-    original.replace("gate=!loader", "gate=loader") +
-      "function unrelated(flag){let other=0,gate=!flag;return gate}",
-    original.replace("gate=!loader,visible=", "gate=loader;{let other=0,gate=!loader;other=gate}let visible="),
-    original.replace("gate=!loader,visible=", "gate=!loader;{let gate=loader,visible=")
-      .replace("}globalThis.settings", "}}globalThis.settings"),
-    original.replace("gate=!loader,visible=", 'gate=loader,text=";gate=!loader;",visible='),
-    original.replace("gate=!loader,visible=", "gate=loader;record(0,gate=!loader,0);gate=loader;let visible="),
-    original.replace('visible&&tabs.push("access-other-devices")',
-      '[false].forEach(visible=>{let item="access-other-devices";visible&&tabs.push("access-other-devices")})'),
-    original.replaceAll('gate&&"access-other-devices"', 'state.gate&&"access-other-devices"'),
-    original.replaceAll('gate&&"access-other-devices"', 'false===gate&&"access-other-devices"'),
-    original.replace('visible&&tabs.push', 'if(loader){gate=!loader};visible&&tabs.push'),
-    original.replace('visible&&tabs.push("access-other-devices")',
-      '{let[visible]=[false];visible&&tabs.push("access-other-devices")}'),
-    original.replace('gate&&"access-other-devices"', '!gate&&"access-other-devices"'),
-    original.replace("visible=gate&&(enabled||!1)", "visible=!1;state.visible=gate&&(enabled||!1)"),
-    original.replace('visible&&tabs.push', 'gate&&=enabled;visible&&tabs.push'),
-    original.replace('visible&&tabs.push', '[gate]=[false];visible&&tabs.push'),
-    original.replace('return [rendered', '({x:gate,y:enabled}={x:false,y:true});return [rendered'),
-    original.replace("visible=gate&&(enabled||!1)", "visible=gate&&(enabled||!1)&&!1"),
-    original.replace("let[rendered]", "let hide=()=>{visible=!1},[rendered]")
-      .replace("visible&&tabs.push", "hide();visible&&tabs.push"),
-    original.replace("let[rendered]=[[]],gate=", "let[rendered]=[[]];cache.let[0],gate="),
-    original.replace("authorized){", "authorized,gate,visible){")
-      .replace("let[rendered]=[[]],gate=", "let[rendered]=[[]]\nnoop(),gate="),
-    original.replace('visible&&tabs.push("access-other-devices")', '(!1&&visible&&tabs.push("access-other-devices"))'),
-    original.replace('visible&&tabs.push("access-other-devices")', 'visible&&temporary.push("access-other-devices")'),
-    original.replace("rendered=tabs.map(e=>e)", "rendered=[]/*,rendered=tabs.map(*/"),
+    fixture.replace("s&&!e(c.P,m.K0)", "s&&!e(c.P,other.K0)"),
+    fixture.replace("slingshotEnabled:", "slingshotGate:"),
+    fixture + fixture,
   ]) {
+    assert.notEqual(source, fixture);
     const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-
-    assert.match(result, /codexLinuxRemoteControlOutboundTabGate/);
-    assert.equal(result.slice(result.indexOf("function settings")), source.slice(source.indexOf("function settings")));
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /^WARN: .*unique remote-control outbound settings gate/);
-    assert.deepEqual(captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(result)), { result, warnings });
+    assert.equal(result, source);
+    assert.ok(warnings.some((warning) => warning.includes("unique remote-control outbound tab gate")));
   }
 });
 
-test("Linux remote-control settings UX warns when a marked gate has changed", () => {
-  const original = syntheticCurrentOutboundConnectionsBundle();
-  const patched = applyLinuxRemoteControlSettingsUxPatch(original);
-  const drifted = patched.replace('/*codexLinuxRemoteControlOutboundSettingsGate*/(typeof navigator!="undefined"&&navigator.userAgent.includes("Linux")||!loader)',
-    '/*codexLinuxRemoteControlOutboundSettingsGate*/loader');
-  assert.notEqual(drifted, patched);
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(drifted));
-  assert.equal(result, drifted);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /^WARN: .*unique remote-control outbound settings gate/);
+test("Linux remote-control settings UX patch keeps the outbound settings tab and panels on Linux", () => {
+  const source = syntheticOutboundSettingsGateBundle();
+  const { result: patched, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
+
+  assert.deepEqual(warnings.filter((warning) => warning.includes("outbound settings gate")), []);
+  assert.match(patched, /,n\$=\/\*codexLinuxRemoteControlOutboundSettingsGate\*\/\(typeof navigator!="undefined"&&navigator\.userAgent\.includes\("Linux"\)\|\|!tT\),/);
+  assert.equal(captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(patched)).result, patched);
+
+  // The hide gate is on (tT): only the Linux bypass shows the outbound tab,
+  // and the panels still follow the connection state and authorization.
+  const render = (userAgent, hidden, connected, authorized) =>
+    vm.runInNewContext(
+      `${patched};JSON.stringify(Ws(${hidden},${connected},"access-other-devices",${authorized}))`,
+      { navigator: { userAgent } },
+    );
+  assert.equal(render("Linux", true, true, true), '[["control-this-mac","access-other-devices","ssh"],"devices",null]');
+  assert.equal(render("Linux", true, true, false), '[["control-this-mac","access-other-devices","ssh"],null,"authorize"]');
+  assert.equal(render("Linux", true, false, true), '[["ssh"],"devices",null]');
+  assert.equal(render("Macintosh", true, true, true), '[["control-this-mac","ssh"],null,null]');
+  assert.equal(render("Macintosh", false, true, true), '[["control-this-mac","access-other-devices","ssh"],"devices",null]');
 });
 
-test("Linux remote-control settings UX warns when the marked sidebar state guard changes", () => {
-  const original = syntheticCurrentOutboundConnectionsBundle();
-  const patched = applyLinuxRemoteControlSettingsUxPatch(original);
-  const drifted = patched.replace("state&&/*codexLinuxRemoteControlOutboundTabGate*/", "state||/*codexLinuxRemoteControlOutboundTabGate*/");
-  assert.notEqual(drifted, patched);
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(drifted));
-  assert.equal(result, drifted);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /^WARN: .*unique remote-control outbound sidebar gate/);
+test("Linux remote-control settings UX patch warns when the outbound settings gate drifts", () => {
+  const fixture = syntheticOutboundSettingsGateBundle();
+  for (const source of [
+    fixture.replace(',tg=n$&&"access-other-devices"===ss&&!ed?"authorize":null', ""),
+    fixture.replace('&&!ed?"authorize"', '&&ed?"authorize"'),
+    fixture.replace("n0=n$&&(nX||!1)", "n0=nX"),
+    fixture.replace('n0&&e.push("access-other-devices")', 'e.push("access-other-devices")'),
+    fixture.replace("n$=!tT", "n$=tT"),
+    fixture + fixture,
+  ]) {
+    assert.notEqual(source, fixture);
+    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
+    assert.doesNotMatch(result, /codexLinuxRemoteControlOutboundSettingsGate/);
+    assert.ok(warnings.some((warning) => warning.includes("unique remote-control outbound settings gate")));
+  }
 });
 
 test("Linux remote-connections refresh patch shortens polling and refreshes on resume signals", () => {
@@ -2760,7 +2656,8 @@ test("Linux remote-control status wait rejects duplicate, missing, and partial t
 });
 
 test("Linux remote-control settings UX patch does not require retired SSH installer anchors", () => {
-  const source = syntheticRemoteConnectionsSettingsCopyBundle() + syntheticCurrentOutboundConnectionsBundle();
+  const source = syntheticRemoteConnectionsSettingsCopyBundle() + syntheticOutboundTabGateBundle() +
+    syntheticOutboundSettingsGateBundle();
   const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
 
   assert.notEqual(result, source);
@@ -3818,6 +3715,7 @@ test("remote mobile control feature participates in ASAR patching and reports", 
         const secondReport = createPatchReport();
         patchExtractedApp(tempApp, { ...patchOptions, report: secondReport });
         for (const id of [
+          "linux-remote-mobile-app-server-remote-control",
           "linux-remote-terminal-status-recovery",
           "linux-remote-control-enablement-bridge",
           "linux-remote-control-visibility",
@@ -3829,6 +3727,20 @@ test("remote mobile control feature participates in ASAR patching and reports", 
             id,
           );
         }
+
+        // A patched bootstrap copy must not hide drift in the live utility host.
+        fs.writeFileSync(
+          path.join(buildDir, "early-bootstrap-824-3c24dda6dba622ec.js"),
+          applyLinuxRemoteMobileAppServerRemoteControlPatch(syntheticCurrentLocalAppServerLaunchBundle()),
+        );
+        const driftedHost = 'console.log("drifted utility host");';
+        fs.writeFileSync(path.join(buildDir, RSPACK_REMOTE_MOBILE_MAIN.appServer), driftedHost);
+        const driftReport = createPatchReport();
+        captureWarns(() => patchExtractedApp(tempApp, { ...patchOptions, report: driftReport }));
+        assert.ok(enabledFeatureFailuresFromReport(driftReport).some((patch) =>
+          patch.name === "feature:remote-mobile-control:linux-remote-mobile-app-server-remote-control",
+        ));
+        assert.equal(readMain("appServer"), driftedHost);
       } finally {
         fs.rmSync(tempApp, { recursive: true, force: true });
       }
@@ -3883,14 +3795,19 @@ test(
     const provider = construction[1];
 
     // Run the injected addon with the signed provider classes and payload
-    // validators exactly as they ship: from the injected declarations through
-    // the base provider, the signing subclass, and its module-level validators.
+    // validators exactly as they ship: the injected declarations with the base
+    // provider that follows them, then the separately declared signing
+    // subclass with its nonce pattern and module-level validators.
     // The base getAddon (native addon + schema) is replaced and never runs.
     const injectedStart = patched.indexOf("const codexLinuxRemoteControlPath=");
-    const providerStart = patched.indexOf(`class ${provider} extends `, injectedStart);
-    assert.ok(providerStart > injectedStart);
-    const sliceEnd = patched.indexOf("class ", providerStart + 1);
-    const slice = patched.slice(injectedStart, sliceEnd);
+    const baseStart = patched.indexOf("class ", patched.indexOf("function codexLinuxRemoteControlDeviceKeyClient(", injectedStart));
+    const baseEnd = patched.indexOf("class ", baseStart + 1);
+    const providerStart = patched.indexOf(`class ${provider} extends `, baseEnd);
+    assert.ok(injectedStart >= 0 && baseStart > injectedStart && providerStart > baseEnd);
+    const nonceStart = patched.lastIndexOf("}let ", providerStart) + 1;
+    assert.match(patched.slice(nonceStart, providerStart), /^let [\w$]+=\/[^/]+\/u;$/u);
+    const slice = patched.slice(injectedStart, baseEnd) +
+      patched.slice(nonceStart, patched.indexOf("class ", providerStart + 1));
 
     const configHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-signed-key-"));
     try {
@@ -3956,21 +3873,22 @@ test(
 );
 
 test(
-  "signed main-process chunk launches the local Desktop app-server with remote control",
+  "signed utility-host bundle launches the local Desktop app-server with remote control",
   { skip: SIGNED_APP == null },
   () => {
-    const { patched } = applyToSignedChunks((source) => {
-      const result = applyLinuxRemoteMobileAppServerRemoteControlPatch(source);
-      // The extracted-app descriptor filters chunks itself; mirror its warning.
-      if (result === source && !hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source)) {
-        console.warn("WARN: no local Desktop app-server base args");
-      }
-      return result;
-    });
+    const hostFile = path.join(SIGNED_APP, ".vite", "build", "app-server-host.js");
+    const source = fs.readFileSync(hostFile, "utf8");
+    const { value: patched, warnings } = captureWarns(() =>
+      applyLinuxRemoteMobileAppServerRemoteControlPatch(source),
+    );
+    assert.notEqual(patched, source);
+    assert.deepEqual(warnings, []);
+    assert.equal(applyLinuxRemoteMobileAppServerRemoteControlPatch(patched), patched);
+    new vm.Script(patched, { filename: hostFile });
     assert.equal(hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(patched), true);
     assert.equal(patched.match(/codexLinuxStartupCommandAppServerArgs\([\w$]+\.args,[\w$]+\.startupCommand\)/gu).length, 2);
     assert.ok(patched.startsWith("function codexLinuxRemoteMobileLocalAppServerArgs(e,t){"));
-    assert.match(patched.slice(0, 2000), /\}function codexLinuxStartupCommandAppServerArgs\(e,t\)\{.*?\}exports\.ids=\[/u);
+    assert.match(patched.slice(0, 2000), /\}function codexLinuxStartupCommandAppServerArgs\(e,t\)\{/u);
   },
 );
 
@@ -4030,6 +3948,10 @@ test(
     for (const name of keys) {
       const source = fs.readFileSync(path.join(assetsDir, name), "utf8");
       assert.equal(source.split('CODEX_MOBILE_SETUP_COMPLETED:"codex-mobile-has-connected-device"').length - 1, 1, name);
+    }
+    // The settings page keeps its own outbound gate besides the tab list.
+    for (const marker of ["codexLinuxRemoteControlOutboundTabGate", "codexLinuxRemoteControlOutboundSettingsGate"]) {
+      assert.equal([...patchedAssets.values()].filter((source) => source.includes(marker)).length, 1, marker);
     }
     for (const [name, patched] of patchedAssets) {
       execFileSyncForModuleCheck(patched, name);
