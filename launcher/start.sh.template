@@ -174,6 +174,39 @@ refresh_legacy_bundled_plugin_caches() {
     fi
 }
 
+# Launchers built before the official-package rebuild appended all app output
+# to launcher.log (launcher-<instance>.log for multi-instance launches) without
+# rotation, and upgrades kept those files at multi-gigabyte sizes
+# (https://github.com/ilysenko/codex-desktop-linux/issues/1743). This launcher
+# no longer redirects output there, so an oversized log is cut to its most
+# recent part once. Logs of ordinary size, other files, and links stay as is.
+trim_oversized_launcher_logs() {
+    local keep_bytes=$((8 * 1024 * 1024))
+    local entry
+    local size
+    local log
+    local trimmed
+
+    [ -d "$CODEX_LINUX_APP_CACHE_DIR" ] || return 0
+    while IFS= read -r -d '' entry; do
+        size="${entry%% *}"
+        log="${entry#* }"
+        if trimmed="$(mktemp "$log.trim.XXXXXX" 2>/dev/null)" &&
+           { printf '[%s] Trimmed this launcher log from %s bytes to its last %s bytes.\n' \
+                 "$(date -Is)" "$size" "$keep_bytes" &&
+             tail -c "$keep_bytes" -- "$log"; } >"$trimmed" &&
+           mv -f -- "$trimmed" "$log"; then
+            printf 'Trimmed oversized launcher log from %s bytes: %s\n' "$size" "$log" >&2
+        else
+            [ -z "${trimmed:-}" ] || rm -f -- "$trimmed" 2>/dev/null || true
+            printf 'warning: could not trim oversized launcher log: %s\n' "$log" >&2
+        fi
+        trimmed=""
+    done < <(find "$CODEX_LINUX_APP_CACHE_DIR" -maxdepth 1 -type f -uid "$UID" \
+        \( -name launcher.log -o -name 'launcher-*.log' \) -size +64M \
+        -printf '%s %p\0' 2>/dev/null)
+}
+
 load_electron_args() {
     local file
     local line
@@ -383,6 +416,7 @@ fi
 load_environment_hooks
 canonicalize_codex_home
 refresh_legacy_bundled_plugin_caches
+trim_oversized_launcher_logs
 load_user_electron_args
 load_electron_args
 run_hook_directory "$HOOK_ROOT/prelaunch.d" prelaunch

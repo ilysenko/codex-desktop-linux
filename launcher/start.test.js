@@ -1118,3 +1118,83 @@ test("launcher replaces only matching retired Browser and Chrome plugin caches",
   );
   assert.equal(fs.statSync(pluginAppserver).mode & 0o022, 0);
 });
+
+test("launcher trims only oversized legacy launcher logs to their recent tail", (t) => {
+  const root = createApp(t);
+  const cacheDir = path.join(root, "cache", "codex-desktop");
+  const outsideDir = path.join(root, "outside");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const keepBytes = 8 * 1024 * 1024;
+  const oversizedBytes = 70 * 1024 * 1024;
+  const writeSparseLog = (filePath, tail) => {
+    const fd = fs.openSync(filePath, "w");
+    try {
+      fs.ftruncateSync(fd, oversizedBytes - tail.length);
+      fs.writeSync(fd, tail, oversizedBytes - tail.length);
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+
+  const legacyLog = path.join(cacheDir, "launcher.log");
+  const instanceLog = path.join(cacheDir, "launcher-work.log");
+  writeSparseLog(legacyLog, "most recent legacy line\n");
+  writeSparseLog(instanceLog, "most recent instance line\n");
+  const unrelatedLog = path.join(cacheDir, "updater.log");
+  writeSparseLog(unrelatedLog, "unrelated\n");
+  const linkTarget = path.join(outsideDir, "target.log");
+  writeSparseLog(linkTarget, "link target\n");
+  fs.symlinkSync(linkTarget, path.join(cacheDir, "launcher-link.log"));
+  const smallRoot = createApp(t);
+  const smallCacheDir = path.join(smallRoot, "cache", "codex-desktop");
+  fs.mkdirSync(smallCacheDir, { recursive: true });
+  const smallLog = path.join(smallCacheDir, "launcher.log");
+  const smallContent = "recent diagnostics\n".repeat(1024);
+  fs.writeFileSync(smallLog, smallContent);
+
+  const launch = (appRoot) =>
+    childProcess.spawnSync(path.join(appRoot, "start.sh"), [], {
+      env: {
+        ...process.env,
+        CODEX_HOME: path.join(appRoot, "codex-home"),
+        TEST_ROOT: appRoot,
+        XDG_CACHE_HOME: path.join(appRoot, "cache"),
+        XDG_CONFIG_HOME: path.join(appRoot, "config"),
+        XDG_STATE_HOME: path.join(appRoot, "state"),
+      },
+      encoding: "utf8",
+    });
+
+  const result = launch(root);
+  assert.equal(result.status, 7, result.stderr);
+  for (const [log, tail] of [
+    [legacyLog, "most recent legacy line\n"],
+    [instanceLog, "most recent instance line\n"],
+  ]) {
+    assert.match(result.stderr, new RegExp(`Trimmed oversized launcher log from ${oversizedBytes} bytes: ${log}`));
+    const content = fs.readFileSync(log);
+    const header = content.subarray(0, content.indexOf(10) + 1).toString("utf8");
+    assert.match(header, new RegExp(`^\\[[^\\]]+\\] Trimmed this launcher log from ${oversizedBytes} bytes to its last ${keepBytes} bytes\\.\\n$`));
+    assert.equal(content.length, Buffer.byteLength(header) + keepBytes);
+    assert.equal(content.subarray(content.length - tail.length).toString("utf8"), tail);
+  }
+  assert.equal(fs.statSync(unrelatedLog).size, oversizedBytes);
+  assert.equal(fs.lstatSync(path.join(cacheDir, "launcher-link.log")).isSymbolicLink(), true);
+  assert.equal(fs.statSync(linkTarget).size, oversizedBytes);
+  assert.deepEqual(
+    fs.readdirSync(cacheDir).filter((name) => name.includes(".trim.")),
+    [],
+  );
+
+  const trimmedSize = fs.statSync(legacyLog).size;
+  const again = launch(root);
+  assert.equal(again.status, 7, again.stderr);
+  assert.doesNotMatch(again.stderr, /Trimmed oversized launcher log/);
+  assert.equal(fs.statSync(legacyLog).size, trimmedSize);
+
+  const small = launch(smallRoot);
+  assert.equal(small.status, 7, small.stderr);
+  assert.doesNotMatch(small.stderr, /launcher log/);
+  assert.equal(fs.readFileSync(smallLog, "utf8"), smallContent);
+});
