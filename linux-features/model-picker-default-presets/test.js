@@ -197,16 +197,14 @@ function localComposerFixture(name = "LocalComposer") {
 
 function existingChatStateFixture(stateName = "q8a") {
   return [
-    `function ${stateName}(e,t,n){`,
-    'let store=e,host={authMethod:t??"chatgpt"},isChatGptAuth=host?.authMethod==="chatgpt",',
-    'target=n??["conversation","thread"],hasManagedNewThreadSettings=!1,',
-    "setModelAndReasoningEffortForNextTurn=()=>true,",
+    `function ${stateName}(e,t,n,memo=[]){`,
+    'let C={c:()=>memo},slot=(0,C.c)(2),store=e,host={authMethod:t??"chatgpt"},isChatGptAuth=host?.authMethod==="chatgpt",',
+    'target=n??["conversation","thread"],',
     'error=Error("No conversation available for next-turn model update"),',
-    "de=async(t,n,r)=>{let i=target,o={model:t,reasoningEffort:n,serviceTier:r?.threadSettings.serviceTier};",
-    "void 0!==o.serviceTier&&store.set(I.pu,{conversationId:i},null),",
-    "store.set(I.EX,i,o),await (async()=>!0)().finally(()=>{store.get(I.EX,i)===o&&store.set(I.EX,i,null)});return o};",
-    "return{hasManagedNewThreadSettings:hasManagedNewThreadSettings,",
-    "setModelAndReasoningEffortForNextTurn:setModelAndReasoningEffortForNextTurn,",
+    'write=async(e,t)=>{if(e.model==="reject")throw error;return e.model!=="fail"},',
+    'immediate=function(e,t){return store.set(I.pendingAtom,target,e),write(e,t).finally(()=>{store.get(I.pendingAtom,target)===e&&store.set(I.pendingAtom,target,null)})},',
+    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=!1,x={model:t,reasoningEffort:n,serviceTier:r?.threadSettings?.serviceTier,persistAsDefault:persisted},result=r?.threadSettings!=null?immediate(x,r.threadSettings).catch(()=>!1):(0,I.enqueueSelection)(store,target,x,()=>write(x));await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
+    'return{modelSettings:null,async setModelAndReasoningEffortForNextTurn(e,t){return immediate({model:e,reasoningEffort:t})},',
     "setModelAndReasoningEffort:de,error}}",
     "function Next(){}",
   ].join("");
@@ -1028,12 +1026,12 @@ test("existing chats retain configured optimistic selections until another selec
     },
   };
   const globals = {
-    I: { EX: "pending", pu: "service-tier" },
+    I: { pendingAtom: "pending", pu: "service-tier" },
     store,
   };
   const configured = await evaluate(
     patched,
-    "q8a(store).setModelAndReasoningEffort('gpt-5.6-sol','xhigh')",
+    "q8a(store).setModelAndReasoningEffort('gpt-5.6-sol','xhigh',{threadSettings:{}})",
     { ...globals },
   );
   const target = ["conversation", "thread"];
@@ -1041,40 +1039,128 @@ test("existing chats retain configured optimistic selections until another selec
 
   const translatedConfigured = await evaluate(
     patched,
-    "q8a(store).setModelAndReasoningEffort('gpt-5.6-sol','standard')",
+    "q8a(store).setModelAndReasoningEffort('gpt-5.6-sol','standard',{threadSettings:{}})",
     { ...globals },
   );
   assert.equal(translatedConfigured.codexLinuxKeepOptimisticSelection, true);
 
   const nonChatGptConfigured = await evaluate(
     patched,
-    "q8a(store,'api-key').setModelAndReasoningEffort('gpt-5.6-sol','xhigh')",
+    "q8a(store,'api-key').setModelAndReasoningEffort('gpt-5.6-sol','xhigh',{threadSettings:{}})",
     { ...globals },
   );
   assert.equal(nonChatGptConfigured.codexLinuxKeepOptimisticSelection, false);
 
   const newThreadConfigured = await evaluate(
     patched,
-    "q8a(store,undefined,['default','local','/repo']).setModelAndReasoningEffort('gpt-5.6-sol','xhigh')",
+    "q8a(store,undefined,['default','local','/repo']).setModelAndReasoningEffort('gpt-5.6-sol','xhigh',{threadSettings:{}})",
     { ...globals },
   );
   assert.equal(newThreadConfigured.codexLinuxKeepOptimisticSelection, false);
 
+  const rerender = evaluate(patched, "q8a", globals);
+  const memo = [];
+  const previous = rerender(store, "chatgpt", target, memo).setModelAndReasoningEffort;
+  assert.equal(rerender(store, "chatgpt", target, memo).setModelAndReasoningEffort, previous);
+  const refreshed = rerender(store, "api-key", target, memo).setModelAndReasoningEffort;
+  assert.notEqual(refreshed, previous);
+  assert.equal((await refreshed("gpt-5.6-sol", "xhigh", { threadSettings: {} })).codexLinuxKeepOptimisticSelection, false);
+  assert.equal(store.get("pending", target), null);
+
   const manual = await evaluate(
     patched,
-    "q8a(store).setModelAndReasoningEffort('gpt-6-astra','standard')",
+    "q8a(store).setModelAndReasoningEffort('gpt-6-astra','standard',{threadSettings:{}})",
     { ...globals },
   );
   assert.equal(manual.codexLinuxKeepOptimisticSelection, false);
   assert.equal(store.get("pending", target), null);
 });
 
+test("queued writes retain only successful preset selections and clear the active slot", async () => {
+  const descriptor = require("./patch.js").descriptors.find(({ id }) =>
+    id.endsWith("queued-optimistic-selection"));
+  const presets = context([{ model: "gpt-5.6-sol", effort: "medium", default: true }]);
+  const source = [
+    'let active="active",pending="pending",out={},F={define:(_key,fn)=>fn,context:null},R={d:(into,_unused,api)=>Object.assign(into,api)};',
+    'let dispatch=(0,F.define)(F.context,(_,{scope:v})=>{return async function queued(job){let r,i;let u=!1;try{u=await job.write()}catch{}r=v,i=job,r.get(active,i.target)===i.selection&&(r.set(active,i.target,null),r.get(pending,i.target)===i.selection&&r.set(pending,i.target,null)),job.resolve(u)}});',
+    'R.d(out,{},{pendingAtom:pending,enqueueSelection:function(s,t,n,w){return new Promise(k=>{s.get(dispatch,JSON.stringify(t))({resolve:k,selection:n,target:t,write:w})})}});',
+  ].join("");
+  assert.ok(descriptor.assetNeedles.every((needle) => source.includes(needle)));
+  const patched = descriptor.apply(source, presets);
+  assert.notEqual(patched, source);
+  assert.equal(descriptor.apply(patched, presets), patched);
+  const queued = evaluate(patched, "dispatch");
+  for (const [keep, write, succeeded, replaced] of [
+    [true, async () => true, true, false],
+    [true, async () => false, false, false],
+    [true, async () => { throw Error("offline"); }, false, false],
+    [false, async () => true, true, false],
+    [true, async () => true, true, true],
+  ]) {
+    const selection = { codexLinuxKeepOptimisticSelection: keep };
+    const next = { newer: true };
+    const state = new Map([["active", selection], ["pending", replaced ? next : selection]]);
+    const scope = { get: (atom) => state.get(atom), set: (atom, _target, value) => state.set(atom, value) };
+    let written;
+    await queued(null, { scope })({ selection, target: "test", write, resolve: (value) => { written = value; } });
+    assert.equal(written, succeeded);
+    assert.equal(state.get("active"), null);
+    assert.equal(state.get("pending"), replaced ? next : keep && succeeded ? selection : null);
+  }
+  const hook = applyExistingChatOptimisticPatch(existingChatStateFixture(), presets);
+  const scopeWithQueue = evaluate(patched + hook, [
+    '(function(){const states=new Map;I=out;const connector={',
+    'get(atom,target){return typeof atom==="function"?job=>{',
+    'this.set("active",job.target,job.selection);this.set("pending",job.target,job.selection);',
+    'atom(null,{scope:this})(job)}:states.get(atom+":"+target)},',
+    'set(atom,target,value){states.set(atom+":"+target,value)}};',
+    'return {connector,pick:q8a(connector)}})()',
+  ].join(""), { I: null });
+  const result = await scopeWithQueue.pick.setModelAndReasoningEffort("gpt-5.6-sol", "medium");
+  assert.equal(result.codexLinuxKeepOptimisticSelection, true);
+  assert.equal(scopeWithQueue.connector.get("pending", ["conversation", "thread"]), result);
+  await scopeWithQueue.pick.setModelAndReasoningEffort("other", "medium");
+  assert.equal(scopeWithQueue.connector.get("pending", ["conversation", "thread"]), null);
+
+  const marker = "/*codex-linux-model-picker-default-presets-queued-optimistic-cleanup*/";
+  for (const drifted of [
+    source + source,
+    source.replace("pendingAtom:pending", "pendingAtom:active"),
+    source.replace("r.get(active", "r.get(pending").replace("r.set(active", "r.set(pending"),
+    source.replace("write:w}", "write:n}"),
+    source.replace("s.get(dispatch,", "s.get(other,"),
+    source.replace("R.d(out", "unrelated();R.d(out"),
+    source.replace("r=v,i=job", "r=foreign,i=job"),
+    source.replace("r.set(pending", "r.set(other"),
+    source + marker,
+    patched + marker,
+    patched.replace("codexLinuxKeepOptimisticSelection!==", "codexLinuxKeepOptimisticSelection==="),
+  ]) {
+    const { result, warnings } = withCapturedWarnings(() => descriptor.apply(drifted, presets));
+    assert.equal(result, drifted);
+    assert.equal(warnings.length, 1);
+  }
+});
+
 test("existing-chat patch fails closed on drift, duplicate, and partial states", () => {
   const presets = context([{ model: "gpt-5.6-sol", effort: "medium", default: true }]);
+  const patched = applyExistingChatOptimisticPatch(existingChatStateFixture(), presets);
+  assert.equal(existingChatOptimisticContract(patched), "applied");
   for (const source of [
     "function unrelated(){}",
     existingChatStateFixture("qOne") + existingChatStateFixture("qTwo"),
+    existingChatStateFixture().replace("store.get(I.pendingAtom", "store.get(I.otherAtom"),
+    existingChatStateFixture().replace("(0,I.enqueueSelection)", "(0,J.enqueueSelection)"),
+    existingChatStateFixture().replace("(0,I.enqueueSelection)", "(0,I.pendingAtom)"),
+    existingChatStateFixture().replace("()=>write(x)", "()=>other(x)"),
+    existingChatStateFixture().replace("slot[0]!==store", "slot[2]!==store"),
+    existingChatStateFixture().replace("slot[0]=store", "slot[0]=host"),
     `${EXISTING_CHAT_OPTIMISTIC_MARKER};${existingChatStateFixture()}`,
+    patched.replace("(0,C.c)(3)", "(0,C.c)(2)"),
+    patched.replace("||slot[2]!==isChatGptAuth", ""),
+    patched.replace(",slot[2]=isChatGptAuth", ""),
+    patched.replace("slot[2]!==isChatGptAuth", "slot[2]!==host"),
+    patched.replace("slot[2]=isChatGptAuth", "slot[2]=host"),
   ]) {
     const { result, warnings } = withCapturedWarnings(() =>
       applyExistingChatOptimisticPatch(source, presets),
@@ -1168,14 +1254,14 @@ test("feature descriptors load alone and alongside ui-tweaks", () => {
       featuresRoot: root,
       featuresConfigPath: configPath,
     });
-    assert.equal(alone.length, 7);
+    assert.equal(alone.length, 8);
     assert.ok(alone.every(({ featureId }) => featureId === "model-picker-default-presets"));
     const [scenario] = require("./feature.json").officialBundleAuditScenarios;
     writeConfig(["model-picker-default-presets"], scenario.settings.presets);
     assert.equal(loadLinuxFeaturePatchDescriptors({
       featuresRoot: root,
       featuresConfigPath: configPath,
-    }).length, 7);
+    }).length, 8);
     writeConfig(["model-picker-default-presets", "ui-tweaks"]);
     const together = loadLinuxFeaturePatchDescriptors({
       featuresRoot: root,
@@ -1228,6 +1314,7 @@ test("official rspack webview chunks satisfy every descriptor contract", {
     "model-picker-default-presets-slider-minimum",
     "model-picker-default-presets-local-composer-resolver",
     "model-picker-default-presets-existing-chat-optimistic-selection",
+    "model-picker-default-presets-queued-optimistic-selection",
     "model-picker-default-presets-local-composer-config",
   ]);
   const allNeedles = [...new Set(descriptors.flatMap(({ assetNeedles }) => assetNeedles))];

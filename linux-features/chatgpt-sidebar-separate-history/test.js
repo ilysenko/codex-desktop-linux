@@ -11,15 +11,12 @@ const { normalizePatchDescriptors, applyWebviewAssetPatchDescriptors } = require
 const { createPatchReport } = require("../../scripts/lib/patch-report.js");
 const { applySidebarHistoryPatch, matchesSidebarHistoryContract, descriptors } = require("./patch.js");
 
-// Reduced rspack chunk shaped like the signed stable Linux 26.1201 webview:
-// the sidebar selector hard-codes the ChatGPT product source to "all" when
-// Work is visible, derives the conversation filter from it, and publishes
-// both with the Work visibility in its result object.
+// Reduced fixture for the signed stable 26.1204 sidebar and linked-project gate.
 const SIDEBAR = 'sHm2(e,t,n){var o=n("CAPS"),q=n("WORK");' +
-  'let W=function(e,{get:t}){let n=t(o.G,{name:"chatgpt"}),r=n.isCapable||n.isLoading,a=t(q.U,e),s="all";' +
-  '"codex"!==e&&r?a.cloudThreadsAllowed||a.localThreadsAllowed||(s="chatgpt"):s="codex";' +
-  'let l="tasks";a.cloudThreadsAllowed?"all"===s&&(l="all"):l="chats";let u="list";' +
-  'return{source:s,mode:u,workVisibility:a,conversationFilter:l,enabled:"chatgpt"===e}};' +
+  'let W=function(e,{get:t}){let n=t(o.G,{name:"chatgpt"}),r=n.isCapable||n.isLoading,a=t(q.U,e),' +
+  'c="codex"===e&&!t(q.B,e),s="all";c||!r?s="codex":a.cloudThreadsAllowed||a.localThreadsAllowed||(s="chatgpt");' +
+  'let l="tasks";c||t(q.U,"chatgpt").cloudThreadsAllowed?"all"===s&&(l="all"):l="chats";let u="list";' +
+  'return{source:s,mode:u,workVisibility:a,conversationFilter:l,enabled:!c}};' +
   'let X="all";n.d(t,{},{On:W,vs:X})}';
 const chunk = (...modules) => "export const __rspack_esm_id=24191;export const __rspack_esm_ids=[24191];" +
   `export const __webpack_modules__={${modules.join(",")}};`;
@@ -29,15 +26,16 @@ function load(source) {
   const marker = "export const __webpack_modules__=";
   const factories = vm.runInNewContext(`(${source.slice(source.indexOf(marker) + marker.length).replace(/;$/, "")})`);
   const exports = {};
-  const require = Object.assign((id) => ({ CAPS: { G: "caps" }, WORK: { U: "work" } })[id], {
+  const require = Object.assign((id) => ({ CAPS: { G: "caps" }, WORK: { U: "work", B: "sharedSidebar" } })[id], {
     d: (target, _getters, values = {}) => Object.assign(target, values),
   });
   factories.sHm2({}, exports, require);
-  return (product, { capable = true, cloud = true, local = true } = {}) => {
+  return (product, { capable = true, cloud = true, local = true, sharedSidebar = false, chatCloud = cloud } = {}) => {
     const state = exports.On(product, {
-      get: (atom) => (atom === "caps"
+      get: (atom, requestedProduct) => (atom === "caps"
         ? { isCapable: capable, isLoading: false }
-        : { cloudThreadsAllowed: cloud, localThreadsAllowed: local }),
+        : atom === "sharedSidebar" ? sharedSidebar
+          : { cloudThreadsAllowed: requestedProduct === "chatgpt" ? chatCloud : cloud, localThreadsAllowed: local }),
     });
     return [state.source, state.conversationFilter];
   };
@@ -60,7 +58,7 @@ test("the Codex product and other products keep the upstream selector", () => {
   const upstream = load(CURRENT);
   const patched = load(applySidebarHistoryPatch(CURRENT));
   for (const product of ["codex", "chatgpt_work"]) {
-    for (const options of [{}, { cloud: false }, { local: false }, { cloud: false, local: false }, { capable: false }]) {
+    for (const options of [{}, { cloud: false }, { local: false }, { cloud: false, local: false }, { capable: false }, { sharedSidebar: true, chatCloud: false }, { sharedSidebar: true, cloud: false, chatCloud: true }]) {
       assert.deepEqual(patched(product, options), upstream(product, options));
     }
   }
@@ -94,7 +92,8 @@ test("missing, ambiguous, drifted, and partly patched contracts fail closed", ()
       CURRENT.replace("return{source:s,", "return{origin:s,"),
       CURRENT.replace("workVisibility:a", "workVisibility:n"),
       CURRENT.replace("conversationFilter:l", "conversationFilter:u"),
-      applySidebarHistoryPatch(CURRENT).replace('&&"chatgpt"!==s?', "?"),
+      applySidebarHistoryPatch(CURRENT).replace('"chatgpt"===e&&"chatgpt"===s?l="chats":', ""),
+      applySidebarHistoryPatch(CURRENT).replace('if("chatgpt"===e&&"all"===s)s="chatgpt";', ""),
     ]) {
       assert.equal(matchesSidebarHistoryContract(source), false);
       assert.equal(applySidebarHistoryPatch(source), source);

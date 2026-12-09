@@ -19,13 +19,17 @@ const {
   descriptors,
 } = require("./patch.js");
 
-// Current signed shape: the project task sorter compiles its local-only
-// timestamp selector as an inline function expression.
-const comparator =
-  'function(e,t){if("local"===e.kind)return null==e.summary?e.at:"updated_at"===t?e.summary.recencyAt??e.summary.updatedAt:e.summary.createdAt}';
-const currentProjectSource = `function u(e,t){return e.map((e,n)=>({task:e,timestamp:${comparator}(e,t),index:n}))}`;
+// The local row uses the same timestamp selector as the populated
+// conversation resolver; pending rows never call it.
+const currentProjectSource = [
+  'function local(s,t,n){return {kind:"local",key:(0,Y.z3)((0,B.A)(t,n,s.hostId)),at:choose(s,t(F.aG)),summary:s}}',
+  'function pending(n){return {kind:"local",key:n.key,at:n.createdAt,summary:null,pendingThreadStart:n}}',
+  'function resolve(e,t,n){let r=lookup(e,t,e(cache,t));return null==r?0:choose(r,n)}',
+  'function choose(e,t){return finite("updated_at"===t?e.recencyAt??e.updatedAt:e.createdAt,e.createdAt)}',
+  'function finite(e,t){return null!=e&&Number.isFinite(e)?e:null!=t&&Number.isFinite(t)?t:0}',
+].join("");
 const chunk = (body) => "export const __rspack_esm_id=24191;export const __rspack_esm_ids=[24191];" +
-  `export const __webpack_modules__={YZnq(e,t,n){${body}n.d(t,{u:()=>u})}};`;
+  `export const __webpack_modules__={YZnq(e,t,n){${body}n.d(t,{choose:()=>choose})}};`;
 
 function captureWarns(fn) {
   const originalWarn = console.warn;
@@ -48,10 +52,10 @@ function applyPatchTwice(source) {
   return patched;
 }
 
-function timestampFunction(source = currentProjectSource) {
+function timestampFunction(source = currentProjectSource, select = "choose") {
   const patched = applyPatchTwice(source);
   const context = {};
-  vm.runInNewContext(`${patched};globalThis.timestamp=(task,mode)=>u([task],mode)[0].timestamp`, context);
+  vm.runInNewContext(`${patched};globalThis.timestamp=${select}`, context);
   return context.timestamp;
 }
 
@@ -90,75 +94,55 @@ test("feature is disabled until selected", () => {
   });
 });
 
-test("populated local conversations recover Created time from UUIDv7 keys", () => {
+test("populated local summaries recover Created time from UUIDv7 IDs", () => {
   const timestamp = timestampFunction();
-  const older = {
-    key: "local:019e0000-0000-7000-8000-000000000001",
-    kind: "local",
-    at: 900,
-    summary: { recencyAt: 400 },
-  };
-  const newer = {
-    key: "local:019f0000-0000-7000-8000-000000000002",
-    kind: "local",
-    at: 1,
-    summary: { recencyAt: 100 },
-  };
-
+  const older = { conversationId: "019e0000-0000-7000-8000-000000000001", recencyAt: 400 };
+  const newer = { conversationId: "019f0000-0000-7000-8000-000000000002", recencyAt: 100 };
+  assert.equal(timestamp(older, "created_at"), Number.parseInt("019e00000000", 16));
   assert.ok(timestamp(newer, "created_at") > timestamp(older, "created_at"));
   assert.equal(timestamp(older, "updated_at"), 400);
 });
 
-test("explicit, pending, legacy, invalid, and non-local timestamps retain upstream behavior", () => {
+test("explicit timestamps, pending rows and Updated behavior are preserved", () => {
+  const patched = applyPatchTwice(currentProjectSource);
   const timestamp = timestampFunction();
-  const local = {
-    key: "local:019e0000-0000-7000-8000-000000000001",
-    kind: "local",
-    at: 900,
-    summary: { recencyAt: 400, updatedAt: 300 },
-  };
-
-  assert.equal(timestamp({ ...local, summary: { ...local.summary, createdAt: 123 } }, "created_at"), 123);
-  assert.equal(timestamp({ ...local, summary: null }, "created_at"), 900);
-  assert.equal(timestamp({ ...local, key: "local:legacy-id" }, "created_at"), 400);
-  assert.equal(
-    timestamp({ ...local, key: "local:019e0000-0000-7000-7000-000000000001" }, "created_at"),
-    400,
-  );
-  assert.equal(
-    timestamp({ ...local, key: "local:019e0000-0000-7garbage" }, "created_at"),
-    400,
-  );
-
-  const remote = { kind: "remote", task: { created_at: 10, updated_at: 20 } };
-  assert.equal(timestamp(remote, "created_at"), undefined);
-  assert.equal(timestamp(remote, "updated_at"), undefined);
+  const local = { conversationId: "019e0000-0000-7000-8000-000000000001", recencyAt: 400, updatedAt: 300 };
+  assert.equal(timestamp({ ...local, createdAt: 123 }, "created_at"), 123);
+  assert.equal(timestamp({ ...local, createdAt: 123, recencyAt: null, updatedAt: null }, "updated_at"), 123);
+  assert.equal(vm.runInNewContext(`${patched};pending({createdAt:900}).at`), 900);
+  for (const conversationId of ["legacy-id", "019e0000-0000-7000-7000-000000000001", "019e0000-0000-7garbage", null]) {
+    assert.equal(timestamp({ ...local, conversationId }, "created_at"), 400);
+  }
 });
 
-test("semantic comparator matching is independent of minified aliases", () => {
-  const renamed = currentProjectSource
-    .replace("function(e,t){if", "function createdComparator(task,mode){if")
-    .replaceAll("e.summary", "task.summary").replaceAll("e.at", "task.at")
-    .replace('"local"===e.kind', '"local"===task.kind')
-    .replaceAll("===t?", "===mode?");
-  const timestamp = timestampFunction(renamed);
+test("summaries without an ID fall back without disturbing explicit timestamps", () => {
+  const timestamp = timestampFunction();
+  assert.equal(timestamp({ recencyAt: 123, updatedAt: 90 }, "created_at"), 123);
+  assert.equal(timestamp({ updatedAt: 90 }, "created_at"), 90);
+  assert.equal(timestamp({ conversationId: { unexpected: true }, createdAt: 0, updatedAt: 90 }, "created_at"), 0);
+  assert.equal(timestamp({}, "created_at"), 0);
+});
+
+test("semantic matching is independent of minified aliases", () => {
+  const renamed = currentProjectSource.replaceAll("choose", "creationTimestamp")
+    .replaceAll("finite", "useFinite").replaceAll("resolve", "resolveSummary");
+  const timestamp = timestampFunction(renamed, "creationTimestamp");
   assert.equal(
-    timestamp({
-      key: "local:019e0000-0000-7000-8000-000000000001",
-      kind: "local",
-      summary: {},
-    }, "created_at"),
+    timestamp({ conversationId: "019e0000-0000-7000-8000-000000000001" }, "created_at"),
     Number.parseInt("019e00000000", 16),
   );
 });
 
 test("drift and duplicate semantic comparators fail closed byte-identically", () => {
-  const drifted = currentProjectSource.replace("e.at:", "e.pendingWorktree.createdAt:");
+  const patched = applyProjectTaskSortPatch(currentProjectSource);
+  const drifted = currentProjectSource.replace(":e.createdAt,e.createdAt)", ":e.otherAt,e.createdAt)");
   for (const source of [
     drifted,
-    `${currentProjectSource}${currentProjectSource}`,
-    `${currentProjectSource}${drifted}`,
-    `${applyProjectTaskSortPatch(currentProjectSource)}${currentProjectSource}`,
+    currentProjectSource.replace("summary:s}", "summary:n}"),
+    currentProjectSource + currentProjectSource,
+    currentProjectSource + drifted,
+    patched + currentProjectSource,
+    patched.replace("replaceAll", "replace"),
   ]) {
     const { value, warnings } = captureWarns(() => applyProjectTaskSortPatch(source));
     assert.equal(value, source);
@@ -205,4 +189,25 @@ test("descriptor locates one semantic rspack chunk and rejects missing or ambigu
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+
+const signedApp = process.env.CODEX_SIGNED_EXTRACTED_APP;
+test("the signed official webview has one patchable project-task timestamp selector", { skip: signedApp == null }, () => {
+  const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
+  const sources = findWebviewAssetsContaining(signedApp, descriptors[0].assetNeedles)
+    .map(name => fs.readFileSync(path.join(signedApp, "webview", "assets", name), "utf8"))
+    .filter(descriptors[0].assetMatch);
+  assert.equal(sources.length, 1);
+  const [signed] = sources;
+  // The signed renderer projects the live list's source thread ID onto its
+  // summary, and likewise normalizes the source thread ID for catalog rows.
+  const liveProducer = signed.match(/getListSummary\(\w+\)\{[^{}]{0,250}?(\w+)\(\w+,this\.access\.getHostId\(\)\)/);
+  assert.ok(liveProducer, "live list summary producer is missing");
+  const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
+  assert.match(signed, new RegExp(
+    String.raw`function ${escapeRegExp(liveProducer[1])}\(([\w$]+),[\w$]+\)\{return\{conversationId:\1\.id,[^{}]{0,110}createdAt:\1\.createdAt,updatedAt:\1\.updatedAt,recencyAt:\1\.recencyAt,`,
+  ));
+  assert.match(signed, /function [\w$]+\(([\w$]+),[\w$]+\)\{return\{conversationId:\(0,[\w$]+\.[\w$]+\)\(\1\.threadId\),hostId:\1\.hostId,createdAt:1e3\*\1\.sourceCreatedAt,/);
+  assert.notEqual(applyPatchTwice(signed), signed);
 });

@@ -14,6 +14,20 @@ const {
   shortcutContract, patchSource, applyAnnotationSubmit, discoverAnnotationSubmitAssets, validateNativeEditor,
 } = require("./patches/selected-text-annotation-submit.js");
 
+// Keep the frozen behavioral VM excerpt and model the one additional
+// editable-scoped command in the signed 26.1204.51411 shortcut owner.
+const shortcutOwner = official.shortcutOwner.replace('"copyPageLink"===l',
+  '"newPrivatePage"===l||"copyPageLink"===l');
+
+// Adapt the frozen minified capture handler's Enter branch to the verified
+// signed bundle's early guard and precomputed direct/saved mode.
+const annotationKeyDown = official.annotationKeyDown.replace(
+  'let a=e.nativeEvent.composedPath();if("Enter"===e.key&&',
+  'if("Enter"!==e.key)return;let a=e.nativeEvent.composedPath();if(').replace(
+  'if(e.preventDefault(),e.stopPropagation(),e.repeat)return;null!=nH&&ed&&ec?n8("direct","keyboard"):null==nH&&ed?n8(n7,"keyboard"):n8("saved","keyboard")',
+  'e.preventDefault(),e.stopPropagation(),e.repeat||n8(ap,"keyboard")');
+const keyboardMode = 'ac="saved",ap=ed&&(null==nH||ec)&&"saved"===ac?"direct":"saved"';
+
 const enabledContext = { feature: { settings: { tweaks: { selection: { annotationSubmit: { enabled: true } } } } } };
 
 class Element {
@@ -90,7 +104,7 @@ function nativeHandlers(source, eventState, { mode = "create", storedBody, draft
     official.updateAnnotation, official.collectComposerContext,
     `var n={nl:(${official.commentSubmission}),FJ:(${official.designEditorOpen})};`,
     `c.R=(${official.resolveCommentSubmission});`,
-    `var annotationKeyDown=${official.annotationKeyDown};`].join("\n"), context);
+    `var ${keyboardMode};var annotationKeyDown=${annotationKeyDown};`].join("\n"), context);
   const callbacks = context.iQ({ focusComposer() {}, onDirectSubmit: (request) => {
     assert.equal(request.isCurrent(), true);
     sent.push({ type: "annotation", annotation: request.annotation });
@@ -112,9 +126,10 @@ const editorModule = 'Edit(e,t,r){var a=r("ABep"),u=r("Card");function f(e){let{
   '{id:"selectedTextAnnotationEditor.noteAriaLabel",defaultMessage:"Note"}),w=(0,a.jsx)(u.s,{inputAriaLabel:b,' +
   'keyboardEventTarget:window,onDirectSubmit:T});return(0,a.jsxs)("div",{"data-selected-text-annotation-editor":!0,' +
   'children:[w]})}r.d(t,{x:()=>f})}';
-const cardModule = `Card(e,t,r){r.d(t,{s:()=>tq});function tq(){return{onKeyDownCapture:${official.annotationKeyDown}}}}`;
+const cardModule = `Card:(function(e,t,r){r.d(t,{s:()=>tq});function tq(e){` +
+  `let{onDirectSubmit:U}=e,${keyboardMode};${official.submitComment}return{onKeyDownCapture:${annotationKeyDown}}}})`;
 
-function appFixture(t, source = official.shortcutOwner) {
+function appFixture(t, source = shortcutOwner) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "annotation-submit-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const assets = path.join(root, "webview", "assets");
@@ -128,7 +143,7 @@ function appFixture(t, source = official.shortcutOwner) {
   return { root, assets, target, ownerChunk };
 }
 
-const currentShortcutSource = official.shortcutOwner
+const currentShortcutSource = shortcutOwner
   .replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "((0,lo.W7)(l,e))&&(e.preventDefault(),");
 
 function withWarnings(callback) {
@@ -150,7 +165,7 @@ test("annotation submit is independently disabled by default and honors a disabl
 });
 
 test("patch discovers renamed native symbols, preserves registration and memo slots, and is idempotent", () => {
-  const renamed = official.shortcutOwner.replace(/\b(lh|lc|la|lo|li|l|s|e)\b/gu, (name) => `renamed_${name}`);
+  const renamed = shortcutOwner.replace(/\b(lh|lc|la|lo|li|l|s|e)\b/gu, (name) => `renamed_${name}`);
   const patched = patchSource(renamed);
   assert.equal(shortcutContract(patched).state, "applied");
   assert.equal(patchSource(patched), patched);
@@ -159,14 +174,14 @@ test("patch discovers renamed native symbols, preserves registration and memo sl
 });
 
 test("patch accepts the current shortcut target normalization and grouped dispatch", () => {
-  assert.notEqual(currentShortcutSource, official.shortcutOwner);
+  assert.notEqual(currentShortcutSource, shortcutOwner);
   const patched = patchSource(currentShortcutSource);
   assert.equal(shortcutContract(patched).state, "applied");
   assert.equal(patchSource(patched), patched);
 });
 
 test("unpatched capture handler reproduces loss of the initial unsaved annotation body", async () => {
-  const native = nativeHandlers(official.shortcutOwner, eventFixture());
+  const native = nativeHandlers(shortcutOwner, eventFixture());
   native.dispatch();
   await Promise.all(native.jobs);
   assert.equal(native.generalCalls, 1);
@@ -178,7 +193,7 @@ test("unpatched capture handler reproduces loss of the initial unsaved annotatio
 
 test("Ctrl+Enter sends the current native annotation body in create and edit modes", async () => {
   for (const mode of ["create", "edit"]) {
-    const native = nativeHandlers(patchSource(official.shortcutOwner), eventFixture(), { mode, storedBody: "旧批注", draft: "  新批注  " });
+    const native = nativeHandlers(patchSource(shortcutOwner), eventFixture(), { mode, storedBody: "旧批注", draft: "  新批注  " });
     native.dispatch();
     await Promise.all(native.jobs);
     assert.equal(native.generalCalls, 0);
@@ -192,7 +207,7 @@ test("Ctrl+Enter sends the current native annotation body in create and edit mod
 
 test("all regular composer send commands yield Ctrl+Enter inside the annotation editor", async () => {
   for (const command of ["composer.submit", "composer.submitInBackground", "composer.steer", "composer.queue"]) {
-    const native = nativeHandlers(patchSource(official.shortcutOwner), eventFixture(), { command });
+    const native = nativeHandlers(patchSource(shortcutOwner), eventFixture(), { command });
     native.dispatch();
     await Promise.all(native.jobs);
     assert.equal(native.generalCalls, 0);
@@ -207,7 +222,7 @@ test("ordinary composer Ctrl+Enter still sends when an annotation editor exists 
   eventState.event.target = normalInput;
   eventState.event.composedPath = () => [normalInput];
   eventState.document.activeElement = normalInput;
-  const native = nativeHandlers(patchSource(official.shortcutOwner), eventState);
+  const native = nativeHandlers(patchSource(shortcutOwner), eventState);
   native.dispatch();
   await Promise.all(native.jobs);
   assert.equal(native.generalCalls, 1);
@@ -216,7 +231,7 @@ test("ordinary composer Ctrl+Enter still sends when an annotation editor exists 
 
 test("native composition and key-repeat guards prevent both annotation and ordinary sends", () => {
   for (const overrides of [{ repeat: true }, { nativeEvent: { isComposing: true } }]) {
-    const native = nativeHandlers(patchSource(official.shortcutOwner), eventFixture(overrides));
+    const native = nativeHandlers(patchSource(shortcutOwner), eventFixture(overrides));
     native.dispatch();
     assert.equal(native.generalCalls, 0);
     assert.equal(native.sent.length, 0);
@@ -237,7 +252,7 @@ test("scope matching handles retargeted events and Cmd+Enter without changing un
 
 test("patched capture handler preserves unrelated shortcut dispatch and modified Enter behavior", async () => {
   for (const options of [{ command: "artifact.sendAnnotations" }, { overrides: { altKey: true } }, { overrides: { shiftKey: true } }]) {
-    const native = nativeHandlers(patchSource(official.shortcutOwner), eventFixture(options.overrides), options);
+    const native = nativeHandlers(patchSource(shortcutOwner), eventFixture(options.overrides), options);
     native.dispatch();
     await Promise.all(native.jobs);
     assert.equal(native.generalCalls, 1);
@@ -246,26 +261,27 @@ test("patched capture handler preserves unrelated shortcut dispatch and modified
 });
 
 test("missing, ambiguous, changed, and partially patched contracts leave assets unchanged", (t) => {
-  const patched = patchSource(official.shortcutOwner);
+  const patched = patchSource(shortcutOwner);
   const handler = "s=e=>{let t=e.target instanceof Element?e.target:null;if(e.defaultPrevented)return;";
   for (const source of [
-    official.shortcutOwner.replace("clearAllUnreads", "renamedCommand"),
-    official.shortcutOwner + official.shortcutOwner,
-    official.shortcutOwner.replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "(0,lo.W7)(l,e)&&(e.stopPropagation(),"),
-    official.shortcutOwner.replace("onKeyDown:s}", "onKeyDown:otherHandler}"),
+    shortcutOwner.replace("clearAllUnreads", "renamedCommand"),
+    shortcutOwner.replace('"newPrivatePage"===l||', ""),
+    shortcutOwner + shortcutOwner,
+    shortcutOwner.replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "(0,lo.W7)(l,e)&&(e.stopPropagation(),"),
+    shortcutOwner.replace("onKeyDown:s}", "onKeyDown:otherHandler}"),
     // Retired handler preambles are no longer accepted.
-    official.shortcutOwner.replace(handler,
+    shortcutOwner.replace(handler,
       "s=e=>{if(e.target instanceof Element&&e.target,e.defaultPrevented)return;"),
-    official.shortcutOwner.replace(handler,
+    shortcutOwner.replace(handler,
       "s=e=>{let t=e.target instanceof Element?e.target:null;if(!e.defaultPrevented)return;"),
     // Retired template-literal command comparisons are no longer accepted.
-    official.shortcutOwner.replace('"focusPageBlockControls"===l', "l===`focusPageBlockControls`"),
-    official.shortcutOwner.replace("id:l,accelerator:", "id:otherCommand,accelerator:"),
-    official.shortcutOwner + `/*${RUNTIME_MARKER}*/`,
+    shortcutOwner.replace('"focusPageBlockControls"===l', "l===`focusPageBlockControls`"),
+    shortcutOwner.replace("id:l,accelerator:", "id:otherCommand,accelerator:"),
+    shortcutOwner + `/*${RUNTIME_MARKER}*/`,
     patched.replace("return withinEditor(event.target)", "return false&&withinEditor(event.target)"),
     patched.replace(`if(${GUARD_NAME}(l,e))return;`, ""),
   ]) {
-    assert.notEqual(source, official.shortcutOwner);
+    assert.notEqual(source, shortcutOwner);
     const app = appFixture(t, source);
     const result = withWarnings(() => applyAnnotationSubmit(app.root, enabledContext));
     assert.equal(result.result.changed, 0);
@@ -304,7 +320,10 @@ test("missing or changed native annotation scope and Ctrl+Enter handling reject 
     (app) => fs.unlinkSync(card(app)),
     (app) => rewrite(card(app), "r.d(t,{s:()=>tq})", "r.d(t,{other:()=>tq})"),
     (app) => rewrite(card(app), "e.ctrlKey", "e.changedModifier"),
-    (app) => rewrite(card(app), 'n8("direct","keyboard")', 'n8("saved","keyboard")'),
+    (app) => rewrite(card(app), 'n8(ap,"keyboard")', 'n8(ac,"keyboard")'),
+    (app) => rewrite(card(app), '"saved"===ac?"direct":"saved"', '"saved"===ac?"saved":"saved"'),
+    (app) => rewrite(card(app), 'case"submit":"direct"===e?U(n.payload)', 'case"submit":"direct"===e?W(n.payload)'),
+    (app) => rewrite(card(app), '}})};', '}}};'),
     (app) => rewrite(card(app), "if(e.defaultPrevented||e.nativeEvent.isComposing)return;", "if(e.defaultPrevented)return;"),
     (app) => fs.copyFileSync(editor(app), path.join(app.assets, "async", "100006.0000000006.js")),
   ]) {
@@ -329,7 +348,7 @@ test("enabled patch changes one asset once and can coexist with another appended
 // The behavioral tests above run frozen excerpts of the native shortcut and
 // annotation code. Minified names and rspack chunk boundaries change every
 // upstream release, so this signed test checks the semantic contract instead:
-// the same discovery the patch uses must find exactly one shortcut owner and
+// the same discovery the patch uses must find the complete shortcut owner set and
 // one native editor -> card linkage in the current official ASAR, and the
 // patch must apply once and validate.
 test("current official ASAR exposes a coherent native shortcut owner set and accepts the patch", {

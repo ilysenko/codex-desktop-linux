@@ -63,12 +63,12 @@ function runtimeFixture(replace = (source) => source) {
 }
 
 const overlayModule = 'overlay(e,t,n){n.d(t,{O:()=>S});var i=n("jsx"),r=n("memo"),l=n("store"),p=n("scopes"),' +
-  'm=n("toolbar"),u=n("zoom"),y=n("annotations");function w(e){let t,n,o,a,u,f=(0,r.c)(18),{actions:m,' +
+  'm=n("toolbar"),u=n("zoom"),y=n("annotations");function w(e){let t,n,o,a,u,f=(0,r.c)(19),{actions:m,' +
   'canOpenSideChat:b,scopeToThread:w,targetSelector:I}=e,S=(0,l.gh)(p.PR);f[2]!==S?(n=(0,p.ah)(S),f[2]=S,f[3]=n):' +
   'n=f[3];let _=n;f[4]!==S?(o=(e,t,n)=>(0,y.vo)(S,e,t,n),f[4]=S,f[7]=o):o=f[7];let R=b?m.onOpenSideChat:void 0;' +
-  'return f[8]!==w?(a=w?[]:void 0,f[8]=w,f[12]=a):a=f[12],f[13]!==o||f[14]!==R||f[15]!==a||f[16]!==I?(u=(0,i.jsx)(x,' +
-  '{onAddResponseTextAnnotation:o,onOpenSideChat:R,targetContainerRefs:a,targetSelector:I}),f[13]=o,f[14]=R,f[15]=a,' +
-  'f[16]=I,f[17]=u):u=f[17],u}function x(e){let t,n,o=(0,r.c)(8),{onAddResponseTextAnnotation:a,onOpenSideChat:l,' +
+  'return f[9]!==w?(a=w?[]:void 0,f[9]=w,f[13]=a):a=f[13],f[14]!==o||f[15]!==R||f[16]!==a||f[17]!==I?(u=(0,i.jsx)(x,' +
+  '{onAddResponseTextAnnotation:o,onOpenSideChat:R,targetContainerRefs:a,targetSelector:I}),f[14]=o,f[15]=R,f[16]=a,' +
+  'f[17]=I,f[18]=u):u=f[18],u}function x(e){let t,n,o=(0,r.c)(8),{onAddResponseTextAnnotation:a,onOpenSideChat:l,' +
   'targetContainerRefs:s,targetSelector:c}=e,d=(0,u.dz)();return null==a&&null==l?null:(o[0]!==a||o[1]!==l||' +
   'o[2]!==d?(t=(e,t)=>{let{portalTarget:n,rect:r,selectedText:o,selectionRange:s,target:c}=e,u=(0,y.eM)(c,s,o);' +
   'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,selectionRange:s,onAddSelectedText:null==u||' +
@@ -193,7 +193,7 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
   ];
   const overlayVariants = [
     (source) => source.replace("onAddResponseTextAnnotation:o", "onAddResponseTextAnnotationChanged:o"),
-    (source) => source.replace("f=(0,r.c)(18)", "f=(0,r.c)(22)"),
+    (source) => source.replace("f=(0,r.c)(19)", "f=(0,r.c)(22)"),
     (source) => source.replace("o=(0,r.c)(8)", "o=(0,r.c)(9)"),
     (source) => source.replace('id:"selectedTextOverlay.moreDetails"', 'id:"selectedTextOverlay.moreDetailsChanged"'),
     (source) => source.replace("{onMoreDetails:C,", "{"),
@@ -248,13 +248,13 @@ test("independently minified overlay copies in several chunks are all patched", 
 
 test("already-patched validation rejects every incomplete or edited insertion byte-identically", (t) => {
   const corruptions = [
-    ["overlay", "f[19]=_,", "f[19]=broken,"],
-    ["overlay", "f[23]!==codexLinuxMoreDetails", "f[23]!==broken"],
+    ["overlay", "f[20]=_,", "f[20]=broken,"],
+    ["overlay", "f[24]!==codexLinuxMoreDetails", "f[24]!==broken"],
     ["overlay", "{/*codex-linux-selected-text-more-details:+*/onMoreDetails:codexLinuxMoreDetails,",
       "{/*codex-linux-selected-text-more-details:+*/"],
     ["overlay", "&&null==codexLinuxMoreDetails", "&&null==broken"],
     ["overlay", "o[8]=codexLinuxMoreDetails,", ""],
-    ["overlay", "~18*/24", "~18*/25"],
+    ["overlay", "~19*/25", "~19*/26"],
     ["overlay", 'n("intl")', 'n("other")'],
     ["runtime", 'codexLinuxSelectedTextQuickChatRequire("composer").ch', 'codexLinuxSelectedTextQuickChatRequire("composer").other'],
     ["runtime", '"stream-data",', '"stream-data-changed",'],

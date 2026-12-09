@@ -138,7 +138,7 @@ test("remote mobile README assigns every descriptor to one control topology", ()
   assert.match(readme, /service-owned auto-connect choices/);
 });
 
-// Mirrors the rspack/SWC-minified 26.1201 main-process provider: a base class
+// Mirrors the rspack/SWC-minified 26.1204 main-process provider: a base class
 // routes every method through getAddon() and signBytes() and also backs the
 // Mac installation ID store; its separately declared subclass inlines the
 // signing payload serializer, validated by module-level helpers.
@@ -146,8 +146,9 @@ function syntheticDeviceKeyProvider({ digestValidator, noncePattern, nonceValida
   const base = `${provider}Base`;
   return [
     `let ${requireVar}=(0,b.createRequire)(__filename),${provider}Schema={parse:e=>e};`,
+    `function ${provider}Load(e){if(null==e)throw Error("Device keys require resourcesPath");return ${requireVar}((0,${pathAlias}.join)(e,"native","remote-control-device-key.node"))}`,
     `class ${base}{resourcesPath;addon=null;constructor(e){this.resourcesPath=e}createDeviceKey(e){return this.getAddon().createDeviceKey(e??"hardware_only")}deleteDeviceKey(e){return this.getAddon().deleteDeviceKey(e)}getDeviceKeyPublic(e){return this.getAddon().getDeviceKeyPublic(e)}getOrCreateMacInstallationId(e,t){let r=this.getAddon().getOrCreateMacInstallationId;if(null==r)throw Error("Mac installation ID storage is unavailable");return r(e,t)}signBytes(e,t){return this.getAddon().signDeviceKey(e,t)}`,
-    `getAddon(){return null==this.addon&&(this.addon=${provider}Schema.parse(function(e){if(null==e)throw Error("Device keys require resourcesPath");return ${requireVar}((0,${pathAlias}.join)(e,"native","remote-control-device-key.node"))}(this.resourcesPath))),this.addon}}`,
+    `getAddon(){return null==this.addon&&(this.addon=${provider}Schema.parse(${provider}Load(this.resourcesPath))),this.addon}}`,
     `class ${provider}Installation{constructor(e){this.keychain="darwin"===process.platform?new ${base}(e.resourcesPath):null}}`,
     `let ${noncePattern}=/^[A-Za-z0-9_-]+$/u;class ${provider} extends ${base}{async signDeviceKey(e,t){var r;let n=(r=t,Buffer.from(JSON.stringify({domain:"codex-device-key-sign-payload/v1",payload:function(e){switch(e.type){case"remoteControlClientConnection":if(${nonceValidator}(e.nonce),"remote_control_client_websocket"!==e.audience)throw Error("Invalid remote-control device-key connection audience");if(1!==e.scopes.length||"remote_control_controller_websocket"!==e.scopes[0])throw Error("Invalid remote-control device-key connection scopes");return ${digestValidator}(e.tokenSha256Base64url),{accountUserId:e.accountUserId,audience:e.audience,clientId:e.clientId,nonce:e.nonce,scopes:e.scopes,sessionId:e.sessionId,targetOrigin:e.targetOrigin,targetPath:e.targetPath,tokenExpiresAt:e.tokenExpiresAt,tokenSha256Base64url:e.tokenSha256Base64url,type:e.type};case"remoteControlClientEnrollment":if(${nonceValidator}(e.nonce),"remote_control_client_enrollment"!==e.audience)throw Error("Invalid remote-control device-key enrollment audience");return ${digestValidator}(e.deviceIdentitySha256Base64url),{accountUserId:e.accountUserId,audience:e.audience,challengeExpiresAt:e.challengeExpiresAt,challengeId:e.challengeId,clientId:e.clientId,deviceIdentitySha256Base64url:e.deviceIdentitySha256Base64url,nonce:e.nonce,targetOrigin:e.targetOrigin,targetPath:e.targetPath,type:e.type}}}(r)}),"utf8"));return{...await this.signBytes(e,n),signedPayloadBase64:n.toString("base64")}}}`,
     `function ${nonceValidator}(e){if(!${noncePattern}.test(e)||Buffer.from(e,"base64url").length<32)throw Error("Invalid remote-control device-key nonce")}`,
@@ -285,7 +286,7 @@ function syntheticRecoverableErrorPredicateBundle() {
 
 // The remote-control loader gate module of the signed webview chunk.
 function syntheticRemoteConnectionVisibilityBundle() {
-  return rspackChunk(24191, 'PIwo(e,t,n){var o=n("statsig");let d={key:"features.remote_connections"};function c(){return!0}function p(){return(0,o.Zj)("1042620455")}function h(){return[]}n.d(t,{Ik:()=>c,mC:()=>p,mw:()=>h})}');
+  return rspackChunk(24191, 'PIwo(e,t,n){var o=n("statsig");let d="unrelated-hook";function state(n,get,r){let i=get(o.JW,"4114442250");return!function(e,t){if(!0===e?.["features.remote_connections"])return!0;let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}(n?.config,i)?r?"loading":"disabled":"enabled"}n.d(t,{},{gi:state,i2:d,mC:function(){return(0,o.Zj)(d)}})}');
 }
 
 // The main-process experimental feature enablement sync of the signed chunk.
@@ -413,16 +414,10 @@ function loadRevokeSettings(patched, data) {
   return { handler, query, writes };
 }
 
-// The outbound tab gate of the remote connections settings tab list: the
-// hide gate id is imported from the module that also supplies the slingshot gate.
+// Navigation and settings now share a single selector, with separate
+// connection availability and outbound rollout checks.
 function syntheticOutboundTabGateBundle() {
-  return 'function Uo(e){let t=(0,a.tR)(e(l.V,{enabled:!1}).data?.platform),n=e(d.h9),s=null!=n&&(0,h.Zi)({remoteControlConnectionsState:n,slingshotEnabled:e(c.P,m.i2)}),o=[];if(o.push(x("ssh",t)),(e(d.K)?.length??0)>0&&o.push(x("wsl",t)),s&&!e(c.P,m.K0)&&o.push(x("access-other-devices",t)),s&&1){o.push(x("control-this-mac",t))}return o}';
-}
-
-// The Connections settings page keeps its own negated outbound hide gate. Its
-// tab list and both "Control other devices" panels read that local gate.
-function syntheticOutboundSettingsGateBundle() {
-  return 'function Ws(tT,nX,ss,ed){let nk=0,n$=!tT,nW=null==nX,n0=n$&&(nX||!1),n1=nX&&!0,t_=[],tt;if(t_[203]!==n0||t_[204]!==n1){let e=[];n1&&e.push("control-this-mac"),n0&&e.push("access-other-devices"),e.push("ssh"),tt=e}let tm=n$&&"access-other-devices"===ss&&ed?"devices":null,tg=n$&&"access-other-devices"===ss&&!ed?"authorize":null;return[tt,tm,tg]}';
+  return 'function Uo(e,{get:t}){let n="enabled"===t(u.gi),s=n&&(0,m.Z)({remoteControlConnectionsState:t(d.h9),slingshotEnabled:t(r.JW,u.i2)}),o="page"===e?r.JW:c.P,a=[];return s&&a.push("control-this-mac"),(s||0)&&!t(o,u.K0)&&a.push("access-other-devices"),n&&a.push("ssh"),a}';
 }
 
 function syntheticCurrentAppServerManagerSignalsBundle() {
@@ -1073,7 +1068,7 @@ function writeRspackRemoteMobileApp(tempApp, overrides = {}) {
     visibility: syntheticCurrentUsePluginVisibilityBundle(),
     visibilityCopy: syntheticCurrentUsePluginVisibilityBundle().replace("slingshotEnabled:t}){return t&&", "slingshotEnabled:n}){return n&&"),
     settings: syntheticCurrentRevokeSetupResetBundle() + syntheticRemoteConnectionsSettingsCopyBundle() +
-      syntheticOutboundTabGateBundle() + syntheticOutboundSettingsGateBundle() + syntheticCurrentSettingsRefreshBundle(),
+      syntheticOutboundTabGateBundle() + syntheticCurrentSettingsRefreshBundle(),
     mobileSetup: syntheticMobileSetupDialogCopyBundle() + syntheticMobileSetupDialogComputerUseBundle(),
     bridge: syntheticCurrentAppMainEnablementBridgeBundle(),
     activeStatus: syntheticAppMainActiveStatusBundle(),
@@ -1122,7 +1117,7 @@ test("remote mobile control feature exposes opt-in main-bundle and webview patch
       "linux-remote-control-visibility": syntheticCurrentUsePluginVisibilityBundle(),
       "linux-remote-control-copy": syntheticMobileSetupDialogCopyBundle(),
       "linux-remote-control-settings-ux":
-        syntheticOutboundTabGateBundle() + syntheticOutboundSettingsGateBundle() + syntheticCurrentSettingsRefreshBundle(),
+        syntheticOutboundTabGateBundle() + syntheticCurrentSettingsRefreshBundle(),
       "linux-remote-control-client-revoke-setup-reset": syntheticCurrentRevokeSetupResetBundle(),
       "linux-remote-connections-refresh": syntheticCurrentSettingsRefreshBundle(),
       "linux-remote-mobile-reasoning-summary-none": syntheticCurrentReasoningSummaryTurnStartBundle(),
@@ -1438,7 +1433,7 @@ test("Linux remote-control device-key patch rejects ambiguous and unrelated anch
       '"codex-device-key-sign-payload/v1"',
       '"other-sign-payload/v1"',
     ),
-    "provider in expression position": source.replace("};class wVBase{", "},X=class wVBase{"),
+    "provider in expression position": source.replace("}class wVBase{", "},X=class wVBase{"),
     "provider signs without the base addon route": source.replace(
       "signBytes(e,t){return this.getAddon().signDeviceKey(e,t)}",
       "signBytes(e,t){return nativeSign(e,t)}",
@@ -2069,21 +2064,23 @@ test("Linux remote-control load gate enables remote-control environment loading"
   const patched = applyLinuxRemoteControlLoadGatePatch(source);
 
   assert.notEqual(patched, source);
-  assert.match(patched, /function p\(\)\{return codexLinuxRemoteControlLoadGateEnabled\(\)\|\|\(0,o\.Zj\)\("1042620455"\)\}function codexLinuxRemoteControlLoadGateEnabled\(\)\{/);
+  assert.match(patched, /return!function\(e,t\)\{\/\*codexLinuxRemoteControlLoadGateEnabled\*\//);
   assert.equal(applyLinuxRemoteControlLoadGatePatch(patched), patched);
-  const gates = [];
   for (const userAgent of ["X11; Linux x86_64", "Macintosh"]) {
-    const { mC } = loadRspackModule(patched, "PIwo", { statsig: { Zj: (gate) => { gates.push(gate); return false; } } }, { navigator: { userAgent } });
-    assert.equal(mC(), userAgent.includes("Linux"));
+    const { mC, gi } = loadRspackModule(patched, "PIwo", { statsig: { Zj: () => false } }, { navigator: { userAgent } });
+    assert.equal(mC(), false, "leave the separate Statsig hook unchanged");
+    assert.equal(gi(undefined, () => false, false), userAgent.includes("Linux") ? "enabled" : "disabled");
+    assert.equal(gi(undefined, () => false, true), userAgent.includes("Linux") ? "enabled" : "loading");
+    assert.equal(gi({ config: { features: { remote_connections: true } } }, () => false, false), "enabled");
   }
-  assert.deepEqual(gates, ["1042620455"]);
 });
 
 test("Linux remote-control load gate rejects non-current and ambiguous shapes", () => {
   const current = syntheticRemoteConnectionVisibilityBundle();
   for (const source of [
     "function f(){return c(`1042620455`)}",
-    current.replace('function p(){return(0,o.Zj)("1042620455")}', 'function p(){return(0,o.Zj)("1042620455")}function q(){return(0,o.Zj)("1042620455")}'),
+    current.replace('?r?"loading":"disabled":"enabled"', '?r?"loading":"disabled":"unavailable"'),
+    current + current,
   ]) {
     const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlLoadGatePatch(source));
     assert.equal(result, source);
@@ -2205,7 +2202,7 @@ test("Linux remote-control settings UX preserves the retired upstream SSH instal
   const retiredInstallAction =
     "function ro({action:e,disabled:t,hostId:n,onAuthenticate:r,onReconnect:i,onRestart:a}){if(e==null)return null;switch(e.kind){case`install-codex`:return null;case`login`:return{label:e.label,onClick:()=>r(n)};case`restart`:return{label:e.label,onClick:a};case`reconnect`:return{label:e.label,onClick:i};case`settings`:return null}}";
   const source = syntheticRemoteConnectionsSettingsCopyBundle() + retiredInstallAction;
-  const patched = applyLinuxRemoteControlSettingsUxPatch(source);
+  const patched = applyLinuxRemoteControlCopyPatch(source);
 
   assert.notEqual(patched, source);
   assert.match(patched, /case`install-codex`:return null/);
@@ -2216,90 +2213,66 @@ test("Linux remote-control settings UX preserves the retired upstream SSH instal
   assert.match(patched, /SSH connections from this Linux desktop/);
   assert.doesNotMatch(patched, /Control this Mac/);
   assert.doesNotMatch(patched, /this Mac/);
-  assert.equal(applyLinuxRemoteControlSettingsUxPatch(patched), patched);
+  assert.equal(applyLinuxRemoteControlCopyPatch(patched), patched);
 });
 
-test("Linux remote-control settings UX patch bypasses outbound tab hide gate on Linux", () => {
-  const source = [
-    "function $n(e,t){return e.displayName.localeCompare(t.displayName)}",
-    syntheticOutboundTabGateBundle(),
-  ].join("");
+test("Linux remote-control tab selector preserves connection eligibility and non-Linux rollout", () => {
+  const source = syntheticOutboundTabGateBundle();
   const patched = applyLinuxRemoteControlSettingsUxPatch(source);
-
   assert.notEqual(patched, source);
-  assert.match(patched, /s&&\/\*codexLinuxRemoteControlOutboundTabGate\*\/\(typeof navigator!=`undefined`&&navigator\.userAgent\.includes\(`Linux`\)\|\|!e\(c\.P,m\.K0\)\)&&o\.push\(x\("access-other-devices",t\)\)/);
-  assert.doesNotMatch(patched, /s&&!e\(c\.P,m\.K0\)/);
   assert.equal(applyLinuxRemoteControlSettingsUxPatch(patched), patched);
+  assert.match(patched, /codexLinuxRemoteControlOutboundTabGate/);
 
-  for (const [userAgent, expected] of [["Linux", true], ["Macintosh", false]]) {
+  const render = (userAgent, available, hidden) => {
     const context = {
-      a: { tR: (platform) => platform },
-      c: { P: "gate" },
-      d: { h9: "connections", K: "wsl" },
-      h: { Zi: () => true },
-      l: { V: "platform" },
-      m: { i2: "slingshot", K0: "hide-outbound" },
       navigator: { userAgent },
-      x: (route) => route,
+      u: { gi: "enabled", i2: "slingshot", K0: "hide" },
+      d: { h9: "connections" }, r: { JW: "page" }, c: { P: "sidebar" },
+      m: { Z: ({ remoteControlConnectionsState }) => remoteControlConnectionsState.available },
+      get: (name, gate) => gate === "hide" ? hidden : name === "enabled" ? "enabled" : { available },
     };
-    // The hide gate is on: only the Linux bypass adds the outbound tab.
-    const atoms = { platform: { data: { platform: "linux" } }, connections: {}, wsl: [] };
-    context.get = (atom, gate) => atom === "gate" ? gate === "hide-outbound" : atoms[atom];
-    vm.runInNewContext(`${patched};globalThis.__tabs=Uo(get);`, context);
-    assert.equal(context.__tabs.includes("access-other-devices"), expected, userAgent);
+    return vm.runInNewContext(`${patched};Uo("page",{get})`, context).includes("access-other-devices");
+  };
+  assert.equal(render("Linux", true, true), true);
+  assert.equal(render("Linux", false, true), false);
+  assert.equal(render("Macintosh", true, true), false);
+  assert.equal(render("Macintosh", true, false), true);
+});
+
+test("Linux Connections stays available with a closed rollout but not without outbound access", () => {
+  const loader = applyLinuxRemoteControlLoadGatePatch(syntheticRemoteConnectionVisibilityBundle());
+  const tabs = applyLinuxRemoteControlSettingsUxPatch(syntheticOutboundTabGateBundle());
+  for (const [userAgent, accessRequired, expected] of [
+    ["Linux", false, true], ["Linux", true, false], ["Macintosh", false, false],
+  ]) {
+    const navigator = { userAgent };
+    const { gi } = loadRspackModule(loader, "PIwo", { statsig: { Zj: () => false } }, { navigator });
+    const context = {
+      navigator,
+      u: { gi: "enabled", i2: "slingshot", K0: "hide" },
+      d: { h9: "connections" }, r: { JW: "page" }, c: { P: "sidebar" },
+      m: { Z: ({ remoteControlConnectionsState }) => !remoteControlConnectionsState.accessRequired },
+      get: (name, gate) => gate === "hide" ? true : name === "enabled" ? gi(undefined, () => false, false) : { accessRequired },
+    };
+    for (const owner of ["page", "sidebar"]) {
+      const haveTab = vm.runInNewContext(`${tabs};Uo(${JSON.stringify(owner)},{get})`, context).includes("access-other-devices");
+      assert.equal(haveTab, expected, `${userAgent} ${owner} accessRequired=${accessRequired}`);
+    }
   }
 });
 
-test("Linux remote-control settings UX patch warns when the outbound tab gate drifts", () => {
-  const fixture = syntheticOutboundTabGateBundle();
-  for (const source of [
-    fixture.replace("s&&!e(c.P,m.K0)", "s&&!e(c.P,other.K0)"),
-    fixture.replace("slingshotEnabled:", "slingshotGate:"),
-    fixture + fixture,
+test("Linux remote-control settings UX fails closed when tab eligibility drifts", () => {
+  const source = syntheticOutboundTabGateBundle();
+  for (const drifted of [
+    source.replace("!t(o,u.K0)", "!t(o,other.K0)"),
+    source.replace("slingshotEnabled:", "slingshotGate:"),
+    source + source,
+    "/*codexLinuxRemoteControlOutboundTabGate*/" + source,
+    applyLinuxRemoteControlSettingsUxPatch(source).replace('||!t(o,u.K0)', '||!t(o,other.K0)'),
   ]) {
-    assert.notEqual(source, fixture);
-    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-    assert.equal(result, source);
+    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(drifted));
+    assert.equal(result, drifted);
     assert.ok(warnings.some((warning) => warning.includes("unique remote-control outbound tab gate")));
-  }
-});
-
-test("Linux remote-control settings UX patch keeps the outbound settings tab and panels on Linux", () => {
-  const source = syntheticOutboundSettingsGateBundle();
-  const { result: patched, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-
-  assert.deepEqual(warnings.filter((warning) => warning.includes("outbound settings gate")), []);
-  assert.match(patched, /,n\$=\/\*codexLinuxRemoteControlOutboundSettingsGate\*\/\(typeof navigator!="undefined"&&navigator\.userAgent\.includes\("Linux"\)\|\|!tT\),/);
-  assert.equal(captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(patched)).result, patched);
-
-  // The hide gate is on (tT): only the Linux bypass shows the outbound tab,
-  // and the panels still follow the connection state and authorization.
-  const render = (userAgent, hidden, connected, authorized) =>
-    vm.runInNewContext(
-      `${patched};JSON.stringify(Ws(${hidden},${connected},"access-other-devices",${authorized}))`,
-      { navigator: { userAgent } },
-    );
-  assert.equal(render("Linux", true, true, true), '[["control-this-mac","access-other-devices","ssh"],"devices",null]');
-  assert.equal(render("Linux", true, true, false), '[["control-this-mac","access-other-devices","ssh"],null,"authorize"]');
-  assert.equal(render("Linux", true, false, true), '[["ssh"],"devices",null]');
-  assert.equal(render("Macintosh", true, true, true), '[["control-this-mac","ssh"],null,null]');
-  assert.equal(render("Macintosh", false, true, true), '[["control-this-mac","access-other-devices","ssh"],"devices",null]');
-});
-
-test("Linux remote-control settings UX patch warns when the outbound settings gate drifts", () => {
-  const fixture = syntheticOutboundSettingsGateBundle();
-  for (const source of [
-    fixture.replace(',tg=n$&&"access-other-devices"===ss&&!ed?"authorize":null', ""),
-    fixture.replace('&&!ed?"authorize"', '&&ed?"authorize"'),
-    fixture.replace("n0=n$&&(nX||!1)", "n0=nX"),
-    fixture.replace('n0&&e.push("access-other-devices")', 'e.push("access-other-devices")'),
-    fixture.replace("n$=!tT", "n$=tT"),
-    fixture + fixture,
-  ]) {
-    assert.notEqual(source, fixture);
-    const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
-    assert.doesNotMatch(result, /codexLinuxRemoteControlOutboundSettingsGate/);
-    assert.ok(warnings.some((warning) => warning.includes("unique remote-control outbound settings gate")));
   }
 });
 
@@ -2656,9 +2629,8 @@ test("Linux remote-control status wait rejects duplicate, missing, and partial t
 });
 
 test("Linux remote-control settings UX patch does not require retired SSH installer anchors", () => {
-  const source = syntheticRemoteConnectionsSettingsCopyBundle() + syntheticOutboundTabGateBundle() +
-    syntheticOutboundSettingsGateBundle();
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(source));
+  const source = syntheticRemoteConnectionsSettingsCopyBundle() + syntheticOutboundTabGateBundle();
+  const { result, warnings } = captureWarnings(() => applyLinuxRemoteControlSettingsUxPatch(applyLinuxRemoteControlCopyPatch(source)));
 
   assert.notEqual(result, source);
   assert.match(result, /Control this Linux desktop/);
@@ -3650,6 +3622,9 @@ test("remote mobile control feature participates in ASAR patching and reports", 
       const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-app-"));
       try {
         const { buildDir, assetsDir } = writeRspackRemoteMobileApp(tempApp);
+        const legacyGateAsset = path.join(assetsDir, "async", "24190.0a1b2c3d4e.js");
+        const legacyGate = syntheticRemoteConnectionVisibilityBundle().replace('"4114442250"', '"1042620455"');
+        fs.writeFileSync(legacyGateAsset, legacyGate);
         const report = createPatchReport();
         const patchOptions = { corePatchRoot: path.join(tempApp, "empty-core") };
         patchExtractedApp(tempApp, { ...patchOptions, report });
@@ -3661,12 +3636,12 @@ test("remote mobile control feature participates in ASAR patching and reports", 
         assert.match(readMain("appServer"), /`--remote-control`/);
         assert.match(readMain("featureSync"), /\{\.\.\.e,remote_control:!0\}/);
         assert.match(readAsset("loadGate"), /codexLinuxRemoteControlLoadGateEnabled/);
+        assert.equal(fs.readFileSync(legacyGateAsset, "utf8"), legacyGate);
         for (const key of ["visibility", "visibilityCopy"]) {
           assert.match(readAsset(key), /codexLinuxRemoteControlVisibilityEnabled/);
         }
         const settings = readAsset("settings");
         assert.match(settings, /codexLinuxRemoteControlOutboundTabGate/);
-        assert.match(settings, /codexLinuxRemoteControlOutboundSettingsGate/);
         assert.match(settings, /codexLinuxRemoteControlResetMobileSetupAfterRevoke/);
         assert.match(settings, /codexLinuxRemoteConnectionsRefreshNow/);
         assert.match(settings, /window\.setInterval\(\(\)=>\{n\(\)\},5e3\)/);
@@ -3949,10 +3924,8 @@ test(
       const source = fs.readFileSync(path.join(assetsDir, name), "utf8");
       assert.equal(source.split('CODEX_MOBILE_SETUP_COMPLETED:"codex-mobile-has-connected-device"').length - 1, 1, name);
     }
-    // The settings page keeps its own outbound gate besides the tab list.
-    for (const marker of ["codexLinuxRemoteControlOutboundTabGate", "codexLinuxRemoteControlOutboundSettingsGate"]) {
-      assert.equal([...patchedAssets.values()].filter((source) => source.includes(marker)).length, 1, marker);
-    }
+    // The shared tab selector is emitted into two signed chunks.
+    assert.equal([...patchedAssets.values()].filter((source) => source.includes("codexLinuxRemoteControlOutboundTabGate")).length, 2);
     for (const [name, patched] of patchedAssets) {
       execFileSyncForModuleCheck(patched, name);
     }

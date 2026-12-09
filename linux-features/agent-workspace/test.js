@@ -208,20 +208,22 @@ function catalogSlugsModule(define = "n") {
 function navigationModule() {
   return `Nh8F(e,t,n){var a=n("ABep"),P=n("PzR1");${NAVIGATION_LABELS.replace("DEFINE", "P")}` +
     'let e2=["general-settings","notifications","code-review","git-settings","local-environments","worktrees","browser-use","computer-use"],' +
-    'e3=[{key:"personal",slugs:["general-settings","notifications"]},{key:"coding",slugs:["hooks-settings","code-review","git-settings","local-environments","environments","worktrees"]}];n.d(t,{},{labels:o,order:e2,groups:e3})}';
+    'e3=[{key:"personal",slugs:["general-settings","notifications"]},{key:"coding",slugs:["hooks-settings","code-review","git-settings","local-environments","worktrees"]}];n.d(t,{},{labels:o,order:e2,groups:e3})}';
 }
 
 function visibilityModule() {
   return 'Noba(e,t,n){var r=n("XyTt");let eC=["profile","agent","mcp-settings","hooks-settings","gateways","local-environments","worktrees","storage","archived-chats"],' +
     'eu={account:"chatGpt","git-settings":"codexLocal","local-environments":"codexLocal","mcp-settings":"codexOrWorkLocal",worktrees:"codexLocal"};' +
-    'function v(e){switch(e.slug){case"browser-use":return{visible:!1,pending:!1};case"appearance":case"git-settings":case"worktrees":case"local-environments":case"environments":case"general-settings":return{visible:!0,pending:!1};default:return{visible:!1,pending:!1}}}' +
+    'function v(e){switch(e.slug){case"browser-use":return{visible:!1,pending:!1};case"appearance":case"git-settings":case"worktrees":case"local-environments":case"general-settings":return{visible:!0,pending:!1};default:return{visible:!1,pending:!1}}}' +
     "function s(e,t){return e||eC.includes(t.slug)?{section:t,visible:!0,error:!1}:{section:t,visible:!1,error:!0}}n.d(t,{visible:()=>v,selectedHost:()=>s},{policy:eu})}";
 }
+
+const FIXTURE_ENVIRONMENTS_ICON = 'eD({component:e=>(0,ey.jsxs)("svg",{...e,children:[(0,ey.jsx)("path",{d:"M1 1L2 2"})]}),assets:{16:_.x,20:k.Q}})';
 
 function iconModule() {
   return 'cuNJ(e,t,n){var ey=n("Iy01"),_=n("Ic16"),k=n("Ic20"),eO=n("Wt01"),u=n("Wt16"),h=n("Wt20");' +
     'function eD({component:e,assets:t}){return{component:e,commandAsset:t[16],navigation:{assets:t,ariaHidden:!1}}}let i={"general-settings":{component:ey.A},' +
-    '"local-environments":eD({component:ey.A,assets:{16:_.x,20:k.Q}}),worktrees:eD({component:eO.A,assets:{16:u.T,20:h.w}}),' +
+    `"local-environments":${FIXTURE_ENVIRONMENTS_ICON},` + 'worktrees:eD({component:eO.A,assets:{16:u.T,20:h.w}}),' +
     'environments:eD({component:ey.A,assets:{16:_.x,20:k.Q}}),"mcp-settings":{component:ey.A}};n.d(t,{},{icons:i})}';
 }
 
@@ -2306,13 +2308,21 @@ test("settings asset patches add every rspack settings contract to each module c
   }
   assert.match(after["async/91641.b7e1e9981c.js"], /\{slug:"local-environments"\},\{slug:"agent-workspaces"\},\{slug:"worktrees"\}/);
   assert.match(after["async/968499.fa029184f4.js"], /"git-settings","local-environments","agent-workspaces","worktrees","browser-use"/);
-  assert.match(after["async/968499.fa029184f4.js"], /"local-environments","agent-workspaces","environments","worktrees"\]/);
-  assert.match(after["async/61039.1021918763.js"], /"local-environments":(eD\(\{component:ey\.A,assets:\{16:_\.x,20:k\.Q\}\}\)),"agent-workspaces":\1,worktrees:/);
+  assert.match(after["async/968499.fa029184f4.js"], /"local-environments","agent-workspaces","worktrees"\]/);
+  assert.ok(after["async/61039.1021918763.js"].includes(
+    `"local-environments":${FIXTURE_ENVIRONMENTS_ICON},"agent-workspaces":${FIXTURE_ENVIRONMENTS_ICON},worktrees:`,
+  ));
+  const renderIcon = (tag, props) => ({ tag, ...props });
   const { icons } = loadChunkModule(after["async/61039.1021918763.js"], "cuNJ", {
-    Iy01: { A: "environments-icon" }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
+    Iy01: { A: "environments-icon", jsx: renderIcon, jsxs: renderIcon }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
   });
-  assert.deepEqual({ ...icons[SETTINGS_SLUG] }, { ...icons["local-environments"] });
-  assert.equal(icons[SETTINGS_SLUG].component, "environments-icon");
+  assert.equal(icons[SETTINGS_SLUG].commandAsset, icons["local-environments"].commandAsset);
+  assert.deepEqual({ ...icons[SETTINGS_SLUG].navigation }, { ...icons["local-environments"].navigation });
+  assert.equal(icons[SETTINGS_SLUG].component.toString(), icons["local-environments"].component.toString());
+  const svg = icons[SETTINGS_SLUG].component({ height: 20 });
+  assert.equal(svg.tag, "svg");
+  assert.equal(svg.height, 20);
+  assert.equal(svg.children[0].d, "M1 1L2 2");
   assert.ok(after["async/91641.b7e1e9981c.js"].includes(
     '"agent-workspaces":(0,i.e)(async()=>{let[{createAgentWorkspacesSettings:codexLinuxCreate}]=await Promise.all([import("../agent-workspaces-linux.js"),n.e(24191)]);' +
       'return codexLinuxCreate({React:n("Vlts"),post:(codexLinuxMethod,{params:codexLinuxParams,signal:codexLinuxSignal,responsePriority:codexLinuxPriority}={})=>n("GDNt")._n.getInstance().post("/"+codexLinuxMethod,JSON.stringify(codexLinuxParams??{}),void 0,codexLinuxSignal,codexLinuxPriority).then(({body})=>body)})}),"general-settings":l,',
@@ -2389,11 +2399,19 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     ["async/124801.fe71f64eb7.js", (s) => s.replace("(e=(0,l.jsx)(o,{slug:n})", '(e=(0,l.jsx)(o,{slug:"account"})'), /settings section title group/],
     ["async/91641.b7e1e9981c.js", (s) => s.replace(".GeneralSettings)", ".GeneralPreferences)"), /semantic owners \(route=0\)/],
     ["async/107421.74436fcebb.js", (s) => s.replace("};\n//#", `,${routeModule("Dup1")}};\n//#`), /semantic owners \(route=2\)/],
-    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","worktrees"]'), /settings navigation group/],
+    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"worktrees"]'), /settings navigation group/],
     ["async/61039.1021918763.js", (s) => s.replace("assets:{16:_.x,20:k.Q}}),worktrees:", "assets:{16:_.x}}),worktrees:"), /settings icon descriptor/],
+    ["async/61039.1021918763.js", (s) => s.replace(
+      FIXTURE_ENVIRONMENTS_ICON + ",worktrees:",
+      FIXTURE_ENVIRONMENTS_ICON.replace(",assets:{16:_.x,20:k.Q}", "") +
+      ",neighbor:" + FIXTURE_ENVIRONMENTS_ICON + ",worktrees:",
+    ), /settings icon descriptor/],
+    ["async/61039.1021918763.js", (s) => s.replace(
+      FIXTURE_ENVIRONMENTS_ICON, 'eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
+    ), /settings icon descriptor/],
     ["async/24191.7b05d5cf83.js", (s) => s.replace('subscribe("fetch-response"', 'subscribe("fetch-result"'), /webview fetch transport/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
-    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","agent-workspaces","environments","worktrees"]'), /navigation is partially patched/],
+    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"local-environments","agent-workspaces","worktrees"]'), /navigation is partially patched/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>load()'), /settings search registry/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>[],"mcp-settings":()=>[]'), /settings search registry/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":null,"mcp-settings":()=>['), /searchEntries is partially patched/],
@@ -2414,6 +2432,30 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     } finally {
       fs.rmSync(tempApp, { recursive: true, force: true });
     }
+  }
+});
+
+test("settings patch refuses malformed and stray installed icon descriptors", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-icon-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { assetsDir } = writeSyntheticExtractedApp(root);
+  assert.equal(patchAgentWorkspaceSettingsAssets(root).matched, true);
+  const name = "async/61039.1021918763.js";
+  const valid = readAsset(assetsDir, name);
+  const clone = `"agent-workspaces":${FIXTURE_ENVIRONMENTS_ICON}`;
+  for (const replacement of [
+    '"agent-workspaces":null',
+    '"agent-workspaces":eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
+    clone.replace(",assets:{16:_.x,20:k.Q}", ""),
+    `${clone},${clone}`,
+    `proxyIcon:null,${clone}`,
+  ]) {
+    const broken = valid.replace(clone, replacement);
+    fs.writeFileSync(path.join(assetsDir, name), broken);
+    const { value } = captureWarns(() => patchAgentWorkspaceSettingsAssets(root));
+    assert.equal(value.matched, false);
+    assert.match(value.reason, /icon is partially patched/);
+    assert.equal(readAsset(assetsDir, name), broken);
   }
 });
 

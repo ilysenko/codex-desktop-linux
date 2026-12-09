@@ -1019,27 +1019,159 @@ function localComposerConfigContract(source) {
 
 function modelSettingsStateSection(source) {
   return uniqueFunctionWithMarkers(source, [
-    "hasManagedNewThreadSettings:",
-    "setModelAndReasoningEffortForNextTurn:",
+    "persistAsDefault:",
+    "async setModelAndReasoningEffortForNextTurn(",
     "No conversation available for next-turn model update",
-    "reasoningEffort:",
-    "serviceTier:",
   ]);
 }
 
 function modelSettingsOptimisticTarget(section) {
   const source = section?.source ?? "";
   const id = "[A-Za-z_$][\\w$]*";
-  const pattern = new RegExp(
-    `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),` +
-      `serviceTier:(?<serviceTier>[^;}]+)\\};[\\s\\S]{0,400}?` +
-      `(?<store>${id})\\.set\\((?<atom>${id}(?:\\.${id})?),(?<target>${id}),\\k<selection>\\),[\\s\\S]{0,800}?` +
-      `\\.finally\\(\\(\\)=>\\{(?<cleanup>\\k<store>\\.get\\(\\k<atom>,\\k<target>\\)===` +
-      `\\k<selection>&&\\k<store>\\.set\\(\\k<atom>,\\k<target>,null\\))\\}\\)`,
+  const immediate = [...source.matchAll(new RegExp(
+    `function\\((?<value>${id}),(?<options>${id})\\)\\{return ` +
+      `(?<store>${id})\\.set\\((?<atom>(?<module>${id})\\.(?<atomKey>${id})),(?<target>${id}),\\k<value>\\),` +
+      `(?<writer>${id})\\(\\k<value>,\\k<options>\\)` +
+      `(?<finally>\\.finally\\(\\(\\)=>\\{(?<cleanup>\\k<store>\\.get\\(\\k<atom>,\\k<target>\\)===` +
+      `\\k<value>&&\\k<store>\\.set\\(\\k<atom>,\\k<target>,null\\))\\}\\))\\}`,
     "gu",
+  ))];
+  if (immediate.length !== 1) return null;
+  const { groups: { writer, target, store, module, atomKey } } = immediate[0];
+  const selection = [...source.matchAll(new RegExp(
+    `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),` +
+      `serviceTier:[^{};]+,persistAsDefault:(?<persist>${id})\\}(?<route>,${id}=[^;{}]{1,250}` +
+      `:\\(0,${escapeRegExp(module)}\\.(?<enqueue>${id})\\)\\(${escapeRegExp(store)},${escapeRegExp(target)},\\k<selection>,` +
+      `\\(\\)=>${escapeRegExp(writer)}\\(\\k<selection>\\)\\);)`,
+    "gu",
+  ))];
+  return selection.length === 1 && selection[0].groups.enqueue !== atomKey
+    ? { immediate: immediate[0], selection: selection[0] }
+    : null;
+}
+
+// This compiler memo array is local to the hook and sized by its useMemoCache
+// call. Prove the used boundary and the selected closure's corresponding
+// compare/store pairs before adding an auth dependency in a new slot.
+function selectionMemoTarget(section, selection, auth, patched = false) {
+  const source = section.source;
+  const id = "[A-Za-z_$][\\w$]*";
+  const firstStatementEnd = source.indexOf(";");
+  const bodyStart = source.indexOf("{") + 1;
+  const declarations = patched && source.slice(bodyStart).startsWith(`const ${EXISTING_CHAT_PRESET_IDS_KEY}=new Set(`)
+    ? source.slice(firstStatementEnd + 1, source.indexOf(";", firstStatementEnd + 1))
+    : source.slice(bodyStart, firstStatementEnd);
+  const caches = [...declarations.matchAll(new RegExp(
+    `(?<cache>${id})=\\(0,${id}\\.c\\)\\((?<size>\\d+)\\)`, "g",
+  ))];
+  if (caches.length !== 1) return null;
+  const { cache, size } = caches[0].groups;
+  const cachePattern = escapeRegExp(cache);
+  const slots = [...source.matchAll(new RegExp(`${cachePattern}\\[([^\\]]+)\\]`, "g"))]
+    .map((match) => /^\d+$/.test(match[1]) ? Number(match[1]) : NaN);
+  if (Math.max(...slots) !== Number(size) - 1) return null;
+  const slot = `${cachePattern}\\[\\d+\\]`;
+  const dependency = `${id}(?:\\?\\.${id})?`;
+  const prefix = source.slice(0, selection.index);
+  const conditions = [...prefix.matchAll(new RegExp(
+    `(?<checks>${slot}!==${dependency}(?:\\|\\|${slot}!==${dependency})*)` +
+    `\\?\\((?<fn>${id})=async function\\([^)]*\\)\\{`, "g",
+  ))];
+  const condition = conditions.at(-1);
+  if (condition == null) return null;
+  const { checks, fn } = condition.groups;
+  const suffix = source.slice(selection.index + selection[0].length);
+  const stores = [...suffix.matchAll(new RegExp(
+    `\\},(?<values>${slot}=${dependency}(?:,${slot}=${dependency})*),` +
+    `(?<result>${slot})=${escapeRegExp(fn)}\\):${escapeRegExp(fn)}=\\k<result>;`, "g",
+  ))];
+  if (stores.length !== 1) return null;
+  const { values, result } = stores[0].groups;
+  if (values !== checks.replaceAll("!==", "=").replaceAll("||", ",")) return null;
+  if (patched) {
+    const current = Number(size) - 1;
+    const tracked = `${cache}[${current}]`;
+    return checks.endsWith(`||${tracked}!==${auth}`) &&
+      values.endsWith(`,${tracked}=${auth}`) &&
+      slots.filter((index) => index === current).length === 2 &&
+      Math.max(...slots.filter((index) => index !== current)) === current - 1
+      ? { tracked }
+      : null;
+  }
+  if (checks.split("||").some((check) => check.endsWith(`!==${auth}`))) return null;
+  const extra = `${cache}[${size}]`;
+  return { initializer: caches[0][0], adjustedInitializer: caches[0][0].replace(`(${size})`, `(${Number(size) + 1})`),
+    checks, checkedAuth: `${checks}||${extra}!==${auth}`,
+    values: `${values},${result}=`, storedAuth: `${values},${extra}=${auth},${result}=` };
+}
+
+const QUEUED_CLEANUP_MARKER = "/*codex-linux-model-picker-default-presets-queued-optimistic-cleanup*/";
+
+// Bind the queued writer to the same module's pending selection atom and
+// dispatcher. Rspack's exported keys are arbitrary, but its wrapper passes
+// all four enqueue arguments through to the scoped job.
+function ownsQueuedOptimisticCleanup(source, match) {
+  const id = "[A-Za-z_$][\\w$]*";
+  const { active, pending, store, scope } = match.groups;
+  if (active === pending) return false;
+  const owner = new RegExp(
+    `\\.d\\(${id},\\{\\},\\{(?<atomExport>${id}):${escapeRegExp(pending)},(?<queueExport>${id}):` +
+      `function\\((?<storeArg>${id}),(?<targetArg>${id}),(?<selectionArg>${id}),(?<writeArg>${id})\\)\\{` +
+      `return new Promise\\((?<resolve>${id})=>\\{\\k<storeArg>\\.get\\((?<dispatcher>${id}),` +
+      `JSON\\.stringify\\(\\k<targetArg>\\)\\)\\(\\{resolve:\\k<resolve>,selection:\\k<selectionArg>,` +
+      `target:\\k<targetArg>,write:\\k<writeArg>\\}\\)\\}\\)\\}`,
+    "g",
   );
-  const matches = [...source.matchAll(pattern)];
-  return matches.length === 1 ? matches[0] : null;
+  const matchEnd = match.index + match[0].length;
+  const exports = [...source.slice(matchEnd).matchAll(owner)];
+  if (exports.length !== 1 || exports[0].groups.atomExport === exports[0].groups.queueExport) return false;
+  const { dispatcher } = exports[0].groups;
+  const factory = new RegExp(
+    `${escapeRegExp(dispatcher)}=\\(0,${id}\\.${id}\\)\\(${id}\\.${id},\\(${id},\\{scope:${escapeRegExp(scope)}\\}\\)=>\\{`,
+    "g",
+  );
+  const factories = [...source.slice(0, match.index).matchAll(factory)];
+  if (factories.length !== 1 || scope === store) return false;
+  const opens = factories[0].index + factories[0][0].length - 1;
+  const closes = matchingCurlyBrace(source, opens);
+  // Do not pair a cleanup with a coincidentally similar dispatcher or
+  // exports from another Rspack module in the same asset.
+  return closes >= matchEnd &&
+    new RegExp(`^\\);${id}$`).test(source.slice(closes + 1, matchEnd + exports[0].index));
+}
+
+function queuedOptimisticCleanup(source, patched = false) {
+  const id = "[A-Za-z_$][\\w$]*";
+  const guard = patched
+    ? "\\(\\k<succeeded>!==!0\\|\\|\\k<item>\\.selection\\.codexLinuxKeepOptimisticSelection!==!0\\)&&"
+    : "";
+  const marker = patched ? QUEUED_CLEANUP_MARKER.replace(/[/*]/g, "\\$&") : "";
+  const matches = [...source.matchAll(new RegExp(
+    `let (?<succeeded>${id})=!1;try\\{\\k<succeeded>=await (?<job>${id})\\.write\\(\\)\\}catch\\{\\}` +
+      `(?<store>${id})=(?<scope>${id}),(?<item>${id})=\\k<job>,` +
+      `\\k<store>\\.get\\((?<active>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
+      `\\(\\k<store>\\.set\\(\\k<active>,\\k<item>\\.target,null\\),` +
+      `${guard}(?<cleanup>\\k<store>\\.get\\((?<pending>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
+      `\\k<store>\\.set\\(\\k<pending>,\\k<item>\\.target,null\\))${marker}\\),\\k<job>\\.resolve\\(\\k<succeeded>\\)`,
+    "gu",
+  ))];
+  return matches.length === 1 && ownsQueuedOptimisticCleanup(source, matches[0]) ? matches[0] : null;
+}
+
+function applyQueuedOptimisticCleanupPatch(source, context = {}) {
+  if (normalizePresets(context).length === 0) return source;
+  const markerCount = source.split(QUEUED_CLEANUP_MARKER).length - 1;
+  const match = queuedOptimisticCleanup(source);
+  if (markerCount === 1 && match == null && queuedOptimisticCleanup(source, true) != null) return source;
+  if (markerCount !== 0 || match == null) {
+    warn("Could not find one coherent queued optimistic model-selection cleanup",
+      "model picker Default queued selection patch");
+    return source;
+  }
+  const { succeeded, item, cleanup } = match.groups;
+  return source.slice(0, match.index) + match[0].replace(cleanup,
+    `(${succeeded}!==!0||${item}.selection.codexLinuxKeepOptimisticSelection!==!0)&&${cleanup}${QUEUED_CLEANUP_MARKER}`,
+  ) + source.slice(match.index + match[0].length);
 }
 
 function chatGptAuthVariable(section) {
@@ -1060,14 +1192,27 @@ function existingChatPresetRuntime(presets) {
   return `const ${EXISTING_CHAT_PRESET_IDS_KEY}=new Set(${JSON.stringify([...ids])});`;
 }
 
+function existingChatPatchedMemoIsCoherent(section) {
+  const auth = chatGptAuthVariable(section);
+  if (auth == null) return false;
+  const id = "[A-Za-z_$][\\w$]*";
+  const selections = [...section.source.matchAll(new RegExp(
+    `persistAsDefault:${id},codexLinuxKeepOptimisticSelection:${escapeRegExp(auth)}&&` +
+      `${id}\\[0\\]==="conversation"&&${EXISTING_CHAT_PRESET_IDS_KEY}\\.has\\(${id}\\+":\\"\\+${id}\\)` +
+      `/\\*${EXISTING_CHAT_OPTIMISTIC_MARKER}\\*/\\}`, "g",
+  ))];
+  return selections.length === 1 && selectionMemoTarget(section, selections[0], auth, true) != null;
+}
+
 function existingChatOptimisticContract(source) {
   const markerCount = source.split(EXISTING_CHAT_OPTIMISTIC_MARKER).length - 1;
   const presetIdsCount = source.split(EXISTING_CHAT_PRESET_IDS_KEY).length - 1;
   const modelState = modelSettingsStateSection(source);
   if (markerCount === 0 && presetIdsCount === 0) {
     if (modelState == null) return "drifted";
-    return modelSettingsOptimisticTarget(modelState) != null &&
-      chatGptAuthVariable(modelState) != null
+    const target = modelSettingsOptimisticTarget(modelState);
+    const auth = chatGptAuthVariable(modelState);
+    return target != null && auth != null && selectionMemoTarget(modelState, target.selection, auth) != null
       ? "current"
       : "drifted";
   }
@@ -1075,8 +1220,8 @@ function existingChatOptimisticContract(source) {
     markerCount === 2 &&
     presetIdsCount === 2 &&
     modelState != null &&
-    modelState.source.includes(".codexLinuxKeepOptimisticSelection!==!0&&") &&
-    modelState.source.includes(`&&${EXISTING_CHAT_PRESET_IDS_KEY}.has(`)
+    modelState.source.includes(".codexLinuxKeepOptimisticSelection!==!0)&&") &&
+    existingChatPatchedMemoIsCoherent(modelState)
   ) {
     return "applied";
   }
@@ -1103,19 +1248,24 @@ function applyExistingChatOptimisticPatch(source, context = {}) {
     return source;
   }
 
-  const { groups } = optimisticTarget;
+  const memo = selectionMemoTarget(modelState, optimisticTarget.selection, chatGptAuth);
+  const { groups: writer } = optimisticTarget.immediate;
+  const { groups: selection } = optimisticTarget.selection;
   let patchedModelState = modelState.source.replace(
-    optimisticTarget[0],
-    optimisticTarget[0]
-      .replace(
-        `serviceTier:${groups.serviceTier}`,
-        `serviceTier:${groups.serviceTier},codexLinuxKeepOptimisticSelection:${chatGptAuth}&&${groups.target}[0]===\`conversation\`&&${EXISTING_CHAT_PRESET_IDS_KEY}.has(${groups.model}+\`:\`+${groups.effort})/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/`,
-      )
-      .replace(
-        groups.cleanup,
-        `${groups.selection}.codexLinuxKeepOptimisticSelection!==!0&&${groups.cleanup}/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/`,
-      ),
+    optimisticTarget.immediate[0],
+    optimisticTarget.immediate[0].replace(writer.finally,
+      `.then(codexLinuxWritten=>{(codexLinuxWritten!==!0||${writer.value}.codexLinuxKeepOptimisticSelection!==!0)&&${writer.cleanup};return codexLinuxWritten},codexLinuxWriteError=>{${writer.cleanup};throw codexLinuxWriteError})/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/`,
+    ),
+  ).replace(
+    optimisticTarget.selection[0],
+    optimisticTarget.selection[0].replace(
+      `persistAsDefault:${selection.persist}}`,
+      `persistAsDefault:${selection.persist},codexLinuxKeepOptimisticSelection:${chatGptAuth}&&${writer.target}[0]==="conversation"&&${EXISTING_CHAT_PRESET_IDS_KEY}.has(${selection.model}+":"+${selection.effort})/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/}`,
+    ),
   );
+  patchedModelState = patchedModelState.replace(memo.initializer, memo.adjustedInitializer)
+    .replace(memo.checks, memo.checkedAuth)
+    .replace(memo.values, memo.storedAuth);
   patchedModelState = patchedModelState.replace("{", `{${existingChatPresetRuntime(presets)}`);
   const patchedSource =
     source.slice(0, modelState.start) +
@@ -1275,13 +1425,24 @@ const descriptors = [
     ciPolicy: "optional",
     assetNeedles: [
       "No conversation available for next-turn model update",
-      "setModelAndReasoningEffortForNextTurn:",
-      "hasManagedNewThreadSettings:",
+      "async setModelAndReasoningEffortForNextTurn(",
+      "persistAsDefault:",
     ],
     enabled: (context = {}) => normalizePresets(context).length > 0,
     missingDescription: "existing-chat model settings state bundle",
     skipDescription: "model picker Default existing-chat selection patch",
     apply: applyExistingChatOptimisticPatch,
+  },
+  {
+    id: "model-picker-default-presets-queued-optimistic-selection",
+    phase: "webview-asset",
+    order: 20_801,
+    ciPolicy: "optional",
+    assetNeedles: ["({resolve:", ",selection:", ",target:", ",write:", ".selection&&", ".target,null", ".write()", ".resolve("],
+    enabled: (context = {}) => normalizePresets(context).length > 0,
+    missingDescription: "queued optimistic model settings writer",
+    skipDescription: "model picker Default queued selection patch",
+    apply: applyQueuedOptimisticCleanupPatch,
   },
   {
     id: "model-picker-default-presets-local-composer-config",

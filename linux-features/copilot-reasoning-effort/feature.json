@@ -1,7 +1,7 @@
 {
   "id": "copilot-reasoning-effort",
-  "title": "Copilot Reasoning Effort Defaults",
-  "description": "Opt-in patch that lets Copilot-auth sessions persist and select reasoning effort defaults on Linux.",
+  "title": "Copilot Reasoning Effort",
+  "description": "Opt-in patch that lets Copilot-auth sessions select model-supported reasoning effort for the next turn on Linux.",
   "defaultEnabled": false,
   "entrypoints": {
     "patchDescriptors": "./patch.js"

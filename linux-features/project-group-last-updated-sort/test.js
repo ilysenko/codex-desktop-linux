@@ -17,26 +17,17 @@ const {
   applyProjectGroupLastUpdatedSortPatch,
   descriptors,
 } = require("./patch.js");
-const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
-
-// Current signed shape: both sidebar sorters are compiled as
-// inline function expressions in the same declaration list.
-const projectOrderFunction = "function(e,t){let n=new Set(e.map(e=>e.projectId)),r=(t??[]).filter(e=>n.has(e)),i=new Set(r),o=[...e.map(e=>e.projectId).filter(e=>!i.has(e)),...r],s=new Map(o.map((e,t)=>[e,t]));return[...e].sort((e,t)=>(s.get(e.projectId)??2**53-1)-(s.get(t.projectId)??2**53-1))}";
-const sidebarSource = (sorter) => [
-  "let{chatSortMode:X,projectSortMode:Q}=t(f.by),Z=new Map,J=e=>recency(e),",
-  "{pinnedGroups:el,unpinnedGroups:eu}=(0,y.Cy)(ea,er),ed=q({groups:el,items:V}),",
-  sorter,
-  ",es=new Set(en??[]),{chatSectionThreadKeys:eo,threadKeys:ep}=function({explicitChatThreadKeys:e,getRecencyAt:t,items:n,manualThreadIds:r,projectGroups:i,projectlessThreadIds:a,sortMode:s}){let o=new Set(i.flatMap(e=>e.threadKeys));return{chatSectionThreadKeys:n.filter(e=>!o.has(e.key)).map(e=>e.key),threadKeys:n.map(e=>e.key)}}",
-  "({explicitChatThreadKeys:es,getRecencyAt:J,items:V,manualThreadIds:t(order)?.threadIds??[],projectGroups:ea,projectlessThreadIds:es,sortMode:X});",
+const currentProjectSource = [
+  'function U(t,groups,items,O,chatRecency){let{chatSortMode:X,projectSortMode:Q}=t(f.by),',
+  '{pinnedGroups:H,unpinnedGroups:j}=(0,A.Cy)(groups,N),B=new Set(items.filter(e=>e.isPinned).map(e=>e.key)),q,',
+  'K=(0,A.N1)({groups:H,hiddenTaskKeys:B,excludedTaskKeys:q}),V=(0,A.N1)({groups:j,hiddenTaskKeys:B,excludedTaskKeys:q}),',
+  '{chatSectionThreadKeys:C,threadKeys:D}=function(e){return{chatSectionThreadKeys:[],threadKeys:[]}}({spaceProjectKeys:q,getRecencyAt:chatRecency,items:items,manualThreadIds:[],projectGroups:groups,sortMode:X}),',
+  'ei=e=>(function({getRecencyAt:g,items:i,manualThreadIds:m,sortMode:s}){return"manual"===s?manual(i,m).map(e=>e.key):recent(i,g).map(e=>e.key)})({getRecencyAt:O,items:e.threadKeys.flatMap(e=>[{key:e}]),manualThreadIds:[],sortMode:Q}),',
+  'ea=V.map(e=>{let t=(0,R.vJ)(e.threadKeys,ei(e));return t===e.threadKeys?e:{...e,threadKeys:t}});',
+  'return{projectGroups:ea,pinned:K}}',
 ].join("");
-const currentProjectSource = sidebarSource(
-  "ec=function({groups:e,projectOrder:t}){return(0,a.n)(e,t)}({groups:q({groups:eu,items:V}),projectOrder:(0,o.F6)(t,i.Q2Y.PROJECT_ORDER)})",
-);
-const officialLinuxProjectSource = sidebarSource(
-  "ec=function({groups:e,projectOrder:t}){return A6i(e,t)}({groups:q({groups:eu,items:V}),projectOrder:(0,o.F6)(t,i.Q2Y.PROJECT_ORDER)})",
-);
 const chunk = (body) => "export const __rspack_esm_id=24191;export const __rspack_esm_ids=[24191];" +
-  `export const __webpack_modules__={uSdb(e,t,n){var a=n("PORD");function U(e,t){${body}return ec}n.d(t,{U:()=>U})}};`;
+  `export const __webpack_modules__={uSdb(e,t,n){${body}n.d(t,{U:()=>U})}};`;
 
 function captureWarns(fn) {
   const originalWarn = console.warn;
@@ -78,13 +69,6 @@ function withFeatureConfig(enabled, fn) {
   }
 }
 
-// Evaluates the (patched) inline project-group sorter function expression.
-function evaluateGroupSorter(source) {
-  const start = source.indexOf("ec=function(") + "ec=".length;
-  const close = findMatchingBrace(source, source.indexOf("{", source.indexOf(")", start)));
-  return vm.runInNewContext(`var a={n:${projectOrderFunction}};(${source.slice(start, close + 1)})`);
-}
-
 test("feature is disabled until selected", () => {
   const featuresRoot = path.resolve(__dirname, "..");
   withFeatureConfig([], () => {
@@ -109,172 +93,55 @@ test("feature is disabled until selected", () => {
   });
 });
 
-test("Last updated sorts project groups by their newest task", () => {
-  const patched = applyPatchTwice(currentProjectSource);
-  const sortProjectGroups = evaluateGroupSorter(patched);
+test("Last updated reorders only unpinned project groups, with stable ties", () => {
+  const renderer = vm.runInNewContext(`
+    const f={},N=new Set(["pinned"]);
+    const A={Cy:(groups,pins)=>({pinnedGroups:groups.filter(g=>pins.has(g.id)),unpinnedGroups:groups.filter(g=>!pins.has(g.id))}),
+      N1:({groups})=>groups};
+    const manual=items=>items;
+    const recent=(items,recency)=>items.slice().sort((a,b)=>(recency(b.key)??0)-(recency(a.key)??0));
+    const R={vJ:(old,updated)=>old.every((key,index)=>key===updated[index])?old:updated};
+    ${applyPatchTwice(currentProjectSource)};U;
+  `);
   const groups = [
-    { projectId: "nix", threadKeys: ["nix-task"] },
-    { projectId: "delta", threadKeys: ["delta-task"] },
-    { projectId: "multi", threadKeys: ["multi-task"] },
-    { projectId: "chezmoi", threadKeys: ["chezmoi-task"] },
-    { projectId: "tapas", threadKeys: ["tapas-task"] },
+    { id: "older", threadKeys: ["old", "missing"] },
+    { id: "newer", threadKeys: ["less-recent", "new"] },
+    { id: "tie", projectUpdatedAt: 9, threadKeys: [] },
+    { id: "empty", projectUpdatedAt: 5, threadKeys: [] },
+    { id: "pinned", projectUpdatedAt: 99, threadKeys: [] },
   ];
-  const items = [
-    { key: "nix-task", recencyAt: 1 },
-    { key: "delta-task", recencyAt: 2 },
-    { key: "multi-task", recencyAt: 3 },
-    { key: "chezmoi-task", recencyAt: 4 },
-    { key: "tapas-task", recencyAt: 5 },
-  ];
-  const projectOrder = ["nix", "delta", "multi", "chezmoi", "tapas"];
-
-  assert.deepEqual(
-    Array.from(
-      sortProjectGroups({ groups, getRecencyAt: key => items.find(item => item.key === key)?.recencyAt, projectOrder, sortMode: "updated_at" }),
-      (group) => group.projectId,
-    ),
-    ["tapas", "chezmoi", "multi", "delta", "nix"],
-  );
-});
-
-test("non-updated modes preserve the upstream saved project order", () => {
-  const patched = applyPatchTwice(currentProjectSource);
-  const sortProjectGroups = evaluateGroupSorter(patched);
-  const groups = [
-    { projectId: "newer", threadKeys: ["newer-task"] },
-    { projectId: "older", threadKeys: ["older-task"] },
-  ];
-  const items = [
-    { key: "newer-task", recencyAt: 2 },
-    { key: "older-task", recencyAt: 1 },
-  ];
-  const projectOrder = ["older", "newer"];
-
-  for (const sortMode of ["manual", "priority"]) {
-    assert.deepEqual(
-      Array.from(
-        sortProjectGroups({ groups, getRecencyAt: key => items.find(item => item.key === key)?.recencyAt, projectOrder, sortMode }),
-        (group) => group.projectId,
-      ),
-      ["older", "newer"],
-    );
+  const getRecencyAt = key => ({ old: 1, new: 9 })[key];
+  const evaluate = mode => renderer(() => ({ chatSortMode: "manual", projectSortMode: mode }), groups, [], getRecencyAt, key => ({ old: 99, new: 1 })[key]);
+  const updated = evaluate("updated_at");
+  assert.deepEqual(Array.from(updated.projectGroups, e => e.id), ["newer", "tie", "empty", "older"]);
+  assert.deepEqual(Array.from(updated.pinned, e => e.id), ["pinned"]);
+  assert.deepEqual(Array.from(updated.projectGroups[0].threadKeys), ["new", "less-recent"]);
+  assert.equal(updated.projectGroups[1], groups[2]);
+  for (const mode of ["manual", "priority", "created_at"]) {
+    assert.deepEqual(Array.from(evaluate(mode).projectGroups, e => e.id), ["older", "newer", "tie", "empty"]);
   }
+  assert.deepEqual(groups.map(e => e.id), ["older", "newer", "tie", "empty", "pinned"]);
 });
 
-test("current sidebar references use upstream recency without task objects", () => {
-  const sort = evaluateGroupSorter(applyPatchTwice(currentProjectSource));
-  const groups = [
-    { projectId: "old", threadKeys: ["old", "missing"] },
-    { projectId: "new", threadKeys: ["new"] },
-    { projectId: "empty", threadKeys: [], projectUpdatedAt: 5 },
-  ];
-  const timestamps = new Map([["old", 1], ["new", 9]]);
-  const sorted = sort({ groups, getRecencyAt: key => timestamps.get(key), sortMode: "updated_at" });
-  assert.deepEqual(Array.from(sorted, group => group.projectId), ["new", "empty", "old"]);
-  assert.equal(sorted[0], groups[1]);
-  assert.deepEqual(groups.map(group => group.projectId), ["old", "new", "empty"]);
-});
-
-test("missing or mismatched recency contract fails closed", () => {
+test("drift, duplicates, partial patches and altered helpers fail closed", () => {
+  const patched = applyPatchTwice(currentProjectSource);
   for (const source of [
-    currentProjectSource.replace("getRecencyAt:J", "unknown:J"),
+    currentProjectSource.replace("groups:j,hiddenTaskKeys:", "groups:H,hiddenTaskKeys:"),
+    currentProjectSource.replace("ea=V.map", "ea=K.map"),
+    currentProjectSource.replace("ei(e));return", "another(e));return"),
+    currentProjectSource.replace("recent(i,g)", "recent(i,other)"),
+    patched.replace("getRecencyAt:O,items:e.threadKeys", "getRecencyAt:other,items:e.threadKeys"),
+    currentProjectSource.replace("projectGroups:ea,pinned", "projectGroups:K,pinned"),
+    currentProjectSource + currentProjectSource,
+    currentProjectSource + patched,
+    patched.replace("Math.max(value", "Math.min(value"),
+    patched.replace("(V,O):V", "(V,other):V"),
+    patched.replace('"updated_at"===Q', '"updated_at"===X'),
   ]) {
     const { value, warnings } = captureWarns(() => applyProjectGroupLastUpdatedSortPatch(source));
     assert.equal(value, source);
     assert.equal(warnings.length, 1);
-  }
-});
-
-test("patch passes the selected project sort mode into the group sorter", () => {
-  const patched = applyPatchTwice(currentProjectSource);
-  assert.ok(
-    patched.includes(
-      "projectOrder:(0,o.F6)(t,i.Q2Y.PROJECT_ORDER),getRecencyAt:J,sortMode:Q})",
-    ),
-  );
-});
-
-test("patch matches the current official project sorter semantically", () => {
-  const patched = applyPatchTwice(officialLinuxProjectSource);
-
-  assert.match(
-    patched,
-    /ec=function\(\{groups:e,getRecencyAt:t,projectOrder:n,sortMode:codexLinuxProjectSortMode\}\)\{if\(codexLinuxProjectSortMode!=="updated_at"\)return A6i\(e,n\);/,
-  );
-  assert.match(
-    patched,
-    /\}\(\{groups:q\(\{groups:eu,items:V\}\),projectOrder:\(0,o\.F6\)\(t,i\.Q2Y\.PROJECT_ORDER\),getRecencyAt:J,sortMode:Q\}\),es=new Set/,
-  );
-});
-
-test("drift leaves the asset byte-identical", () => {
-  const source = currentProjectSource.replace(
-    "ec=function({groups:e,projectOrder:t})",
-    "ec=function({groups:e,projectOrder:t,unknown:o})",
-  );
-  const { value, warnings } = captureWarns(() =>
-    applyProjectGroupLastUpdatedSortPatch(source),
-  );
-
-  assert.equal(value, source);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /project group sorting insertion points/);
-});
-
-test("missing current call site leaves the asset byte-identical", () => {
-  const source = currentProjectSource.replace(
-    "projectOrder:(0,o.F6)(t,i.Q2Y.PROJECT_ORDER)",
-    "projectOrder:unknownProjectOrder",
-  );
-  const { value, warnings } = captureWarns(() =>
-    applyProjectGroupLastUpdatedSortPatch(source),
-  );
-
-  assert.equal(value, source);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /project group sorting insertion points/);
-});
-
-test("mixed patched and clean helpers are rejected byte-identically", () => {
-  const mixed = `${applyProjectGroupLastUpdatedSortPatch(
-    currentProjectSource,
-  )}${currentProjectSource}`;
-  const { value, warnings } = captureWarns(() =>
-    applyProjectGroupLastUpdatedSortPatch(mixed),
-  );
-
-  assert.equal(value, mixed);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /project group sorting insertion points/);
-});
-
-test("already patched sorter rejects a changed body, getter, or selected mode", () => {
-  const patched = applyPatchTwice(currentProjectSource);
-  for (const source of [
-    patched.replace("Math.max(e,t(n)??0)", "Math.min(e,t(n)??0)"),
-    patched.replace("PROJECT_ORDER),getRecencyAt:J", "PROJECT_ORDER),getRecencyAt:other"),
-    patched.replace("getRecencyAt:J,sortMode:Q", "getRecencyAt:J,sortMode:X"),
-    patched.replace("getRecencyAt:J,items:V", "getRecencyAt:other,items:V"),
-  ]) {
-    const { value, warnings } = captureWarns(() => applyProjectGroupLastUpdatedSortPatch(source));
-    assert.equal(value, source);
-    assert.equal(warnings.length, 1);
-  }
-});
-
-test("partial helper or call-site patches are rejected without modifying bytes", () => {
-  const patched = applyPatchTwice(currentProjectSource);
-  const oldHelper = "function({groups:e,projectOrder:t}){return(0,a.n)(e,t)}";
-  const newHelper = patched.slice(patched.indexOf("ec=function(") + 3, patched.indexOf("}({groups:q(") + 1);
-  for (const source of [
-    currentProjectSource.replace(oldHelper, newHelper),
-    patched.replace(newHelper, oldHelper),
-    currentProjectSource.replace("{chatSortMode:X,projectSortMode:Q}", "{unrelated:X,projectSortMode:Q}"),
-    currentProjectSource.replace("ec=function({groups:e,projectOrder:t}){return(0,a.n)(e,t)}", "ec=function({groups:e,projectOrder:t}){return(0,n.n)(e,t)}"),
-  ]) {
-    const { value, warnings } = captureWarns(() => applyProjectGroupLastUpdatedSortPatch(source));
-    assert.equal(value, source);
-    assert.equal(warnings.length, 1);
+    assert.equal(descriptors[0].assetMatch(source), false);
   }
 });
 

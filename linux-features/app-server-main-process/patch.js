@@ -40,11 +40,11 @@ function patchMain(source) {
 function patchHost(source) {
   const anchors = [
     'process.parentPort.on("message",e=>{',
-    'this.options.hostConfig.id',
     'constructor(e,t,r){this.options=e,this.ioStatsTracker=t,this.onProcessClose=r,this.stdoutMessageReader=',
     'this.spawnProcess()',
   ];
-  if (anchors.some((anchor) => source.split(anchor).length !== 2) ||
+  // The host ID is also used by telemetry; only the sites we rewrite must be unique.
+  if (!source.includes('this.options.hostConfig.id') || anchors.some((anchor) => source.split(anchor).length !== 2) ||
       /\bcodexLinux(?:Options|Child|Executable)\b/.test(source)) return null;
   const spawnMatches = [...source.matchAll(HOST_SPAWN)];
   const connectMatches = [...source.matchAll(HOST_CONNECT)];
@@ -56,7 +56,7 @@ function patchHost(source) {
   let result = source;
   result = result.replace(anchors[0], `${anchors[0]}if(e.data?.type==="codex-linux-app-server-bridge"){${UTILITY_RESOURCE}.accept(e);return}`);
   // The third constructor argument is upstream's process-close callback.
-  result = result.replace(anchors[3], 'this.spawnProcess(arguments[3])');
+  result = result.replace(anchors[2], 'this.spawnProcess(arguments[3])');
   result = result.replace(
     spawnMatch[0],
     spawnMatch[0]

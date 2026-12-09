@@ -4,43 +4,16 @@ const { escapeRegExp, findMatchingBrace } = require("../../scripts/patches/lib/m
 
 const IDENT = String.raw`[A-Za-z_$][\w$]*`;
 
-// The current sidebar selector hard-codes the ChatGPT product source to "all"
-// (ChatGPT conversations plus Codex Work) whenever the account may see local
-// or cloud Work. Upstream no longer ships the Chat / Work / All filter or its
-// in-memory source atom, so the ChatGPT product sidebar always mixes both
-// histories. The source and the matching conversation filter are computed in
-// one place:
-//
-//   s="all";"codex"!==e&&r?a.cloudThreadsAllowed||a.localThreadsAllowed||(s="chatgpt"):s="codex";
-//   let l="tasks";a.cloudThreadsAllowed?"all"===s&&(l="all"):l="chats";
-//   ...return{source:s,...,workVisibility:a,...,conversationFilter:l,...}
-//
-// The patch selects "chatgpt" for the ChatGPT product and keeps the "chats"
-// conversation filter for that source, which is the Chat filter behavior of
-// the previous upstream selector. Codex and any other product keep upstream.
-function selectorPattern(flags = "g") {
-  return new RegExp(
-    String.raw`(?<![\w$.])(?<src>${IDENT})="all";"codex"!==(?<product>${IDENT})&&(?<capable>${IDENT})\?` +
-      String.raw`(?<vis>${IDENT})\.cloudThreadsAllowed\|\|\k<vis>\.localThreadsAllowed\|\|\(\k<src>="chatgpt"\):\k<src>="codex";` +
-      String.raw`let (?<filter>${IDENT})="tasks";\k<vis>\.cloudThreadsAllowed\?"all"===\k<src>&&\(\k<filter>="all"\):\k<filter>="chats";`,
-    flags,
-  );
-}
-
-function patchedPattern(flags = "g") {
-  return new RegExp(
-    String.raw`(?<![\w$.])(?<src>${IDENT})="chatgpt"===(?<product>${IDENT})\?"chatgpt":"all";"codex"!==\k<product>&&(?<capable>${IDENT})\?` +
-      String.raw`(?<vis>${IDENT})\.cloudThreadsAllowed\|\|\k<vis>\.localThreadsAllowed\|\|\(\k<src>="chatgpt"\):\k<src>="codex";` +
-      String.raw`let (?<filter>${IDENT})="tasks";\k<vis>\.cloudThreadsAllowed&&"chatgpt"!==\k<src>\?"all"===\k<src>&&\(\k<filter>="all"\):\k<filter>="chats";`,
-    flags,
-  );
-}
-
-function replacement({ src, product, capable, vis, filter }) {
-  return `${src}="chatgpt"===${product}?"chatgpt":"all";"codex"!==${product}&&${capable}?` +
-    `${vis}.cloudThreadsAllowed||${vis}.localThreadsAllowed||(${src}="chatgpt"):${src}="codex";` +
-    `let ${filter}="tasks";${vis}.cloudThreadsAllowed&&"chatgpt"!==${src}?"all"===${src}&&(${filter}="all"):${filter}="chats";`;
-}
+// The sidebar derives both values in one selector. Restrict only ChatGPT's mixed
+// history; retain upstream gating, including Codex's linked-project mode.
+const SELECTOR = new RegExp(
+  String.raw`(?<![\w$.])(?<codex>${IDENT})="codex"===(?<product>${IDENT})&&!(?<get>${IDENT})\((?<module>${IDENT})\.${IDENT},\k<product>\),(?<src>${IDENT})="all";` +
+    String.raw`\k<codex>\|\|!(?<capable>${IDENT})\?\k<src>="codex":(?<vis>${IDENT})\.cloudThreadsAllowed\|\|\k<vis>\.localThreadsAllowed\|\|\(\k<src>="chatgpt"\);` +
+    String.raw`(?<sourcePatch>if\("chatgpt"===\k<product>&&"all"===\k<src>\)\k<src>="chatgpt";)?` +
+    String.raw`let (?<filter>${IDENT})="tasks";(?<filterPatch>"chatgpt"===\k<product>&&"chatgpt"===\k<src>\?\k<filter>="chats":)?` +
+    String.raw`\k<codex>\|\|\k<get>\(\k<module>\.${IDENT},"chatgpt"\)\.cloudThreadsAllowed\?"all"===\k<src>&&\(\k<filter>="all"\):\k<filter>="chats";`,
+  "g",
+);
 
 // The selector's own result object must publish the computed source, Work
 // visibility, and conversation filter; this ties the matched statements to
@@ -59,13 +32,17 @@ function ownsSidebarState(source, match) {
 }
 
 function contract(source) {
-  const original = [...source.matchAll(selectorPattern())];
-  const patched = [...source.matchAll(patchedPattern())];
-  if (original.length + patched.length !== 1) return null;
-  const [match] = original.length === 1 ? original : patched;
-  if (!ownsSidebarState(source, match)) return null;
-  if (patched.length === 1) return { patched: true };
-  return { start: match.index, end: match.index + match[0].length, replacement: replacement(match.groups) };
+  const matches = [...source.matchAll(SELECTOR)];
+  if (matches.length !== 1) return null;
+  const [match] = matches;
+  const { product, src, filter, sourcePatch, filterPatch } = match.groups;
+  if (!ownsSidebarState(source, match) || Boolean(sourcePatch) !== Boolean(filterPatch)) return null;
+  if (sourcePatch) return { patched: true };
+  const filterInit = `let ${filter}="tasks";`;
+  const replacement = match[0].replace(filterInit,
+    `if("chatgpt"===${product}&&"all"===${src})${src}="chatgpt";${filterInit}` +
+    `"chatgpt"===${product}&&"chatgpt"===${src}?${filter}="chats":`);
+  return { start: match.index, end: match.index + match[0].length, replacement };
 }
 
 function matchesSidebarHistoryContract(source) {
@@ -87,7 +64,7 @@ const descriptors = [{
   phase: "webview-asset",
   order: 20_950,
   ciPolicy: "optional",
-  assetNeedles: ['"codex"!==', "workVisibility:", "conversationFilter:", "cloudThreadsAllowed"],
+  assetNeedles: ['"codex"===', "workVisibility:", "conversationFilter:", "cloudThreadsAllowed"],
   assetMatch: matchesSidebarHistoryContract,
   missingDescription: "unique ChatGPT sidebar source preference",
   skipDescription: "separate ChatGPT sidebar history patch",

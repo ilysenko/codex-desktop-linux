@@ -1,5 +1,7 @@
 "use strict";
 
+const { REMOTE_CONNECTIONS_LOADER_ASSET_NEEDLES, patchRemoteConnectionsLoader } = require("../../scripts/patches/lib/remote-connections-loader.js");
+
 const LINUX_GATE = "navigator.userAgent.includes(`Linux`)";
 const REMOTE_MOBILE_VISIBILITY_MARKER = "codexLinuxRemoteControlVisibilityEnabled";
 const REMOTE_CONTROL_UI_VISIBILITY_MARKER = "codexLinuxRemoteControlUiVisibilityEnabled";
@@ -8,35 +10,9 @@ function warn(message, patchName) {
   console.warn(`WARN: ${message} — skipping ${patchName}`);
 }
 
-// The remote connections atoms read the Statsig gate through the jotai getter:
-// `get(gates.JW,"4114442250")`.
-const REMOTE_CONNECTIONS_GATE_PATTERN =
-  /([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?),"4114442250"\)(?!\|\|navigator\.userAgent\.includes\(`Linux`\))/g;
-const PATCHED_REMOTE_CONNECTIONS_GATE = `"4114442250")||${LINUX_GATE})`;
-// remote-mobile-control (order 20118) gates the same config resolver on Linux
-// first; that early return already satisfies this patch.
-const REMOTE_MOBILE_GATED_RESOLVER =
-  /function [A-Za-z_$][\w$]*\(([A-Za-z_$][\w$]*),[A-Za-z_$][\w$]*\)\{if\("undefined"!=typeof navigator&&navigator\.userAgent\.includes\("Linux"\)\)return!0;\/\*codexLinuxRemoteControlLoadGateEnabled\*\/if\(!0===\1\?\.\["features\.remote_connections"\]\)return!0;/g;
-
 function applyRemoteConnectionsVisibilityPatch(source) {
-  const patched = source.replace(
-    REMOTE_CONNECTIONS_GATE_PATTERN,
-    (_match, getter, gate) => `(${getter}(${gate},"4114442250")||${LINUX_GATE})`,
-  );
-  if (patched !== source || source.includes(PATCHED_REMOTE_CONNECTIONS_GATE)) {
-    return patched;
-  }
-  const currentResolver = /function ([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)\{if\(!0===\2\?\.\["features\.remote_connections"\]\)return!0;let ([A-Za-z_$][\w$]*)=\2\?\.features;return null==\4\|\|"object"!=typeof \4\|\|Array\.isArray\(\4\)\?\3:Object\.getOwnPropertyDescriptor\(\4,"remote_connections"\)\?\.value===!0\|\|\3\}/g;
-  const currentResolvers = [...source.matchAll(currentResolver)];
-  if (currentResolvers.length === 1) {
-    return source.replace(
-      currentResolver,
-      (match) => match.replace("{if(", `{if(${LINUX_GATE})return!0;if(`),
-    );
-  }
-  if (source.includes(`{if(${LINUX_GATE})return!0;if(!0===`) &&
-      source.includes('"features.remote_connections"')) return source;
-  if ([...source.matchAll(REMOTE_MOBILE_GATED_RESOLVER)].length === 1) return source;
+  const patched = patchRemoteConnectionsLoader(source);
+  if (patched != null) return patched;
   warn("Could not find remote connections Statsig gate", "remote control UI remote connections visibility patch");
   return source;
 }
@@ -133,7 +109,7 @@ module.exports = {
       phase: "webview-asset",
       order: 20500,
       ciPolicy: "optional",
-      assetNeedles: ['"4114442250"', '"features.remote_connections"'],
+      assetNeedles: REMOTE_CONNECTIONS_LOADER_ASSET_NEEDLES,
       missingDescription: "remote connection visibility bundle",
       skipDescription: "remote control UI remote connections visibility patch",
       apply: applyRemoteConnectionsVisibilityPatch,
