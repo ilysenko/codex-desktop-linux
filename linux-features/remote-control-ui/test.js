@@ -92,8 +92,11 @@ test("remote-control UI feature exposes optional webview asset descriptors when 
 // rspack/SWC fixtures: jotai atoms read the Statsig gate through their getter,
 // strings are double-quoted and comparisons are literal-first.
 const REMOTE_CONNECTIONS_SOURCE =
-  'let d=(0,r.un)(s.u,({get:e})=>{let t=e(i.Dc),{data:n}=e(a.I2,t),r=e(l.JW,"4114442250");if(!0===n?.config["features.remote_connections"])return!0;let s=n?.config.features;return null==s||"object"!=typeof s||Array.isArray(s)?r:Object.getOwnPropertyDescriptor(s,"remote_connections")?.value===!0||r});' +
-  'let m=(0,r.un)(l.u,({get:e})=>{let t=e(a.Dc),n=e(s.I2,t);if(e(p.JW,"4114442250"))return"enabled";if(n.isLoading)return"loading";return"disabled"});';
+  'let p="1042620455",gates={JW:null};function f(config,get,pending){let fallback=get(gates.JW,"4114442250");' +
+  'return!function(e,t){if(!0===e?.["features.remote_connections"])return!0;' +
+  'let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:' +
+  'Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}(config?.config,fallback)?pending?"loading":"disabled":"enabled"}';
+
 const REMOTE_CONTROL_CONNECTIONS_SOURCE =
   "function r({remoteControlConnectionsState:e,slingshotEnabled:t}){return t&&(e?.available??!0)&&e?.accessRequired!==!0}";
 const EXPERIMENTAL_FEATURES_SOURCE =
@@ -109,17 +112,15 @@ test("remote-control UI feature patches are idempotent and fail soft", () => {
   const experimentalFeaturesPatch = featurePatches.find((patch) => patch.id === "experimental-features");
 
   const remoteConnectionsPatched = remoteConnectionsPatch.apply(REMOTE_CONNECTIONS_SOURCE, {});
-  assert.match(remoteConnectionsPatched, /r=\(e\(l\.JW,"4114442250"\)\|\|navigator\.userAgent\.includes\(`Linux`\)\);/);
-  assert.match(remoteConnectionsPatched, /if\(\(e\(p\.JW,"4114442250"\)\|\|navigator\.userAgent\.includes\(`Linux`\)\)\)return"enabled"/);
+  assert.match(remoteConnectionsPatched, /4114442250"\);return!function/);
+  assert.match(remoteConnectionsPatched, /codexLinuxRemoteControlLoadGateEnabled/);
   assert.equal(remoteConnectionsPatch.apply(remoteConnectionsPatched, {}), remoteConnectionsPatched);
-  const atoms = new Function("navigator", "r", "s", "i", "a", "l", "p",
-    `${remoteConnectionsPatched.replaceAll("let ", "var ")};return{d,m}`);
-  const get = (gate) => (atom) => atom === "gate" ? gate : atom === "config" ? { data: { config: {} }, isLoading: false } : null;
-  const result = atoms({ userAgent: "X11; Linux x86_64" }, { un: (_scope, read) => read }, { u: 0, I2: "config" },
-    { Dc: "host" }, { I2: "config", Dc: "host" }, { JW: "gate", u: 0 }, { JW: "gate" });
-  const linuxGet = (atom, _arg) => get(false)(atom);
-  assert.equal(result.d({ get: linuxGet }), true);
-  assert.equal(result.m({ get: linuxGet }), "enabled");
+  const load = new Function("navigator", `${remoteConnectionsPatched};return f`);
+  assert.equal(load({ userAgent: "X11; Linux x86_64" })({}, () => false, true), "enabled");
+  assert.equal(load({ userAgent: "Macintosh" })({}, () => false, true), "loading");
+  assert.equal(load({ userAgent: "Macintosh" })({}, () => true, false), "enabled");
+  const unrelated = 'function remoteUnrelated(get,gates){return get(gates.JW,"4114442250")}';
+  assert.ok(remoteConnectionsPatch.apply(REMOTE_CONNECTIONS_SOURCE + unrelated, {}).endsWith(unrelated));
 
   const currentRemoteControlConnectionsPatched = remoteControlConnectionsPatch.apply(REMOTE_CONTROL_CONNECTIONS_SOURCE, {});
   assert.match(currentRemoteControlConnectionsPatched, /\(t\|\|navigator\.userAgent\.includes\(`Linux`\)\)&&\(e\?\.available\?\?!0\)/);
@@ -251,7 +252,7 @@ test("remote-control UI feature patches every rspack chunk copy and records patc
         );
 
         const read = (name) => fs.readFileSync(path.join(assetsDir, name), "utf8");
-        assert.equal(read("async/24191.7b05d5cf83.js").split("||navigator.userAgent.includes(`Linux`)").length - 1, 2);
+        assert.equal(read("async/24191.7b05d5cf83.js").split("codexLinuxRemoteControlLoadGateEnabled").length - 1, 1);
         for (const name of ["async/435221.eac941d988.js", "async/446738.83dee6513b.js"]) {
           assert.match(read(name), /\|\|navigator\.userAgent\.includes\(`Linux`\)\)&&\(e\?\.available/);
         }
@@ -297,10 +298,7 @@ test("remote connections visibility accepts the resolver already gated by remote
   const loadGate = (remoteMobile.descriptors ?? remoteMobile)
     .find((patch) => patch.id === "linux-remote-control-load-gate");
   const remoteConnectionsPatch = featurePatches.find((patch) => patch.id === "remote-connections-visibility");
-  const resolver =
-    'let m="1042620455",p="4114442250";function f(e,t){if(!0===e?.["features.remote_connections"])return!0;' +
-    'let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:' +
-    'Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}';
+  const resolver = REMOTE_CONNECTIONS_SOURCE;
   assert.ok(loadGate.order < remoteConnectionsPatch.order);
   const { value: mobileGated, warnings: mobileWarnings } = captureWarns(() => loadGate.apply(resolver, {}));
   assert.deepEqual(mobileWarnings, []);
@@ -309,12 +307,13 @@ test("remote connections visibility accepts the resolver already gated by remote
   assert.deepEqual(warnings, []);
   assert.equal(composed, mobileGated);
   const resolve = new Function("navigator", `${composed};return f`);
-  assert.equal(resolve({ userAgent: "X11; Linux x86_64" })({}, false), true);
-  assert.equal(resolve({ userAgent: "Macintosh" })({}, false), false);
+  assert.equal(resolve({ userAgent: "X11; Linux x86_64" })({}, () => false, false), "enabled");
+  assert.equal(resolve({ userAgent: "Macintosh" })({}, () => false, false), "disabled");
 
-  const { value: duplicated, warnings: duplicateWarnings } = captureWarns(() =>
-    remoteConnectionsPatch.apply(mobileGated + mobileGated, {}),
-  );
-  assert.equal(duplicated, mobileGated + mobileGated);
-  assert.match(duplicateWarnings.join("\n"), /Could not find remote connections Statsig gate/);
+  for (const duplicate of [mobileGated + mobileGated, mobileGated + resolver, resolver + mobileGated,
+    resolver + resolver, "/*codexLinuxRemoteControlLoadGateEnabled*/" + resolver]) {
+    const { value, warnings } = captureWarns(() => remoteConnectionsPatch.apply(duplicate, {}));
+    assert.equal(value, duplicate);
+    assert.match(warnings.join("\\n"), /Could not find remote connections Statsig gate/);
+  }
 });

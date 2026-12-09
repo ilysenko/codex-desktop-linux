@@ -286,7 +286,7 @@ function syntheticRecoverableErrorPredicateBundle() {
 
 // The remote-control loader gate module of the signed webview chunk.
 function syntheticRemoteConnectionVisibilityBundle() {
-  return rspackChunk(24191, 'PIwo(e,t,n){var o=n("statsig");let d="1042620455";function state(n,i,r){return!function(e,t){if(!0===e?.["features.remote_connections"])return!0;let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}(n?.config,i)?r?"loading":"disabled":"enabled"}n.d(t,{},{gi:state,i2:d,mC:function(){return(0,o.Zj)(d)}})}');
+  return rspackChunk(24191, 'PIwo(e,t,n){var o=n("statsig");let d="1042620455";function state(n,get,r){let i=get(o.JW,"4114442250");return!function(e,t){if(!0===e?.["features.remote_connections"])return!0;let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}(n?.config,i)?r?"loading":"disabled":"enabled"}n.d(t,{},{gi:state,i2:d,mC:function(){return(0,o.Zj)(d)}})}');
 }
 
 // The main-process experimental feature enablement sync of the signed chunk.
@@ -2069,9 +2069,9 @@ test("Linux remote-control load gate enables remote-control environment loading"
   for (const userAgent of ["X11; Linux x86_64", "Macintosh"]) {
     const { mC, gi } = loadRspackModule(patched, "PIwo", { statsig: { Zj: () => false } }, { navigator: { userAgent } });
     assert.equal(mC(), false, "leave the separate Statsig hook unchanged");
-    assert.equal(gi(undefined, false, false), userAgent.includes("Linux") ? "enabled" : "disabled");
-    assert.equal(gi(undefined, false, true), userAgent.includes("Linux") ? "enabled" : "loading");
-    assert.equal(gi({ config: { features: { remote_connections: true } } }, false, false), "enabled");
+    assert.equal(gi(undefined, () => false, false), userAgent.includes("Linux") ? "enabled" : "disabled");
+    assert.equal(gi(undefined, () => false, true), userAgent.includes("Linux") ? "enabled" : "loading");
+    assert.equal(gi({ config: { features: { remote_connections: true } } }, () => false, false), "enabled");
   }
 });
 
@@ -2252,7 +2252,7 @@ test("Linux Connections stays available with a closed rollout but not without ou
       u: { gi: "enabled", i2: "slingshot", K0: "hide" },
       d: { h9: "connections" }, r: { JW: "page" }, c: { P: "sidebar" },
       m: { Z: ({ remoteControlConnectionsState }) => !remoteControlConnectionsState.accessRequired },
-      get: (name, gate) => gate === "hide" ? true : name === "enabled" ? gi(undefined, false, false) : { accessRequired },
+      get: (name, gate) => gate === "hide" ? true : name === "enabled" ? gi(undefined, () => false, false) : { accessRequired },
     };
     for (const owner of ["page", "sidebar"]) {
       const haveTab = vm.runInNewContext(`${tabs};Uo(${JSON.stringify(owner)},{get})`, context).includes("access-other-devices");

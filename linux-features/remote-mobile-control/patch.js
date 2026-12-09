@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { findMainProcessChunks, listWebviewScriptAssets } = require("../../scripts/patches/lib/assets.js");
+const { patchRemoteConnectionsLoader } = require("../../scripts/patches/lib/remote-connections-loader.js");
 const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 
 const DEVICE_KEY_CLIENT_MARKER = "codexLinuxRemoteControlDeviceKeyClient";
@@ -50,7 +51,6 @@ function isStatementStart(source, index) {
 
 const REMOTE_CONTROL_OUTBOUND_TAB_GATE_MARKER = "codexLinuxRemoteControlOutboundTabGate";
 const REMOTE_CONNECTIONS_REFRESH_MARKER = "codexLinuxRemoteConnectionsRefreshNow";
-const REMOTE_CONTROL_LOAD_GATE_MARKER = "codexLinuxRemoteControlLoadGateEnabled";
 const REMOTE_CONTROL_FEATURE_SYNC_MARKER = "codexLinuxRemoteControlFeatureSyncEnabled";
 const REMOTE_MOBILE_REASONING_SUMMARY_MARKER = "codexLinuxRemoteMobileReasoningSummaryNone";
 const REMOTE_MOBILE_CONVERSATION_HYDRATION_MARKER =
@@ -588,22 +588,11 @@ function validateLinuxRemoteControlAutoConnectContract(extractedDir) {
   return { matched: true, changed: false };
 }
 
-// The configuration resolver drives the exported loading state. The adjacent
-// rollout hook is also exported, but is not the owner of the loader state.
 function applyLinuxRemoteControlLoadGatePatch(source) {
-  const pattern = /(?<prefix>return!function\((?<config>[A-Za-z_$][\w$]*),(?<fallback>[A-Za-z_$][\w$]*)\)\{)(?<patched>\/\*codexLinuxRemoteControlLoadGateEnabled\*\/if\(typeof navigator!="undefined"&&navigator\.userAgent\.includes\("Linux"\)\)return!0;)?if\(!0===\k<config>\?\.\["features\.remote_connections"\]\)return!0;let (?<features>[A-Za-z_$][\w$]*)=\k<config>\?\.features;return null==\k<features>\|\|"object"!=typeof \k<features>\|\|Array\.isArray\(\k<features>\)\?\k<fallback>:Object\.getOwnPropertyDescriptor\(\k<features>,"remote_connections"\)\?\.value===!0\|\|\k<fallback>\}\([A-Za-z_$][\w$]*\?\.config,[A-Za-z_$][\w$]*\)\?[A-Za-z_$][\w$]*\?"loading":"disabled":"enabled"/gu;
-  const matches = [...source.matchAll(pattern)];
-  const markers = source.split(REMOTE_CONTROL_LOAD_GATE_MARKER).length - 1;
-  if (matches.length !== 1 || markers !== Number(Boolean(matches[0]?.groups.patched))) {
-    console.warn("WARN: Could not find unique remote-control loader rollout gate - skipping Linux remote-control load gate patch");
-    return source;
-  }
-  const [match] = matches;
-  if (match.groups.patched) return source;
-  const start = match.index + match.groups.prefix.length;
-  return source.slice(0, start) +
-    `/*${REMOTE_CONTROL_LOAD_GATE_MARKER}*/if(typeof navigator!="undefined"&&navigator.userAgent.includes("Linux"))return!0;` +
-    source.slice(start);
+  const patched = patchRemoteConnectionsLoader(source);
+  if (patched != null) return patched;
+  console.warn("WARN: Could not find unique remote-control loader rollout gate - skipping Linux remote-control load gate patch");
+  return source;
 }
 
 // The main process syncs experimental feature enablement to every connected
