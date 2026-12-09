@@ -95,6 +95,9 @@ test("keeps non-bridged spawn failures synchronous and rejects bridged connect f
   const host = 'this.options.hostConfig.id;process.parentPort.on("message",e=>{});constructor(e,t,r){this.options=e,this.ioStatsTracker=t,this.onProcessClose=r,this.stdoutMessageReader=null,this.spawnProcess()}spawnProcess(){let e=this.options.spawnCommand??this.options.executablePath,t=p.K.resolve(e,{env:this.options.env})??e,r=this.options.spawnArgs??this.options.args,i=(0,n.spawn)(t,r,{stdio:["pipe","pipe","pipe"],env:this.options.env,cwd:this.options.cwd});if(!i.pid)throw Error(`Failed to spawn Codex CLI`)};let n="local"===this.options.hostConfig.kind&&null==r.spawnCommand&&null==this.options.startupCommand?await this.options.getAppServerArgs?.(r.executablePath):void 0;return this.kind="stdio",new Q({...r,args:[...r.args,...n??[]]},this.ioStatsTracker,e)';
   const patched = patchHost(host);
   assert.ok(patched);
+  // 26.1204 also references the host ID in connection telemetry.
+  assert.ok(patchHost(host.replace('this.options.hostConfig.id;', 'this.options.hostConfig.id;log({hostId:this.options.hostConfig.id});')));
+  assert.equal(patchHost(host + host), null);
   assert.match(patched, /bridge-utility\.js/);
   assert.match(patched, /spawnProcess\(codexLinuxChild\)/);
   assert.doesNotMatch(patched, /async spawnProcess/);

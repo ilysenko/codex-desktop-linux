@@ -22,7 +22,7 @@ const {
 
 // Shapes below follow the current signed rspack webview.
 function currentAppShellTabLayoutFixture() {
-  return 'function tabs(){let e8=!0,ez=!0,eN=!1,t$=ew.map((e,t)=>{let n=t===eW,i=e.render({disabled:e.disabled,isActive:n,isClosable:e.isClosable,isPresented:!!e.presentedContent,isRenaming:e.renameState.active,animateLayout:e8,animateExit:ez&&!eN,animatePosition:ez&&eN,animateWidth:tA,closeButtonTabIndex:-1,controller:eF,dragActivator:"tab",shortcutHint:null});return i});return t$}';
+  return 'function tabs(){let e8=!0,ez=!0,eN=!1,t$=ew.map((e,t)=>{let n=t===eW,i=e.render({disabled:e.disabled,isActive:n,isClosable:e.isClosable,isRenaming:ta===e.id,animateLayout:e8,animateExit:ez&&!eN,animatePosition:ez&&eN,animateWidth:tA,layoutTransition:tB,closeButtonTabIndex:-1,controller:eF,dragActivator:"tab",shortcutHint:null});return i});return t$}';
 }
 
 function currentSidebarFixture() {
@@ -108,6 +108,9 @@ test("current app-shell tab workaround disables tab layout animation", () => {
   assert.doesNotThrow(() => new Function(patched));
   assert.equal(matchesLinuxAppShellTabLayoutPerformanceContract(patched), true);
   assert.equal(applyLinuxAppShellTabLayoutPerformancePatch(patched), patched);
+  // The flag name can occur elsewhere in the matched call, e.g. "tab" in tab.render.
+  const collision = source.replace("animateLayout:e8", "animateLayout:e");
+  assert.equal(applyLinuxAppShellTabLayoutPerformancePatch(collision), collision.replace("animateLayout:e,", "animateLayout:!1,"));
 });
 
 test("app-shell tab workaround fails closed for missing, duplicate, mixed, and partial owners", () => {

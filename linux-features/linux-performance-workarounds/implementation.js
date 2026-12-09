@@ -125,23 +125,17 @@ function applyLinuxMarkdownAnimationStylesheetPatch(extractedDir) {
 }
 
 function layoutAnimationFlags(source) {
-  const currentPattern = new RegExp(
-    `(?<tab>${JS_IDENT})\\.render\\(\\{disabled:\\k<tab>\\.disabled,isActive:${JS_IDENT},` +
-      `isClosable:\\k<tab>\\.isClosable,isPresented:[^,]+,isRenaming:[^,]+,` +
-      `animateLayout:(?<expression>${JS_IDENT}),animateExit:[^,]+,animatePosition:[^,]+,animateWidth:`,
+  // Anchor the flag to the tab strip's render call and use the exact property offset.
+  const pattern = new RegExp(
+    `(?<prefix>(?<tab>${JS_IDENT})\\.render\\(\\{disabled:\\k<tab>\\.disabled,isActive:${JS_IDENT},` +
+      `isClosable:\\k<tab>\\.isClosable,isRenaming:${JS_IDENT}===\\k<tab>\\.id,animateLayout:)` +
+      `(?<expression>${JS_IDENT}|!1),animateExit:[^,]+,animatePosition:[^,]+,animateWidth:${JS_IDENT},layoutTransition:`,
     "gu",
   );
-  const patchedPattern = new RegExp(
-    `(?<tab>${JS_IDENT})\\.render\\(\\{disabled:\\k<tab>\\.disabled,isActive:${JS_IDENT},` +
-      `isClosable:\\k<tab>\\.isClosable,isPresented:[^,]+,isRenaming:[^,]+,` +
-      `animateLayout:(?<expression>!1),animateExit:[^,]+,animatePosition:[^,]+,animateWidth:`,
-    "gu",
-  );
-  return [...source.matchAll(currentPattern), ...source.matchAll(patchedPattern)].map((match) => ({
-    start: match.index + match[0].indexOf(match.groups.expression),
-    end: match.index + match[0].indexOf(match.groups.expression) + match.groups.expression.length,
-    patched: match.groups.expression === "!1",
-  }));
+  return [...source.matchAll(pattern)].map((match) => {
+    const start = match.index + match.groups.prefix.length;
+    return { start, end: start + match.groups.expression.length, patched: match.groups.expression === "!1" };
+  });
 }
 
 function matchesLinuxAppShellTabLayoutPerformanceContract(source) {
