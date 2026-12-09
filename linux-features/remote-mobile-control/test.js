@@ -286,7 +286,7 @@ function syntheticRecoverableErrorPredicateBundle() {
 
 // The remote-control loader gate module of the signed webview chunk.
 function syntheticRemoteConnectionVisibilityBundle() {
-  return rspackChunk(24191, 'PIwo(e,t,n){var o=n("statsig");let d="1042620455";function state(n,get,r){let i=get(o.JW,"4114442250");return!function(e,t){if(!0===e?.["features.remote_connections"])return!0;let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}(n?.config,i)?r?"loading":"disabled":"enabled"}n.d(t,{},{gi:state,i2:d,mC:function(){return(0,o.Zj)(d)}})}');
+  return rspackChunk(24191, 'PIwo(e,t,n){var o=n("statsig");let d="unrelated-hook";function state(n,get,r){let i=get(o.JW,"4114442250");return!function(e,t){if(!0===e?.["features.remote_connections"])return!0;let n=e?.features;return null==n||"object"!=typeof n||Array.isArray(n)?t:Object.getOwnPropertyDescriptor(n,"remote_connections")?.value===!0||t}(n?.config,i)?r?"loading":"disabled":"enabled"}n.d(t,{},{gi:state,i2:d,mC:function(){return(0,o.Zj)(d)}})}');
 }
 
 // The main-process experimental feature enablement sync of the signed chunk.
@@ -3622,6 +3622,9 @@ test("remote mobile control feature participates in ASAR patching and reports", 
       const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-app-"));
       try {
         const { buildDir, assetsDir } = writeRspackRemoteMobileApp(tempApp);
+        const legacyGateAsset = path.join(assetsDir, "async", "24190.0a1b2c3d4e.js");
+        const legacyGate = syntheticRemoteConnectionVisibilityBundle().replace('"4114442250"', '"1042620455"');
+        fs.writeFileSync(legacyGateAsset, legacyGate);
         const report = createPatchReport();
         const patchOptions = { corePatchRoot: path.join(tempApp, "empty-core") };
         patchExtractedApp(tempApp, { ...patchOptions, report });
@@ -3633,6 +3636,7 @@ test("remote mobile control feature participates in ASAR patching and reports", 
         assert.match(readMain("appServer"), /`--remote-control`/);
         assert.match(readMain("featureSync"), /\{\.\.\.e,remote_control:!0\}/);
         assert.match(readAsset("loadGate"), /codexLinuxRemoteControlLoadGateEnabled/);
+        assert.equal(fs.readFileSync(legacyGateAsset, "utf8"), legacyGate);
         for (const key of ["visibility", "visibilityCopy"]) {
           assert.match(readAsset(key), /codexLinuxRemoteControlVisibilityEnabled/);
         }

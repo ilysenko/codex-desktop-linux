@@ -218,10 +218,12 @@ function visibilityModule() {
     "function s(e,t){return e||eC.includes(t.slug)?{section:t,visible:!0,error:!1}:{section:t,visible:!1,error:!0}}n.d(t,{visible:()=>v,selectedHost:()=>s},{policy:eu})}";
 }
 
+const FIXTURE_ENVIRONMENTS_ICON = 'eD({component:e=>(0,ey.jsxs)("svg",{...e,children:[(0,ey.jsx)("path",{d:"M1 1L2 2"})]}),assets:{16:_.x,20:k.Q}})';
+
 function iconModule() {
   return 'cuNJ(e,t,n){var ey=n("Iy01"),_=n("Ic16"),k=n("Ic20"),eO=n("Wt01"),u=n("Wt16"),h=n("Wt20");' +
     'function eD({component:e,assets:t}){return{component:e,commandAsset:t[16],navigation:{assets:t,ariaHidden:!1}}}let i={"general-settings":{component:ey.A},' +
-    '"local-environments":eD({component:ey.A,assets:{16:_.x,20:k.Q}}),worktrees:eD({component:eO.A,assets:{16:u.T,20:h.w}}),' +
+    `"local-environments":${FIXTURE_ENVIRONMENTS_ICON},` + 'worktrees:eD({component:eO.A,assets:{16:u.T,20:h.w}}),' +
     'environments:eD({component:ey.A,assets:{16:_.x,20:k.Q}}),"mcp-settings":{component:ey.A}};n.d(t,{},{icons:i})}';
 }
 
@@ -2307,12 +2309,20 @@ test("settings asset patches add every rspack settings contract to each module c
   assert.match(after["async/91641.b7e1e9981c.js"], /\{slug:"local-environments"\},\{slug:"agent-workspaces"\},\{slug:"worktrees"\}/);
   assert.match(after["async/968499.fa029184f4.js"], /"git-settings","local-environments","agent-workspaces","worktrees","browser-use"/);
   assert.match(after["async/968499.fa029184f4.js"], /"local-environments","agent-workspaces","worktrees"\]/);
-  assert.match(after["async/61039.1021918763.js"], /"local-environments":(eD\(\{component:ey\.A,assets:\{16:_\.x,20:k\.Q\}\}\)),"agent-workspaces":\1,worktrees:/);
+  assert.ok(after["async/61039.1021918763.js"].includes(
+    `"local-environments":${FIXTURE_ENVIRONMENTS_ICON},"agent-workspaces":${FIXTURE_ENVIRONMENTS_ICON},worktrees:`,
+  ));
+  const renderIcon = (tag, props) => ({ tag, ...props });
   const { icons } = loadChunkModule(after["async/61039.1021918763.js"], "cuNJ", {
-    Iy01: { A: "environments-icon" }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
+    Iy01: { A: "environments-icon", jsx: renderIcon, jsxs: renderIcon }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
   });
-  assert.deepEqual({ ...icons[SETTINGS_SLUG] }, { ...icons["local-environments"] });
-  assert.equal(icons[SETTINGS_SLUG].component, "environments-icon");
+  assert.equal(icons[SETTINGS_SLUG].commandAsset, icons["local-environments"].commandAsset);
+  assert.deepEqual({ ...icons[SETTINGS_SLUG].navigation }, { ...icons["local-environments"].navigation });
+  assert.equal(icons[SETTINGS_SLUG].component.toString(), icons["local-environments"].component.toString());
+  const svg = icons[SETTINGS_SLUG].component({ height: 20 });
+  assert.equal(svg.tag, "svg");
+  assert.equal(svg.height, 20);
+  assert.equal(svg.children[0].d, "M1 1L2 2");
   assert.ok(after["async/91641.b7e1e9981c.js"].includes(
     '"agent-workspaces":(0,i.e)(async()=>{let[{createAgentWorkspacesSettings:codexLinuxCreate}]=await Promise.all([import("../agent-workspaces-linux.js"),n.e(24191)]);' +
       'return codexLinuxCreate({React:n("Vlts"),post:(codexLinuxMethod,{params:codexLinuxParams,signal:codexLinuxSignal,responsePriority:codexLinuxPriority}={})=>n("GDNt")._n.getInstance().post("/"+codexLinuxMethod,JSON.stringify(codexLinuxParams??{}),void 0,codexLinuxSignal,codexLinuxPriority).then(({body})=>body)})}),"general-settings":l,',
@@ -2391,6 +2401,14 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     ["async/107421.74436fcebb.js", (s) => s.replace("};\n//#", `,${routeModule("Dup1")}};\n//#`), /semantic owners \(route=2\)/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"worktrees"]'), /settings navigation group/],
     ["async/61039.1021918763.js", (s) => s.replace("assets:{16:_.x,20:k.Q}}),worktrees:", "assets:{16:_.x}}),worktrees:"), /settings icon descriptor/],
+    ["async/61039.1021918763.js", (s) => s.replace(
+      FIXTURE_ENVIRONMENTS_ICON + ",worktrees:",
+      FIXTURE_ENVIRONMENTS_ICON.replace(",assets:{16:_.x,20:k.Q}", "") +
+      ",neighbor:" + FIXTURE_ENVIRONMENTS_ICON + ",worktrees:",
+    ), /settings icon descriptor/],
+    ["async/61039.1021918763.js", (s) => s.replace(
+      FIXTURE_ENVIRONMENTS_ICON, 'eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
+    ), /settings icon descriptor/],
     ["async/24191.7b05d5cf83.js", (s) => s.replace('subscribe("fetch-response"', 'subscribe("fetch-result"'), /webview fetch transport/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"local-environments","agent-workspaces","worktrees"]'), /navigation is partially patched/],
@@ -2414,6 +2432,30 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     } finally {
       fs.rmSync(tempApp, { recursive: true, force: true });
     }
+  }
+});
+
+test("settings patch refuses malformed and stray installed icon descriptors", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-icon-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { assetsDir } = writeSyntheticExtractedApp(root);
+  assert.equal(patchAgentWorkspaceSettingsAssets(root).matched, true);
+  const name = "async/61039.1021918763.js";
+  const valid = readAsset(assetsDir, name);
+  const clone = `"agent-workspaces":${FIXTURE_ENVIRONMENTS_ICON}`;
+  for (const replacement of [
+    '"agent-workspaces":null',
+    '"agent-workspaces":eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
+    clone.replace(",assets:{16:_.x,20:k.Q}", ""),
+    `${clone},${clone}`,
+    `proxyIcon:null,${clone}`,
+  ]) {
+    const broken = valid.replace(clone, replacement);
+    fs.writeFileSync(path.join(assetsDir, name), broken);
+    const { value } = captureWarns(() => patchAgentWorkspaceSettingsAssets(root));
+    assert.equal(value.matched, false);
+    assert.match(value.reason, /icon is partially patched/);
+    assert.equal(readAsset(assetsDir, name), broken);
   }
 });
 

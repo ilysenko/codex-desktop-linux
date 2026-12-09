@@ -202,8 +202,8 @@ function existingChatStateFixture(stateName = "q8a") {
     'target=n??["conversation","thread"],',
     'error=Error("No conversation available for next-turn model update"),',
     'write=async(e,t)=>{if(e.model==="reject")throw error;return e.model!=="fail"},',
-    'immediate=function(e,t){return store.set(I.EX,target,e),write(e,t).finally(()=>{store.get(I.EX,target)===e&&store.set(I.EX,target,null)})},',
-    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=!1,x={model:t,reasoningEffort:n,serviceTier:r?.threadSettings?.serviceTier,persistAsDefault:persisted},result=r?.threadSettings!=null?immediate(x,r.threadSettings).catch(()=>!1):(0,I.HM)(store,target,x,()=>write(x));await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
+    'immediate=function(e,t){return store.set(I.pendingAtom,target,e),write(e,t).finally(()=>{store.get(I.pendingAtom,target)===e&&store.set(I.pendingAtom,target,null)})},',
+    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=!1,x={model:t,reasoningEffort:n,serviceTier:r?.threadSettings?.serviceTier,persistAsDefault:persisted},result=r?.threadSettings!=null?immediate(x,r.threadSettings).catch(()=>!1):(0,I.enqueueSelection)(store,target,x,()=>write(x));await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
     'return{modelSettings:null,async setModelAndReasoningEffortForNextTurn(e,t){return immediate({model:e,reasoningEffort:t})},',
     "setModelAndReasoningEffort:de,error}}",
     "function Next(){}",
@@ -1026,7 +1026,7 @@ test("existing chats retain configured optimistic selections until another selec
     },
   };
   const globals = {
-    I: { EX: "pending", pu: "service-tier" },
+    I: { pendingAtom: "pending", pu: "service-tier" },
     store,
   };
   const configured = await evaluate(
@@ -1080,11 +1080,16 @@ test("queued writes retain only successful preset selections and clear the activ
   const descriptor = require("./patch.js").descriptors.find(({ id }) =>
     id.endsWith("queued-optimistic-selection"));
   const presets = context([{ model: "gpt-5.6-sol", effort: "medium", default: true }]);
-  const source = 'async function queued(scope,job){let r,i,active="active",pending="pending";let u=!1;try{u=await job.write()}catch{}r=scope,i=job,r.get(active,i.target)===i.selection&&(r.set(active,i.target,null),r.get(pending,i.target)===i.selection&&r.set(pending,i.target,null)),job.resolve(u)}';
+  const source = [
+    'let active="active",pending="pending",out={},F={define:(_key,fn)=>fn,context:null},R={d:(into,_unused,api)=>Object.assign(into,api)};',
+    'let dispatch=(0,F.define)(F.context,(_,{scope:v})=>{return async function queued(job){let r,i;let u=!1;try{u=await job.write()}catch{}r=v,i=job,r.get(active,i.target)===i.selection&&(r.set(active,i.target,null),r.get(pending,i.target)===i.selection&&r.set(pending,i.target,null)),job.resolve(u)}});',
+    'R.d(out,{},{pendingAtom:pending,enqueueSelection:function(s,t,n,w){return new Promise(k=>{s.get(dispatch,JSON.stringify(t))({resolve:k,selection:n,target:t,write:w})})}});',
+  ].join("");
+  assert.ok(descriptor.assetNeedles.every((needle) => source.includes(needle)));
   const patched = descriptor.apply(source, presets);
   assert.notEqual(patched, source);
   assert.equal(descriptor.apply(patched, presets), patched);
-  const queued = evaluate(patched, "queued");
+  const queued = evaluate(patched, "dispatch");
   for (const [keep, write, succeeded, replaced] of [
     [true, async () => true, true, false],
     [true, async () => false, false, false],
@@ -1097,14 +1102,35 @@ test("queued writes retain only successful preset selections and clear the activ
     const state = new Map([["active", selection], ["pending", replaced ? next : selection]]);
     const scope = { get: (atom) => state.get(atom), set: (atom, _target, value) => state.set(atom, value) };
     let written;
-    await queued(scope, { selection, target: "test", write, resolve: (value) => { written = value; } });
+    await queued(null, { scope })({ selection, target: "test", write, resolve: (value) => { written = value; } });
     assert.equal(written, succeeded);
     assert.equal(state.get("active"), null);
     assert.equal(state.get("pending"), replaced ? next : keep && succeeded ? selection : null);
   }
+  const hook = applyExistingChatOptimisticPatch(existingChatStateFixture(), presets);
+  const scopeWithQueue = evaluate(patched + hook, [
+    '(function(){const states=new Map;I=out;const connector={',
+    'get(atom,target){return typeof atom==="function"?job=>{',
+    'this.set("active",job.target,job.selection);this.set("pending",job.target,job.selection);',
+    'atom(null,{scope:this})(job)}:states.get(atom+":"+target)},',
+    'set(atom,target,value){states.set(atom+":"+target,value)}};',
+    'return {connector,pick:q8a(connector)}})()',
+  ].join(""), { I: null });
+  const result = await scopeWithQueue.pick.setModelAndReasoningEffort("gpt-5.6-sol", "medium");
+  assert.equal(result.codexLinuxKeepOptimisticSelection, true);
+  assert.equal(scopeWithQueue.connector.get("pending", ["conversation", "thread"]), result);
+  await scopeWithQueue.pick.setModelAndReasoningEffort("other", "medium");
+  assert.equal(scopeWithQueue.connector.get("pending", ["conversation", "thread"]), null);
+
   const marker = "/*codex-linux-model-picker-default-presets-queued-optimistic-cleanup*/";
   for (const drifted of [
     source + source,
+    source.replace("pendingAtom:pending", "pendingAtom:active"),
+    source.replace("r.get(active", "r.get(pending").replace("r.set(active", "r.set(pending"),
+    source.replace("write:w}", "write:n}"),
+    source.replace("s.get(dispatch,", "s.get(other,"),
+    source.replace("R.d(out", "unrelated();R.d(out"),
+    source.replace("r=v,i=job", "r=foreign,i=job"),
     source.replace("r.set(pending", "r.set(other"),
     source + marker,
     patched + marker,
@@ -1123,6 +1149,10 @@ test("existing-chat patch fails closed on drift, duplicate, and partial states",
   for (const source of [
     "function unrelated(){}",
     existingChatStateFixture("qOne") + existingChatStateFixture("qTwo"),
+    existingChatStateFixture().replace("store.get(I.pendingAtom", "store.get(I.otherAtom"),
+    existingChatStateFixture().replace("(0,I.enqueueSelection)", "(0,J.enqueueSelection)"),
+    existingChatStateFixture().replace("(0,I.enqueueSelection)", "(0,I.pendingAtom)"),
+    existingChatStateFixture().replace("()=>write(x)", "()=>other(x)"),
     existingChatStateFixture().replace("slot[0]!==store", "slot[2]!==store"),
     existingChatStateFixture().replace("slot[0]=store", "slot[0]=host"),
     `${EXISTING_CHAT_OPTIMISTIC_MARKER};${existingChatStateFixture()}`,

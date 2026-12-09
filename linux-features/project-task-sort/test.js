@@ -115,6 +115,14 @@ test("explicit timestamps, pending rows and Updated behavior are preserved", () 
   }
 });
 
+test("summaries without an ID fall back without disturbing explicit timestamps", () => {
+  const timestamp = timestampFunction();
+  assert.equal(timestamp({ recencyAt: 123, updatedAt: 90 }, "created_at"), 123);
+  assert.equal(timestamp({ updatedAt: 90 }, "created_at"), 90);
+  assert.equal(timestamp({ conversationId: { unexpected: true }, createdAt: 0, updatedAt: 90 }, "created_at"), 0);
+  assert.equal(timestamp({}, "created_at"), 0);
+});
+
 test("semantic matching is independent of minified aliases", () => {
   const renamed = currentProjectSource.replaceAll("choose", "creationTimestamp")
     .replaceAll("finite", "useFinite").replaceAll("resolve", "resolveSummary");
@@ -191,5 +199,15 @@ test("the signed official webview has one patchable project-task timestamp selec
     .map(name => fs.readFileSync(path.join(signedApp, "webview", "assets", name), "utf8"))
     .filter(descriptors[0].assetMatch);
   assert.equal(sources.length, 1);
-  assert.notEqual(applyPatchTwice(sources[0]), sources[0]);
+  const [signed] = sources;
+  // The signed renderer projects the live list's source thread ID onto its
+  // summary, and likewise normalizes the source thread ID for catalog rows.
+  const liveProducer = signed.match(/getListSummary\(\w+\)\{[^{}]{0,250}?(\w+)\(\w+,this\.access\.getHostId\(\)\)/);
+  assert.ok(liveProducer, "live list summary producer is missing");
+  const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
+  assert.match(signed, new RegExp(
+    String.raw`function ${escapeRegExp(liveProducer[1])}\(([\w$]+),[\w$]+\)\{return\{conversationId:\1\.id,[^{}]{0,110}createdAt:\1\.createdAt,updatedAt:\1\.updatedAt,recencyAt:\1\.recencyAt,`,
+  ));
+  assert.match(signed, /function [\w$]+\(([\w$]+),[\w$]+\)\{return\{conversationId:\(0,[\w$]+\.[\w$]+\)\(\1\.threadId\),hostId:\1\.hostId,createdAt:1e3\*\1\.sourceCreatedAt,/);
+  assert.notEqual(applyPatchTwice(signed), signed);
 });

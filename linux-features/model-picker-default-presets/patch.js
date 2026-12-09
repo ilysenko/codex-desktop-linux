@@ -1030,22 +1030,24 @@ function modelSettingsOptimisticTarget(section) {
   const id = "[A-Za-z_$][\\w$]*";
   const immediate = [...source.matchAll(new RegExp(
     `function\\((?<value>${id}),(?<options>${id})\\)\\{return ` +
-      `(?<store>${id})\\.set\\((?<atom>${id}\\.EX),(?<target>${id}),\\k<value>\\),` +
+      `(?<store>${id})\\.set\\((?<atom>(?<module>${id})\\.(?<atomKey>${id})),(?<target>${id}),\\k<value>\\),` +
       `(?<writer>${id})\\(\\k<value>,\\k<options>\\)` +
       `(?<finally>\\.finally\\(\\(\\)=>\\{(?<cleanup>\\k<store>\\.get\\(\\k<atom>,\\k<target>\\)===` +
       `\\k<value>&&\\k<store>\\.set\\(\\k<atom>,\\k<target>,null\\))\\}\\))\\}`,
     "gu",
   ))];
   if (immediate.length !== 1) return null;
-  const { groups: { writer, target, store, atom } } = immediate[0];
+  const { groups: { writer, target, store, module, atomKey } } = immediate[0];
   const selection = [...source.matchAll(new RegExp(
     `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),` +
       `serviceTier:[^{};]+,persistAsDefault:(?<persist>${id})\\}(?<route>,${id}=[^;{}]{1,250}` +
-      `:\\(0,${atom.split(".")[0]}\\.HM\\)\\(${store},${target},\\k<selection>,` +
-      `\\(\\)=>${writer}\\(\\k<selection>\\)\\);)`,
+      `:\\(0,${escapeRegExp(module)}\\.(?<enqueue>${id})\\)\\(${escapeRegExp(store)},${escapeRegExp(target)},\\k<selection>,` +
+      `\\(\\)=>${escapeRegExp(writer)}\\(\\k<selection>\\)\\);)`,
     "gu",
   ))];
-  return selection.length === 1 ? { immediate: immediate[0], selection: selection[0] } : null;
+  return selection.length === 1 && selection[0].groups.enqueue !== atomKey
+    ? { immediate: immediate[0], selection: selection[0] }
+    : null;
 }
 
 // This compiler memo array is local to the hook and sized by its useMemoCache
@@ -1105,6 +1107,39 @@ function selectionMemoTarget(section, selection, auth, patched = false) {
 
 const QUEUED_CLEANUP_MARKER = "/*codex-linux-model-picker-default-presets-queued-optimistic-cleanup*/";
 
+// Bind the queued writer to the same module's pending selection atom and
+// dispatcher. Rspack's exported keys are arbitrary, but its wrapper passes
+// all four enqueue arguments through to the scoped job.
+function ownsQueuedOptimisticCleanup(source, match) {
+  const id = "[A-Za-z_$][\\w$]*";
+  const { active, pending, store, scope } = match.groups;
+  if (active === pending) return false;
+  const owner = new RegExp(
+    `\\.d\\(${id},\\{\\},\\{(?<atomExport>${id}):${escapeRegExp(pending)},(?<queueExport>${id}):` +
+      `function\\((?<storeArg>${id}),(?<targetArg>${id}),(?<selectionArg>${id}),(?<writeArg>${id})\\)\\{` +
+      `return new Promise\\((?<resolve>${id})=>\\{\\k<storeArg>\\.get\\((?<dispatcher>${id}),` +
+      `JSON\\.stringify\\(\\k<targetArg>\\)\\)\\(\\{resolve:\\k<resolve>,selection:\\k<selectionArg>,` +
+      `target:\\k<targetArg>,write:\\k<writeArg>\\}\\)\\}\\)\\}`,
+    "g",
+  );
+  const matchEnd = match.index + match[0].length;
+  const exports = [...source.slice(matchEnd).matchAll(owner)];
+  if (exports.length !== 1 || exports[0].groups.atomExport === exports[0].groups.queueExport) return false;
+  const { dispatcher } = exports[0].groups;
+  const factory = new RegExp(
+    `${escapeRegExp(dispatcher)}=\\(0,${id}\\.${id}\\)\\(${id}\\.${id},\\(${id},\\{scope:${escapeRegExp(scope)}\\}\\)=>\\{`,
+    "g",
+  );
+  const factories = [...source.slice(0, match.index).matchAll(factory)];
+  if (factories.length !== 1 || scope === store) return false;
+  const opens = factories[0].index + factories[0][0].length - 1;
+  const closes = matchingCurlyBrace(source, opens);
+  // Do not pair a cleanup with a coincidentally similar dispatcher or
+  // exports from another Rspack module in the same asset.
+  return closes >= matchEnd &&
+    new RegExp(`^\\);${id}$`).test(source.slice(closes + 1, matchEnd + exports[0].index));
+}
+
 function queuedOptimisticCleanup(source, patched = false) {
   const id = "[A-Za-z_$][\\w$]*";
   const guard = patched
@@ -1113,14 +1148,14 @@ function queuedOptimisticCleanup(source, patched = false) {
   const marker = patched ? QUEUED_CLEANUP_MARKER.replace(/[/*]/g, "\\$&") : "";
   const matches = [...source.matchAll(new RegExp(
     `let (?<succeeded>${id})=!1;try\\{\\k<succeeded>=await (?<job>${id})\\.write\\(\\)\\}catch\\{\\}` +
-      `(?<store>${id})=${id},(?<item>${id})=\\k<job>,` +
+      `(?<store>${id})=(?<scope>${id}),(?<item>${id})=\\k<job>,` +
       `\\k<store>\\.get\\((?<active>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
       `\\(\\k<store>\\.set\\(\\k<active>,\\k<item>\\.target,null\\),` +
       `${guard}(?<cleanup>\\k<store>\\.get\\((?<pending>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
       `\\k<store>\\.set\\(\\k<pending>,\\k<item>\\.target,null\\))${marker}\\),\\k<job>\\.resolve\\(\\k<succeeded>\\)`,
     "gu",
   ))];
-  return matches.length === 1 ? matches[0] : null;
+  return matches.length === 1 && ownsQueuedOptimisticCleanup(source, matches[0]) ? matches[0] : null;
 }
 
 function applyQueuedOptimisticCleanupPatch(source, context = {}) {
@@ -1403,7 +1438,7 @@ const descriptors = [
     phase: "webview-asset",
     order: 20_801,
     ciPolicy: "optional",
-    assetNeedles: ["HM:function(", "EX:", ".selection&&", ".target,null", ".write()", ".resolve("],
+    assetNeedles: ["({resolve:", ",selection:", ",target:", ",write:", ".selection&&", ".target,null", ".write()", ".resolve("],
     enabled: (context = {}) => normalizePresets(context).length > 0,
     missingDescription: "queued optimistic model settings writer",
     skipDescription: "model picker Default queued selection patch",

@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { findMainProcessChunks, listWebviewScriptAssets } = require("../../scripts/patches/lib/assets.js");
-const { patchRemoteConnectionsLoader } = require("../../scripts/patches/lib/remote-connections-loader.js");
+const { REMOTE_CONNECTIONS_LOADER_ASSET_NEEDLES, patchRemoteConnectionsLoader } = require("../../scripts/patches/lib/remote-connections-loader.js");
 const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 
 const DEVICE_KEY_CLIENT_MARKER = "codexLinuxRemoteControlDeviceKeyClient";
@@ -1371,7 +1371,7 @@ module.exports = [
   {
     id: "linux-remote-control-load-gate",
     phase: "webview-asset",
-    assetNeedles: ['"1042620455"', '"features.remote_connections"'],
+    assetNeedles: REMOTE_CONNECTIONS_LOADER_ASSET_NEEDLES,
     order: 20_118,
     ciPolicy: "optional",
     missingDescription: "remote-control loader gate bundle",

@@ -1,6 +1,6 @@
 "use strict";
 
-const { patchRemoteConnectionsLoader } = require("../../scripts/patches/lib/remote-connections-loader.js");
+const { REMOTE_CONNECTIONS_LOADER_ASSET_NEEDLES, patchRemoteConnectionsLoader } = require("../../scripts/patches/lib/remote-connections-loader.js");
 
 const LINUX_GATE = "navigator.userAgent.includes(`Linux`)";
 const REMOTE_MOBILE_VISIBILITY_MARKER = "codexLinuxRemoteControlVisibilityEnabled";
@@ -109,7 +109,7 @@ module.exports = {
       phase: "webview-asset",
       order: 20500,
       ciPolicy: "optional",
-      assetNeedles: ['"4114442250"', '"features.remote_connections"'],
+      assetNeedles: REMOTE_CONNECTIONS_LOADER_ASSET_NEEDLES,
       missingDescription: "remote connection visibility bundle",
       skipDescription: "remote control UI remote connections visibility patch",
       apply: applyRemoteConnectionsVisibilityPatch,

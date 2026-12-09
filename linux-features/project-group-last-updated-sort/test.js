@@ -18,11 +18,11 @@ const {
   descriptors,
 } = require("./patch.js");
 const currentProjectSource = [
-  'function U(t,groups,items,O){let{chatSortMode:X,projectSortMode:Q}=t(f.by),',
+  'function U(t,groups,items,O,chatRecency){let{chatSortMode:X,projectSortMode:Q}=t(f.by),',
   '{pinnedGroups:H,unpinnedGroups:j}=(0,A.Cy)(groups,N),B=new Set(items.filter(e=>e.isPinned).map(e=>e.key)),q,',
   'K=(0,A.N1)({groups:H,hiddenTaskKeys:B,excludedTaskKeys:q}),V=(0,A.N1)({groups:j,hiddenTaskKeys:B,excludedTaskKeys:q}),',
-  '{chatSectionThreadKeys:C,threadKeys:D}=function(e){return{chatSectionThreadKeys:[],threadKeys:[]}}({spaceProjectKeys:q,getRecencyAt:O,items:items,manualThreadIds:[],projectGroups:groups,sortMode:X}),',
-  'ei=e=>function(e){return e.items}({getRecencyAt:O,items:e.threadKeys,manualThreadIds:[],sortMode:Q}),',
+  '{chatSectionThreadKeys:C,threadKeys:D}=function(e){return{chatSectionThreadKeys:[],threadKeys:[]}}({spaceProjectKeys:q,getRecencyAt:chatRecency,items:items,manualThreadIds:[],projectGroups:groups,sortMode:X}),',
+  'ei=e=>(function({getRecencyAt:g,items:i,manualThreadIds:m,sortMode:s}){return"manual"===s?manual(i,m).map(e=>e.key):recent(i,g).map(e=>e.key)})({getRecencyAt:O,items:e.threadKeys.flatMap(e=>[{key:e}]),manualThreadIds:[],sortMode:Q}),',
   'ea=V.map(e=>{let t=(0,R.vJ)(e.threadKeys,ei(e));return t===e.threadKeys?e:{...e,threadKeys:t}});',
   'return{projectGroups:ea,pinned:K}}',
 ].join("");
@@ -98,22 +98,25 @@ test("Last updated reorders only unpinned project groups, with stable ties", () 
     const f={},N=new Set(["pinned"]);
     const A={Cy:(groups,pins)=>({pinnedGroups:groups.filter(g=>pins.has(g.id)),unpinnedGroups:groups.filter(g=>!pins.has(g.id))}),
       N1:({groups})=>groups};
-    const R={vJ:(old,updated)=>updated};
+    const manual=items=>items;
+    const recent=(items,recency)=>items.slice().sort((a,b)=>(recency(b.key)??0)-(recency(a.key)??0));
+    const R={vJ:(old,updated)=>old.every((key,index)=>key===updated[index])?old:updated};
     ${applyPatchTwice(currentProjectSource)};U;
   `);
   const groups = [
     { id: "older", threadKeys: ["old", "missing"] },
-    { id: "newer", threadKeys: ["new"] },
+    { id: "newer", threadKeys: ["less-recent", "new"] },
     { id: "tie", projectUpdatedAt: 9, threadKeys: [] },
     { id: "empty", projectUpdatedAt: 5, threadKeys: [] },
     { id: "pinned", projectUpdatedAt: 99, threadKeys: [] },
   ];
   const getRecencyAt = key => ({ old: 1, new: 9 })[key];
-  const evaluate = mode => renderer(() => ({ chatSortMode: "manual", projectSortMode: mode }), groups, [], getRecencyAt);
+  const evaluate = mode => renderer(() => ({ chatSortMode: "manual", projectSortMode: mode }), groups, [], getRecencyAt, key => ({ old: 99, new: 1 })[key]);
   const updated = evaluate("updated_at");
   assert.deepEqual(Array.from(updated.projectGroups, e => e.id), ["newer", "tie", "empty", "older"]);
   assert.deepEqual(Array.from(updated.pinned, e => e.id), ["pinned"]);
-  assert.equal(updated.projectGroups[0], groups[1]);
+  assert.deepEqual(Array.from(updated.projectGroups[0].threadKeys), ["new", "less-recent"]);
+  assert.equal(updated.projectGroups[1], groups[2]);
   for (const mode of ["manual", "priority", "created_at"]) {
     assert.deepEqual(Array.from(evaluate(mode).projectGroups, e => e.id), ["older", "newer", "tie", "empty"]);
   }
@@ -125,6 +128,9 @@ test("drift, duplicates, partial patches and altered helpers fail closed", () =>
   for (const source of [
     currentProjectSource.replace("groups:j,hiddenTaskKeys:", "groups:H,hiddenTaskKeys:"),
     currentProjectSource.replace("ea=V.map", "ea=K.map"),
+    currentProjectSource.replace("ei(e));return", "another(e));return"),
+    currentProjectSource.replace("recent(i,g)", "recent(i,other)"),
+    patched.replace("getRecencyAt:O,items:e.threadKeys", "getRecencyAt:other,items:e.threadKeys"),
     currentProjectSource.replace("projectGroups:ea,pinned", "projectGroups:K,pinned"),
     currentProjectSource + currentProjectSource,
     currentProjectSource + patched,

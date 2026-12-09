@@ -1717,8 +1717,14 @@ test("attached CLI verifier preserves stock exec and signals", async () => {
   }
 });
 
+const SYNTHETIC_SENTRY_PROLOGUE = '\n!function(){try{var e="undefined"!=typeof window?window:"undefined"!=typeof global?global:' +
+    '"undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:{},n=(new e.Error).stack;' +
+    'n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="f8eb9a80-70e0-5c61-98b6-dce4ab711281")' +
+    '}catch(e){}}();\n';
+
 function syntheticCurrentBundle() {
   return [
+    SYNTHETIC_SENTRY_PROLOGUE,
     '(()=>{var modules={',
     '1(e,t,r){"use strict";r.d(t,{Ctor:()=>NativeLocal});var n=r(4);',
     'class NativeLocal{connect(){',
@@ -1901,19 +1907,14 @@ test("descriptor leaves a parseable class-expression host unchanged", (t) => {
 });
 
 test("descriptor preserves the signed bundle's Sentry prologue and rejects unrecognized prefixes", (t) => {
-  const prologue = '\n!function(){try{var e="undefined"!=typeof window?window:"undefined"!=typeof global?global:' +
-    '"undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:{},n=(new e.Error).stack;' +
-    'n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="f8eb9a80-70e0-5c61-98b6-dce4ab711281")' +
-    '}catch(e){}}();\n';
   const current = syntheticCurrentBundle();
   const [{ apply }] = descriptors;
-  const { root, buildDir } = writeHostBundles(t, { "host.js": prologue + current });
+  const { root, buildDir } = writeHostBundles(t, { "host.js": current });
   const host = path.join(buildDir, "host.js");
   assert.deepEqual(apply(root), { changed: true });
-  assert.ok(fs.readFileSync(host, "utf8").startsWith(prologue));
+  assert.ok(fs.readFileSync(host, "utf8").startsWith(SYNTHETIC_SENTRY_PROLOGUE));
   assert.deepEqual(apply(root), { changed: false });
-  for (const prefix of ["void 0;\n" + prologue, prologue.replace("e._sentryDebugIds[n]", "other._sentryDebugIds[n]")]) {
-    const source = prefix + current;
+  for (const source of ["void 0;\n" + current, current.replace("e._sentryDebugIds[n]", "other._sentryDebugIds[n]")]) {
     fs.writeFileSync(host, source);
     assert.throws(() => apply(root), /local transport or WebSocket adapter is outside its expected module scope/);
     assert.equal(fs.readFileSync(host, "utf8"), source);
