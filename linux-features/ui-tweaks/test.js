@@ -284,7 +284,7 @@ function createUiFontSizeExtractedApp() {
   const webviewDir = path.join(extractedDir, "webview", "assets");
   fs.mkdirSync(buildDir, { recursive: true });
   fs.mkdirSync(path.join(webviewDir, "async"), { recursive: true });
-  // Official 26.1201 layout: seven main-process bundles and two webview
+  // Official 26.1204 layout: five main-process bundles and two webview
   // chunks each carry their own copy of the settings registry.
   const targets = [
     path.join(buildDir, "app-server-host-512-0123456789abcdef.js"),
@@ -292,8 +292,6 @@ function createUiFontSizeExtractedApp() {
     path.join(buildDir, "chat-search-worker.js"),
     path.join(buildDir, "early-bootstrap.js"),
     path.join(buildDir, "runtime-probe-worker.js"),
-    path.join(buildDir, "sqlite-writer.js"),
-    path.join(buildDir, "thread-catalog-entry-worker.js"),
     path.join(webviewDir, "async", "181185.6a5b33b6ba.js"),
     path.join(webviewDir, "async", "456265.96fe78aa79.js"),
   ];
@@ -438,7 +436,7 @@ test("UI font size tweak raises the shared input and schema maximum", () => {
   assert.equal(applyUiFontSizePatch(patched, uiFontSizeContext()), patched);
 });
 
-test("UI font size tweak atomically patches all nine current runtime registries", () => {
+test("UI font size tweak atomically patches all current runtime registries", () => {
   const { extractedDir, targets } = createUiFontSizeExtractedApp();
   try {
     const discovery = findUiFontSizeBundles(extractedDir);

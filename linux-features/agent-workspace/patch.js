@@ -1648,16 +1648,16 @@ const SETTINGS_CONTRACTS = [
     select: (body) => ['"git-settings","local-environments","worktrees","browser-use"',
       `"git-settings","local-environments","${SETTINGS_SLUG}","worktrees","browser-use"`].some((needle) => body.includes(needle)),
     patched: (body) => body.includes(`"local-environments","${SETTINGS_SLUG}","worktrees","browser-use"`) ||
-      body.includes(`"local-environments","${SETTINGS_SLUG}","environments","worktrees"]`),
+      body.includes(`"local-environments","${SETTINGS_SLUG}","worktrees"]`),
     apply(body) {
       let patched = replaceOnce(body, '"git-settings","local-environments","worktrees","browser-use"',
         `"git-settings","local-environments","${SETTINGS_SLUG}","worktrees","browser-use"`, "settings navigation order");
-      patched = replaceOnce(patched, '"local-environments","environments","worktrees"]',
-        `"local-environments","${SETTINGS_SLUG}","environments","worktrees"]`, "settings navigation group");
+      patched = replaceOnce(patched, '"local-environments","worktrees"]',
+        `"local-environments","${SETTINGS_SLUG}","worktrees"]`, "settings navigation group");
       return patched;
     },
     complete: (body) => body.includes(`"local-environments","${SETTINGS_SLUG}","worktrees","browser-use"`) &&
-      body.includes(`"local-environments","${SETTINGS_SLUG}","environments","worktrees"]`),
+      body.includes(`"local-environments","${SETTINGS_SLUG}","worktrees"]`),
   },
   {
     name: "visibility",
@@ -1668,8 +1668,8 @@ const SETTINGS_CONTRACTS = [
       body.includes(`"local-environments","${SETTINGS_SLUG}","worktrees","storage"`) ||
       body.includes(`,"${SETTINGS_SLUG}":`),
     apply(body) {
-      let patched = replaceOnce(body, 'case"worktrees":case"local-environments":case"environments":',
-        `case"worktrees":case"local-environments":case"${SETTINGS_SLUG}":case"environments":`, "settings visibility cases");
+      let patched = replaceOnce(body, 'case"worktrees":case"local-environments":case"general-settings":',
+        `case"worktrees":case"local-environments":case"${SETTINGS_SLUG}":case"general-settings":`, "settings visibility cases");
       patched = replaceOnce(patched, '"hooks-settings","gateways","local-environments","worktrees","storage"',
         `"hooks-settings","gateways","local-environments","${SETTINGS_SLUG}","worktrees","storage"`, "settings preload allowlist");
       const policy = uniqueMatch(patched, /"local-environments":("[A-Za-z]+"|[A-Za-z_$][\w$]*),"mcp-settings":/g);
@@ -1688,7 +1688,7 @@ const SETTINGS_CONTRACTS = [
     patched: (body) => new RegExp(`"${SETTINGS_SLUG}":${IDENT}\\(\\{component:`).test(body),
     apply(body) {
       const icon = uniqueMatch(body, new RegExp(
-        `"local-environments":(${IDENT}\\(\\{component:${REF},assets:\\{16:${REF},20:${REF}\\}\\}\\)),worktrees:`,
+        `"local-environments":(${IDENT}\\(\\{component:(?:${REF}|${IDENT}=>[\\s\\S]{1,3000}?),assets:\\{16:${REF},20:${REF}\\}\\}\\)),worktrees:`,
         "g",
       ));
       if (icon == null) throw new Error("could not uniquely resolve current settings icon descriptor");

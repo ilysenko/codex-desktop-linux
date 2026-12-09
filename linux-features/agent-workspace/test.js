@@ -208,13 +208,13 @@ function catalogSlugsModule(define = "n") {
 function navigationModule() {
   return `Nh8F(e,t,n){var a=n("ABep"),P=n("PzR1");${NAVIGATION_LABELS.replace("DEFINE", "P")}` +
     'let e2=["general-settings","notifications","code-review","git-settings","local-environments","worktrees","browser-use","computer-use"],' +
-    'e3=[{key:"personal",slugs:["general-settings","notifications"]},{key:"coding",slugs:["hooks-settings","code-review","git-settings","local-environments","environments","worktrees"]}];n.d(t,{},{labels:o,order:e2,groups:e3})}';
+    'e3=[{key:"personal",slugs:["general-settings","notifications"]},{key:"coding",slugs:["hooks-settings","code-review","git-settings","local-environments","worktrees"]}];n.d(t,{},{labels:o,order:e2,groups:e3})}';
 }
 
 function visibilityModule() {
   return 'Noba(e,t,n){var r=n("XyTt");let eC=["profile","agent","mcp-settings","hooks-settings","gateways","local-environments","worktrees","storage","archived-chats"],' +
     'eu={account:"chatGpt","git-settings":"codexLocal","local-environments":"codexLocal","mcp-settings":"codexOrWorkLocal",worktrees:"codexLocal"};' +
-    'function v(e){switch(e.slug){case"browser-use":return{visible:!1,pending:!1};case"appearance":case"git-settings":case"worktrees":case"local-environments":case"environments":case"general-settings":return{visible:!0,pending:!1};default:return{visible:!1,pending:!1}}}' +
+    'function v(e){switch(e.slug){case"browser-use":return{visible:!1,pending:!1};case"appearance":case"git-settings":case"worktrees":case"local-environments":case"general-settings":return{visible:!0,pending:!1};default:return{visible:!1,pending:!1}}}' +
     "function s(e,t){return e||eC.includes(t.slug)?{section:t,visible:!0,error:!1}:{section:t,visible:!1,error:!0}}n.d(t,{visible:()=>v,selectedHost:()=>s},{policy:eu})}";
 }
 
@@ -2306,7 +2306,7 @@ test("settings asset patches add every rspack settings contract to each module c
   }
   assert.match(after["async/91641.b7e1e9981c.js"], /\{slug:"local-environments"\},\{slug:"agent-workspaces"\},\{slug:"worktrees"\}/);
   assert.match(after["async/968499.fa029184f4.js"], /"git-settings","local-environments","agent-workspaces","worktrees","browser-use"/);
-  assert.match(after["async/968499.fa029184f4.js"], /"local-environments","agent-workspaces","environments","worktrees"\]/);
+  assert.match(after["async/968499.fa029184f4.js"], /"local-environments","agent-workspaces","worktrees"\]/);
   assert.match(after["async/61039.1021918763.js"], /"local-environments":(eD\(\{component:ey\.A,assets:\{16:_\.x,20:k\.Q\}\}\)),"agent-workspaces":\1,worktrees:/);
   const { icons } = loadChunkModule(after["async/61039.1021918763.js"], "cuNJ", {
     Iy01: { A: "environments-icon" }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
@@ -2389,11 +2389,11 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     ["async/124801.fe71f64eb7.js", (s) => s.replace("(e=(0,l.jsx)(o,{slug:n})", '(e=(0,l.jsx)(o,{slug:"account"})'), /settings section title group/],
     ["async/91641.b7e1e9981c.js", (s) => s.replace(".GeneralSettings)", ".GeneralPreferences)"), /semantic owners \(route=0\)/],
     ["async/107421.74436fcebb.js", (s) => s.replace("};\n//#", `,${routeModule("Dup1")}};\n//#`), /semantic owners \(route=2\)/],
-    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","worktrees"]'), /settings navigation group/],
+    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"worktrees"]'), /settings navigation group/],
     ["async/61039.1021918763.js", (s) => s.replace("assets:{16:_.x,20:k.Q}}),worktrees:", "assets:{16:_.x}}),worktrees:"), /settings icon descriptor/],
     ["async/24191.7b05d5cf83.js", (s) => s.replace('subscribe("fetch-response"', 'subscribe("fetch-result"'), /webview fetch transport/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
-    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","environments","worktrees"]', '"local-environments","agent-workspaces","environments","worktrees"]'), /navigation is partially patched/],
+    ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"local-environments","agent-workspaces","worktrees"]'), /navigation is partially patched/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>load()'), /settings search registry/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>[],"mcp-settings":()=>[]'), /settings search registry/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":null,"mcp-settings":()=>['), /searchEntries is partially patched/],

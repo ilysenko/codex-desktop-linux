@@ -3,6 +3,7 @@
     "zed-opener": "open-target-discovery"
   },
   "retired": [
+    "api-key-model-visibility",
     "codex-wrapper-updater",
     "conversation-delete",
     "conversation-mode",

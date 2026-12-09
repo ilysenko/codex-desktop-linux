@@ -45,7 +45,7 @@ function withCapturedWarns(fn) {
 
 // Fixtures below follow the current official rspack/SWC shapes.
 function currentModelAndReasoningPersistenceFixture() {
-  return 'function hook(){let l=await (0,u.V)(Y,eE).setDefaultModelConfig(e,t,eM.profile);let a=r?.serviceTier;z=(t,n,r)=>(0,E.HM)(Y,i,{model:t,reasoningEffort:n,serviceTier:a},()=>eK(t,n,"current",a));let eJ=z;W=(e,t)=>(0,E.HM)(Y,["default",ec,eI],{model:e,reasoningEffort:t},()=>eK(e,t,"default"));let e0=W;return G={defaultAdvancedModel:eM.model,setDefaultModelAndReasoningEffort:e0,setModelAndReasoningEffortForNextTurn:eQ,setModelAndReasoningEffort:eJ,modelSettings:eX}}';
+  return 'async function hook(){let l=await q.setDefaultModelConfig(e,t,eM.profile);if(c){let a=F.appServices?.copilot;if(null==a)return z(Error("Copilot is unavailable")),!1;return await p(a.setDefaultModel(e))}await q.updateThreadSettingsForNextTurn(ex,{...t,model:e.model,effort:e.reasoningEffort});return G={modelSettings:eX,setDefaultModelAndReasoningEffort:e0,async setModelAndReasoningEffortForNextTurn(e,t){let n=th(e);(0,P.OS)(eI,ex,n),await tv({model:n,reasoningEffort:t})},setModelAndReasoningEffort:eJ}}';
 }
 
 function currentFilteredCopilotReasoningEffortModelListFixture() {
@@ -54,7 +54,7 @@ function currentFilteredCopilotReasoningEffortModelListFixture() {
 
 function currentCopilotReasoningEffortDropdownFixture() {
   return [
-    'function composer(){let ov=lock,n4=[{model:{model:nH},disabledReason:null}],oy=nc?.authMethod==="copilot"||n4?.find(e=>{let{model:l}=e;return l.model===nH})?.disabledReason!=null,ts=ov||"error"===nV,ok=ov||oy;return(0,r.jsx)(M,{modelOptionsDisabled:ts,reasoningEffortDisabled:ok,showReasoningEffortControls:!0})}',
+    'function composer(){let ov=lock,n4=[{model:{model:nH},disabledReason:null}],oy=nc?.authMethod==="copilot"||n4?.find(e=>{let{model:l}=e;return l.model===nH})?.disabledReason!=null,ts=ov||"error"===nV;return(0,r.jsx)(M,{modelOptionsDisabled:ts,reasoningEffortDisabled:ov||oy,showReasoningEffortControls:!0})}',
     "function unrelatedGate(){let q=a&&b&&!0;return q}",
   ].join("");
 }
@@ -111,7 +111,7 @@ test("binds Copilot persistence to the current model-and-reasoning service", () 
   assert.equal(matchesCopilotModelAndReasoningPersistenceContract(source), true);
   for (const drifted of [
     source.replace(".setDefaultModelConfig(e,t,eM.profile)", ".setDefaultModelConfig(e,eM.profile)"),
-    source.replace('()=>eK(e,t,"default")', '()=>other(e,t,"default")'),
+    source.replace("effort:e.reasoningEffort", "effort:e.model"),
     source.repeat(2),
   ]) {
     assert.equal(matchesCopilotModelAndReasoningPersistenceContract(drifted), false);
@@ -145,7 +145,7 @@ test("Copilot persistence validation warns on every drifted copy and never edits
   const descriptor = descriptors[0];
   withTempDir((extractedDir) => {
     const good = currentModelAndReasoningPersistenceFixture();
-    const drifted = good.replace('()=>eK(e,t,"default")', '()=>other(e,t,"default")');
+    const drifted = good.replace("effort:e.reasoningEffort", "effort:e.model");
     writeAsset(extractedDir, "1.a.js", good);
     writeAsset(extractedDir, "2.b.js", drifted);
     const { warnings } = withCapturedWarns(() =>
@@ -204,8 +204,7 @@ test("allows Copilot auth to use the current app effort controls", () => {
   );
 
   assert.match(dropdownPatched, /oy=\/\*codexLinuxCopilotReasoningEffortUi\*\/n4\?\.find/);
-  assert.match(dropdownPatched, /ok=ov\|\|oy;return/);
-  assert.match(dropdownPatched, /reasoningEffortDisabled:ok,/);
+  assert.match(dropdownPatched, /reasoningEffortDisabled:ov\|\|oy,/);
   assert.doesNotMatch(dropdownPatched, /authMethod==="copilot"/);
   assert.match(dropdownPatched, /let q=a&&b&&!0;/);
   assert.match(slashPatched, /let H=j&&R&&!0\/\*codexLinuxCopilotReasoningEffortUi\*\/;/);
@@ -220,11 +219,9 @@ test("allows Copilot auth to use the current app effort controls", () => {
 test("dropdown gate that no longer reaches the dropdown is rejected byte-identically", () => {
   const base = currentCopilotReasoningEffortDropdownFixture();
   const cases = [
-    [base.replace("reasoningEffortDisabled:ok", "reasoningEffortDisabled:z"), /dropdown gate/],
-    [base.replace("reasoningEffortDisabled:ok", "effortDisabled:ok"), /dropdown gate/],
-    [base.replace("ok=ov||oy;", "ok=ov;"), /dropdown gate/],
-    [base.replace("ok=ov||oy;", "ok=ov||oy,ox=ov||oy;"), /duplicate/],
-    [base.replace("modelOptionsDisabled:ts", "modelOptionsDisabled:ts,other:{reasoningEffortDisabled:ok}"), /duplicate/],
+    [base.replace("reasoningEffortDisabled:ov||oy", "reasoningEffortDisabled:z"), /dropdown gate/],
+    [base.replace("reasoningEffortDisabled:ov||oy", "effortDisabled:ov||oy"), /dropdown gate/],
+    [base.replace("modelOptionsDisabled:ts", "modelOptionsDisabled:ts,other:{reasoningEffortDisabled:ov||oy}"), /duplicate/],
     [base.replace('nc?.authMethod==="copilot"||', ""), /reasoning effort gate/],
     [base + base, /duplicate current compiled Copilot reasoning effort gates/],
   ];

@@ -54,14 +54,29 @@ const MODULE_TABLE_HEADER = new RegExp(
   `^\\(\\(\\)=>\\{var (?:${IDENTIFIER},)*${IDENTIFIER}=\\{`,
 );
 
+// The signed bundle carries a Sentry debug-ID IIFE before the Rspack table.
+// Recognize that instrumentation specifically, not arbitrary pre-table statements.
+const SENTRY_DEBUG_PROLOGUE = new RegExp(
+  '^\\s*!function\\(\\)\\{try\\{var ' +
+  '(?<root>' + IDENTIFIER + ')="undefined"!=typeof window\\?window:' +
+  '"undefined"!=typeof global\\?global:"undefined"!=typeof globalThis\\?globalThis:' +
+  '"undefined"!=typeof self\\?self:\\{\\},(?<stack>' + IDENTIFIER + ')=' +
+  '\\(new \\k<root>\\.Error\\)\\.stack;\\k<stack>&&\\(' +
+  '\\k<root>\\._sentryDebugIds=\\k<root>\\._sentryDebugIds\\|\\|\\{\\},' +
+  '\\k<root>\\._sentryDebugIds\\[\\k<stack>\\]="[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"\\)' +
+  '\\}catch\\(' + IDENTIFIER + '\\)\\{\\}\\}\\(\\);\\s*',
+  'u',
+);
+
 // Match the current Rspack module table. Braces inside minified strings and
 // regular expressions must not change the module boundaries.
 function readRspackModules(source) {
-  const table = MODULE_TABLE_HEADER.exec(source);
+  const prologue = SENTRY_DEBUG_PROLOGUE.exec(source)?.[0].length ?? 0;
+  const table = MODULE_TABLE_HEADER.exec(source.slice(prologue));
   if (table == null) return null;
   const header = new RegExp(`(\\d+)\\(((?:${IDENTIFIER}(?:,${IDENTIFIER}){0,2})?)\\)\\{`, "y");
   const modules = new Map();
-  let index = table[0].length;
+  let index = prologue + table[0].length;
   while (index < source.length) {
     header.lastIndex = index;
     const match = header.exec(source);

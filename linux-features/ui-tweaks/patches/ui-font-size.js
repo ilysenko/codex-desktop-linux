@@ -8,9 +8,9 @@ const MAX_CONFIGURABLE_UI_FONT_SIZE = 64;
 const MIN_EXTENDED_UI_FONT_SIZE = 17;
 const RUNTIME_MARKER = "codex-linux-ui-font-size-max";
 // The main-process entry, its app-server-host chunks and the
-// chat-search, runtime-probe, sqlite-writer and thread-catalog workers each
+// chat-search and runtime-probe workers each
 // inline their own copy of the settings registry.
-const EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT = 7;
+const EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT = 5;
 const EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT = 2;
 const EXPECTED_FONT_SIZE_BUNDLE_COUNT =
   EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT + EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT;

@@ -255,7 +255,6 @@ Nix 用户应从 profile、Home Manager 配置或 NixOS module 中删除该包�
 |---|---|---|
 | `account-switcher` | 实验性功能：从个人资料菜单切换加密保存的 ChatGPT 登录；需要 Secret Service 和 `secret-tool`；本地聊天和设置共用 | [文档](linux-features/account-switcher/README.md) |
 | `agent-workspace` | 隐藏桌面环境中的 agent-workspace 设置和 bridge | [文档](linux-features/agent-workspace/README.md) |
-| `api-key-model-visibility` | 显示 API-key compatible provider 返回的模型 | [文档](linux-features/api-key-model-visibility/README.md) |
 | `api-key-service-tier` | API-key compatible provider 的 Fast/service-tier UI | [文档](linux-features/api-key-service-tier/README.md) |
 | `app-server-main-process` | 从主进程启动本地 app-server，使 Full access 可使用已授权的 sudo | [文档](linux-features/app-server-main-process/README.md) |
 | `appshots` | 从 composer 捕获并裁剪当前 Linux 窗口 | [文档](linux-features/appshots/README.md) |
@@ -271,7 +270,7 @@ Nix 用户应从 profile、Home Manager 配置或 NixOS module 中删除该包�
 | `community-features-in-gui-settings` | 在常规设置页顶部查看公共功能、已声明的子功能及已启用的本地功能树；显示构建选择的数量与状态，支持英语和简体中文 | [文档](linux-features/community-features-in-gui-settings/README.md) |
 | `community-profile-isolation` | 将 Community 的 Codex/Electron 状态与子进程 CLI 解析和官方 ChatGPT 隔离 | [文档](linux-features/community-profile-isolation/README.md) |
 | `computer-use-linux` | Linux desktop-control UI 与原生 MCP backend | [文档](linux-features/computer-use-linux/README.md) |
-| `copilot-reasoning-effort` | Copilot auth 的 reasoning-effort 默认值 | [文档](linux-features/copilot-reasoning-effort/README.md) |
+| `copilot-reasoning-effort` | 为 Copilot 登录会话的下一轮选择模型支持的推理强度 | [文档](linux-features/copilot-reasoning-effort/README.md) |
 | `desktop-identity` | 通知与子进程使用 Community 桌面入口标识，以正确显示图标 | [文档](linux-features/desktop-identity/README.md) |
 | `desktop-new-window` | 在 ChatGPT Community 桌面启动器中添加“新建窗口”操作 | [文档](linux-features/desktop-new-window/README.md) |
 | `directory-only-working-tree-watch` | 有界 Watchbound 工作树监听 | [文档](linux-features/directory-only-working-tree-watch/README.md) |

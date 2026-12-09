@@ -31,6 +31,20 @@ for (const dictation of [false, true]) {
   }
 }
 
+test("Quick Chat shortcut routing preserves the upstream callback guard", () => {
+  const source = mainBundleFixture();
+  const callback = source.match(/onPressed:\(\)=>\{enabled&&[^{}?]*\?e\(\)\.catch[\s\S]*?:a\(\)\}/)?.[0];
+  assert.ok(callback);
+  const patched = applyWaylandGlobalShortcutsPatch(source);
+  assert.ok(patched.includes('linuxCommandId:"openAvatarOverlay"'));
+  assert.ok(patched.includes(callback));
+});
+
+test("Quick Chat shortcut routing rejects a callback missing the upstream guard", () => {
+  const source = mainBundleFixture().replace("enabled&&", "");
+  assert.equal(applyWaylandGlobalShortcutsPatch(source), source);
+});
+
 test("app shortcut drift leaves its input unchanged", () => {
   const source = mainBundleFixture().replace("this.toggle()", "this.unknownSpotlightHandler()");
   assert.equal(applyFeatures(source, { dictation: false, shortcuts: true }), source);

@@ -1,4 +1,4 @@
-# Copilot Reasoning Effort Defaults
+# Copilot Reasoning Effort
 
 This optional Linux feature patches Codex webview bundles so Copilot-auth
 sessions can select the reasoning efforts supported by the chosen model.
@@ -32,8 +32,10 @@ feature to the generated app.
   controls and `/reasoning` command enabled when the normal model and effort
   prerequisites are present.
 - Every copy of the upstream model settings hook (rspack copies it into each
-  composer surface chunk) is checked, without edits, to still persist the
-  selection through the upstream model settings service.
+  composer surface chunk) is checked, without edits, for its next-turn effort
+  writer and separate default model writers. Copilot’s native account default
+  saves the model only; this feature does not add a persisted Copilot effort
+  default.
 
 The rspack webview has no stable chunk names, so each owner is found by content
 (message ids, settings keys and model-list strings), not by file name.

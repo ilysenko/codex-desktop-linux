@@ -43,7 +43,7 @@ const SPAN_REPLACE = "/*codex-linux-selected-text-more-details:~";
 const SPAN_END = "/*codex-linux-selected-text-more-details:-*/";
 const IDENT = "[A-Za-z_$][\\w$]*";
 const MEMBER = `${IDENT}\\.${IDENT}`;
-const PARENT_CACHE_SIZE = 18;
+const PARENT_CACHE_SIZE = 19;
 const LEAF_CACHE_SIZE = 8;
 const KEYWORDS = new Set(("break case catch class const continue debugger default delete do else export extends false " +
   "finally for function if import in instanceof let new null of return super switch this throw true try typeof var " +
@@ -736,18 +736,18 @@ function overlayEdits(source, contract) {
     `defaultMessage:"Tell me more about this",description:"Prompt sent to Quick Chat for selected response text"}),` +
     `codexLinuxTargetedReplyLabel=codexLinuxIntl.formatMessage({id:"selectedTextOverlay.targetedReplyLabel",` +
     `defaultMessage:"Selected text",description:"Label for selected response text sent to Quick Chat"}),codexLinuxMoreDetails;` +
-    `${cache}[18]!==${scope}||${cache}[19]!==${sourceId}||${cache}[20]!==codexLinuxPrompt||` +
-    `${cache}[21]!==codexLinuxTargetedReplyLabel?(codexLinuxMoreDetails=${ACTION_HELPER}(${scope},${sourceId},` +
-    `codexLinuxPrompt,codexLinuxTargetedReplyLabel),${cache}[18]=${scope},${cache}[19]=${sourceId},` +
-    `${cache}[20]=codexLinuxPrompt,${cache}[21]=codexLinuxTargetedReplyLabel,${cache}[22]=codexLinuxMoreDetails):` +
-    `codexLinuxMoreDetails=${cache}[22];`;
+    `${cache}[${PARENT_CACHE_SIZE}]!==${scope}||${cache}[${PARENT_CACHE_SIZE + 1}]!==${sourceId}||${cache}[${PARENT_CACHE_SIZE + 2}]!==codexLinuxPrompt||` +
+    `${cache}[${PARENT_CACHE_SIZE + 3}]!==codexLinuxTargetedReplyLabel?(codexLinuxMoreDetails=${ACTION_HELPER}(${scope},${sourceId},` +
+    `codexLinuxPrompt,codexLinuxTargetedReplyLabel),${cache}[${PARENT_CACHE_SIZE}]=${scope},${cache}[${PARENT_CACHE_SIZE + 1}]=${sourceId},` +
+    `${cache}[${PARENT_CACHE_SIZE + 2}]=codexLinuxPrompt,${cache}[${PARENT_CACHE_SIZE + 3}]=codexLinuxTargetedReplyLabel,${cache}[${PARENT_CACHE_SIZE + 4}]=codexLinuxMoreDetails):` +
+    `codexLinuxMoreDetails=${cache}[${PARENT_CACHE_SIZE + 4}];`;
   insert(at(contract.parent, contract.parentReturn.index + 1), setup);
   const jsx = contract.leafJsx;
-  insert(at(contract.parent, jsx.index + jsx[1].length), `||${cache}[23]!==codexLinuxMoreDetails`);
+  insert(at(contract.parent, jsx.index + jsx[1].length), `||${cache}[${PARENT_CACHE_SIZE + 5}]!==codexLinuxMoreDetails`);
   const leafProps = jsx[0].indexOf("{onAddResponseTextAnnotation:") + 1;
   insert(at(contract.parent, jsx.index + leafProps), "onMoreDetails:codexLinuxMoreDetails,");
   const assignments = jsx[0].lastIndexOf(jsx[3]) + jsx[3].length;
-  insert(at(contract.parent, jsx.index + assignments), `${cache}[23]=codexLinuxMoreDetails,`);
+  insert(at(contract.parent, jsx.index + assignments), `${cache}[${PARENT_CACHE_SIZE + 5}]=codexLinuxMoreDetails,`);
 
   const leafCacheSize = `.c)(${LEAF_CACHE_SIZE})`;
   replace(at(contract.leaf, contract.leaf.source.indexOf(leafCacheSize) + 4), String(LEAF_CACHE_SIZE),
@@ -757,8 +757,8 @@ function overlayEdits(source, contract) {
   const guard = contract.leafGuard;
   insert(at(contract.leaf, guard.index + guard[0].length - "?null:".length), "&&null==codexLinuxMoreDetails");
   const dependencies = contract.leafDependencies;
-  insert(at(contract.leaf, dependencies.index + dependencies[0].length - 1), `||${leafCache}[8]!==codexLinuxMoreDetails`);
-  insert(at(contract.leaf, contract.leafAssignments.index), `${leafCache}[8]=codexLinuxMoreDetails,`);
+  insert(at(contract.leaf, dependencies.index + dependencies[0].length - 1), `||${leafCache}[${LEAF_CACHE_SIZE}]!==codexLinuxMoreDetails`);
+  insert(at(contract.leaf, contract.leafAssignments.index), `${leafCache}[${LEAF_CACHE_SIZE}]=codexLinuxMoreDetails,`);
   const toolbar = contract.leaf.source.indexOf(
     `{selectedText:${contract.selectedText},selectionRange:${contract.selectionRange},onAddSelectedText:`) +
     `{selectedText:${contract.selectedText},`.length;
