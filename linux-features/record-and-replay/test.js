@@ -50,6 +50,21 @@ const CURRENT_GLOBAL_DICTATION_SOURCE =
 const RETIRED_GLOBAL_DICTATION_SOURCE =
   "async function U(e,t,n=null){let r=Date.now(),i=n==null?await I(e.audio):await W(n,e.audio);e.analytics.performance.mark(`final_received`);let a=await E({transcript:i,cleanupEnabled:t});J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),B.dispatchMessage(`global-dictation-completed`,{sessionId:e.sessionId,text:a}),e.analytics.performance.mark(`transcript_dispatched`)}";
 
+const GLOBAL_DICTATION_COMPLETION_CONTRACT = new RegExp(
+  String.raw`(?<![\w$.])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.dispatchMessage\("global-dictation-completed",\{sessionId:([A-Za-z_$][\w$]*)\.sessionId,text:[A-Za-z_$][\w$]*\}\),\1\.analytics\.performance\.mark\("transcript_dispatched"\)`,
+  "g",
+);
+
+function applyValidatedSignedGlobalDictationPatch(source) {
+  const completionContracts = source.match(GLOBAL_DICTATION_COMPLETION_CONTRACT) ?? [];
+  assert.equal(
+    completionContracts.length,
+    1,
+    `expected exactly one global dictation completion contract, found ${completionContracts.length}`,
+  );
+  return applyRecordReplayGlobalDictationTranscriptPatch(source);
+}
+
 // Current desktop fetch wrapper: only the dictation route remains upstream.
 const FETCH_WRAPPER_FIXTURE = "class FetchWrapper{constructor(){this.options={chunkedMessageSender:{sendInlineMessageForView:(e,t)=>{(globalThis.viewMessages??=[]).push({view:e,message:t})}}}}async handleRequest(e,t){if(\"/codex/dictation-stream-connect-info\"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t);throw Error(\"HTTP requests must use the HTTP fetch service.\")}async handleDictationStreamConnectInfoRequest(e,t){try{this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:\"fetch-response\",responseType:\"success\",requestId:t.requestId,status:200,headers:{\"content-type\":\"application/json\"},bodyJsonString:\"{}\"})}catch(r){this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:\"fetch-response\",responseType:\"error\",requestId:t.requestId,status:432,error:\"failed\"})}}}var fetchWrapper=new FetchWrapper;";
 
@@ -261,10 +276,21 @@ test("record-and-replay patches the signed rspack webview and main chunks", { sk
   assert.equal(globalOwners.length, 1, globalOwners.join(","));
   const globalSource = fs.readFileSync(path.join(assetsDir, globalOwners[0]), "utf8");
   const { value: globalPatched, warnings: globalWarnings } = captureWarns(() =>
-    applyRecordReplayGlobalDictationTranscriptPatch(globalSource));
+    applyValidatedSignedGlobalDictationPatch(globalSource));
   assert.deepEqual(globalWarnings, []);
   assert.notEqual(globalPatched, globalSource);
-  assert.match(globalPatched, /:\(\(\(\)=>\{let t=String\(a\?\?""\)\.trim\(\)/);
+  assert.equal(
+    globalPatched.split("codex-linux-record-replay-global-dictation").length - 1,
+    1,
+  );
+  assert.equal(
+    globalPatched.split("vscode://codex/linux-record-replay-speech-context-active").length - 1,
+    1,
+  );
+  assert.match(
+    globalPatched,
+    /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.dispatchMessage\("fetch",\{hostId:"local",requestId:/u,
+  );
 
   const runtimeEntries = containing(["codex-host-chunked-message-v1", "as __webpack_require__}"]);
   assert.ok(runtimeEntries.length >= 1);
@@ -878,6 +904,15 @@ test("record-and-replay matches the current rspack global dictation success chai
   assert.match(patched, /codex-linux-record-replay-global-dictation/);
   assert.match(patched, /x\.O1\.dispatchMessage\("fetch",/);
   assert.match(patched, /x\.O1\.dispatchMessage\("global-dictation-completed",\{sessionId:e\.sessionId,text:a\}\)\),e\.analytics/);
+});
+
+test("record-and-replay signed validation rejects duplicate global dictation completion contracts", () => {
+  const ambiguous = CURRENT_GLOBAL_DICTATION_SOURCE + CURRENT_GLOBAL_DICTATION_SOURCE;
+
+  assert.throws(
+    () => applyValidatedSignedGlobalDictationPatch(ambiguous),
+    /expected exactly one global dictation completion contract, found 2/,
+  );
 });
 
 test("record-and-replay keeps global dictation side effects inside the success branch", async () => {
