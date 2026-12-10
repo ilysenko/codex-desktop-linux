@@ -198,6 +198,30 @@ for feature dependencies are not automatically relaxed. Direct
 `make install-native` assumes bootstrap tools are already installed.
 Gentoo packaging requires Python with Portage, as supplied on a Gentoo host.
 
+The official `resources/native/remote-control-device-key.node` native module
+introduces the OpenSSL 3 ABI dependency: its ELF `DT_NEEDED` entries include
+`libcrypto.so.3`, alongside the TPM2 TSS libraries. This module is part of the
+upstream payload, independent of this repository's optional
+`remote-mobile-control` feature; disabling that feature does not remove it.
+The ebuild follows `::gentoo`'s prebuilt-package pattern:
+`dev-libs/openssl-compat:3` or `dev-libs/openssl:0/3` satisfies the runtime
+dependency. The compatibility package supplies the old shared libraries alongside
+OpenSSL 4 without downgrading the host's main OpenSSL package. An OpenSSL 4-only
+dependency must wait until the official payload uses that ABI.
+
+Verification on 2026-12-10 used the signed stable `26.1204.51411` amd64 payload
+with all optional features disabled. `readelf -d` confirmed this module's
+`libcrypto.so.3` dependency, and its symbol table references `OPENSSL_3.0.0`
+functions including `RAND_bytes`, `HMAC`, and `EVP_sha256`. The official bundled
+Node successfully loaded the module on an OpenSSL 4.1.1 host with
+`openssl-compat-3.6.5`; the CLI version check and launcher `--diagnose` also
+passed. These checks do not exercise TPM key operations or the desktop GUI.
+The generated Gentoo payload passed Manifest checks and preserved the ASARs and
+native module byte-for-byte. A read-only Portage installation plan against the
+host configuration resolved without an OpenSSL downgrade.
+Verified signed metadata also declares `libssl3 (>= 3.0.0)` on arm64; that
+architecture's payload was not run.
+
 Audited features may use `packageResources` and ordinary user-space
 `packageHooks` with `formats: ["ebuild"]`. External resources must be below
 `usr/` or `etc/`, outside `/opt/codex-desktop`; their modes survive packaging

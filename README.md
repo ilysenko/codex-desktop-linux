@@ -63,6 +63,9 @@ cd codex-desktop-linux
 
 Gentoo's application merge ignores `EMERGE_DEFAULT_OPTS` to install through the
 generated ebuild rather than reuse a binary package. Global Portage settings are unchanged.
+The official `resources/native/remote-control-device-key.node` module links
+`libcrypto.so.3` (OpenSSL 3 ABI). On OpenSSL 4 systems, the ebuild uses
+`dev-libs/openssl-compat:3`; `dev-libs/openssl:0/3` also satisfies this dependency.
 Gentoo has a phase-aware dependency and package-resource framework for audited
 features. `ui-tweaks`, `remote-mobile-control` and
 `community-features-in-gui-settings` are supported and remain
