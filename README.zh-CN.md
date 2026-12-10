@@ -59,6 +59,9 @@ cd codex-desktop-linux
 
 Gentoo 的应用合并会忽略 `EMERGE_DEFAULT_OPTS`，从生成的 ebuild 安装载荷，而非复用
 二进制包缓存；不会修改全局 Portage 配置。
+官方 `resources/native/remote-control-device-key.node` 模块链接
+`libcrypto.so.3`（OpenSSL 3 ABI）。在 OpenSSL 4 系统上，ebuild 使用
+`dev-libs/openssl-compat:3`；`dev-libs/openssl:0/3` 也可满足此依赖。
 Gentoo 已提供分阶段依赖和包资源框架；现已支持 `ui-tweaks`、
 `remote-mobile-control` 和 `community-features-in-gui-settings`，且仍默认关闭。手机远程控制沿用由 Desktop 管理的
 app-server；ebuild 不安装或启用远程控制服务。
