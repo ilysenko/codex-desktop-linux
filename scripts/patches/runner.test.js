@@ -142,71 +142,61 @@ test("the signed fork placement path no longer depends on retired sidebar rollou
     );
   }
 
+  assert.equal(
+    chunks.some(({ source }) => source.includes("readPlacement:")),
+    false,
+    "Retired readPlacement fork contract returned",
+  );
+
   const owners = chunks.filter(({ source }) =>
     source.includes('"codex-sidebar-sort-mode-v1"') &&
     source.includes('"flat-project-sidebar-preferences-v1"') &&
-    source.includes("readPlacement:"));
+    source.includes("preparePlacement:") &&
+    source.includes("Fork placement identity does not match its receiving owner") &&
+    source.includes('updateGlobalState("sidebar-project-thread-orders"'));
   assert.equal(
     owners.length,
     1,
-    `Expected one current fork placement owner; found ${owners.map(({ name }) => name).join(", ")}`,
+    `Expected one current fork placement owner; found ${owners.map(({ name }) => name).join(", ") || "none"}`,
   );
   const [{ source }] = owners;
   const identifier = "[A-Za-z_$][\\w$]*";
   const headers = [...source.matchAll(new RegExp(
-    `readPlacement:(?<thread>${identifier})=>\\{`,
+    `preparePlacement:(?<request>${identifier})=>\\(function\\(` +
+      `(?<context>${identifier}),(?<params>${identifier})\\)\\{`,
     "gu",
   ))];
-  assert.equal(headers.length, 1, "Expected one readPlacement implementation in its semantic owner");
+  assert.equal(headers.length, 1, "Expected one preparePlacement implementation in its semantic owner");
   const header = headers[0];
   const bodyOpen = header.index + header[0].length - 1;
   const bodyClose = findMatchingBrace(source, bodyOpen);
-  assert.ok(bodyClose > bodyOpen, "Expected a complete readPlacement implementation");
+  assert.ok(bodyClose > bodyOpen, "Expected a complete preparePlacement implementation");
   const body = source.slice(bodyOpen, bodyClose + 1);
   assert.doesNotMatch(body, /execution-config-loading|getReadyClient|checkGate/u);
 
+  const { context, params } = header.groups;
+  const placement = new RegExp(
+    `${identifier}=${params}\\.ephemeral\\|\\|${params}\\.sideConversation` +
+      `\\?null:${params}\\.placement\\?\\?\\(`,
+    "u",
+  ).exec(body);
+  assert.ok(
+    placement,
+    "Expected ephemeral and side conversations to skip saved placement while explicit placement wins",
+  );
+
   const storageContract = new RegExp(
-    `(?<sort>${identifier})\\.safeParse\\((?<context>${identifier})\\.storage\\.readValue\\("codex-sidebar-sort-mode-v1"\\)\\)\\.data,` +
-      `(?<preferences>${identifier})=(?<schemas>${identifier})\\.Ikc\\(\\{projectSortMode:\\k<sort>\\.optional\\(\\)\\}\\)\\.safeParse\\(\\k<context>\\.storage\\.readValue\\("flat-project-sidebar-preferences-v1"\\)\\)\\.data`,
+    `(?<sort>${identifier})\\.safeParse\\((?<storage>${identifier})\\.storage\\.readValue\\("codex-sidebar-sort-mode-v1"\\)\\)\\.data,` +
+      `(?<preferences>${identifier})=(?<schemas>${identifier})\\.Ikc\\(\\{projectSortMode:\\k<sort>\\.optional\\(\\)\\}\\)\\.safeParse\\(\\k<storage>\\.storage\\.readValue\\("flat-project-sidebar-preferences-v1"\\)\\)\\.data`,
     "u",
   ).exec(body);
   assert.ok(storageContract, "Expected direct placement storage reads");
-  const sections = new RegExp(
-    `(?<sections>${identifier})\\(${storageContract.groups.context}\\)\\.state`,
-    "u",
-  ).exec(body)?.groups.sections;
-  assert.ok(sections, "Expected the optional saved-section lookup");
-
-  const storageReads = [];
-  const values = new Map([
-    ["codex-sidebar-sort-mode-v1", "manual"],
-    ["flat-project-sidebar-preferences-v1", { projectSortMode: "automatic" }],
-  ]);
-  const context = {
-    storage: { readValue(key) { storageReads.push(key); return values.get(key); } },
-    accountId: () => null,
-    hasDesktopRuntime: false,
-  };
-  const sortSchema = {
-    optional: () => ({}),
-    safeParse: (value) => ({ data: value }),
-  };
-  const schemas = { Ikc: () => ({ safeParse: (value) => ({ data: value }) }) };
-  const readPlacement = Function(
-    storageContract.groups.sort,
-    storageContract.groups.schemas,
-    storageContract.groups.context,
-    sections,
-    `return (${header.groups.thread}=>${body})`,
-  )(sortSchema, schemas, context, () => assert.fail("section lookup must stay lazy"));
-  assert.deepEqual(readPlacement("source-thread"), {
-    prependToManualProject: true,
-    customSection: null,
-  });
-  assert.deepEqual(storageReads, [
-    "codex-sidebar-sort-mode-v1",
-    "flat-project-sidebar-preferences-v1",
-  ]);
+  assert.ok(
+    body.includes(`${storageContract.groups.storage}=${context}`),
+    "Expected placement storage reads to use the receiving owner context",
+  );
+  assert.equal(body.split('updateGlobalState("sidebar-project-thread-orders"').length - 1, 1);
+  assert.equal(body.split("Fork placement account retired").length - 1, 3);
 });
 
 test("runner context exposes enabled feature IDs", () => {

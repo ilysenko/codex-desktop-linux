@@ -264,7 +264,18 @@ test("record-and-replay patches the signed rspack webview and main chunks", { sk
     applyRecordReplayGlobalDictationTranscriptPatch(globalSource));
   assert.deepEqual(globalWarnings, []);
   assert.notEqual(globalPatched, globalSource);
-  assert.match(globalPatched, /:\(\(\(\)=>\{let t=String\(a\?\?""\)\.trim\(\)/);
+  assert.equal(
+    globalPatched.split("codex-linux-record-replay-global-dictation").length - 1,
+    1,
+  );
+  assert.equal(
+    globalPatched.split("vscode://codex/linux-record-replay-speech-context-active").length - 1,
+    1,
+  );
+  assert.match(
+    globalPatched,
+    /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.dispatchMessage\("fetch",\{hostId:"local",requestId:/u,
+  );
 
   const runtimeEntries = containing(["codex-host-chunked-message-v1", "as __webpack_require__}"]);
   assert.ok(runtimeEntries.length >= 1);
