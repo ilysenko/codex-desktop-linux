@@ -15,17 +15,19 @@ function warn(message, patchName) {
   console.warn(`WARN: ${message} - skipping ${patchName}`);
 }
 
-// The current webview request transport sends only the dictation route through
-// Electron. Extend that transport with one private leading-slash namespace;
-// the main-process fetch case answers it with the same `fetch-response` message
-// the client already waits for.
+// Webview HTTP requests reach the main process through the per-window HTTP
+// fetch service, which serves only network and dictation requests. The
+// settings page therefore owns one private view message: the main-process
+// view-message handler answers it with an inline view message that the page's
+// own client waits for.
 const GLOBAL_STATE_GET_METHOD = "linux-agent-workspace-get-global-state";
 const GLOBAL_STATE_SET_METHOD = "linux-agent-workspace-set-global-state";
-const FETCH_ROUTE_MARKER = "/*codex-linux-agent-workspace-route*/";
+const REQUEST_TYPE = "codex-linux-agent-workspace-request";
+const RESPONSE_TYPE = "codex-linux-agent-workspace-response";
+const ROUTE_MARKER = "/*codex-linux-agent-workspace-route*/";
 const HANDLERS_HELPER = "function codexLinuxAgentWorkspaceHandlers(";
-const FETCH_HELPER = "async function codexLinuxAgentWorkspaceFetch(";
-const FETCH_CLAUSE =
-  /await this\.fetchWrapper\.handleRequest\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\);break;case"cancel-fetch":/g;
+const REQUEST_HELPER = "async function codexLinuxAgentWorkspaceRequest(";
+const HANDLE_MESSAGE = /async handleMessage\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)\{/g;
 
 function countOccurrences(source, needle) {
   return source.split(needle).length - 1;
@@ -170,40 +172,31 @@ function agentWorkspaceHandlersSource() {
   return `${HANDLERS_HELPER}){return{${entries.join(",")}}}`;
 }
 
-// Called with the main-process message handler as `this`, so the handlers'
-// arrow functions read and write that handler's global state.
-function agentWorkspaceFetchSource() {
-  return `${FETCH_HELPER}codexLinuxRequest,codexLinuxReply){` +
-    'let codexLinuxUrl=codexLinuxRequest?.url;if("string"!=typeof codexLinuxUrl||!codexLinuxUrl.startsWith("/linux-agent-workspace"))return!1;' +
-    'let codexLinuxHandlers=codexLinuxAgentWorkspaceHandlers.call(this),codexLinuxMethod=codexLinuxUrl.slice(1);' +
-    "if(!Object.prototype.hasOwnProperty.call(codexLinuxHandlers,codexLinuxMethod))return!1;" +
-    'try{let codexLinuxBody=codexLinuxRequest.body,codexLinuxParams="string"==typeof codexLinuxBody&&codexLinuxBody.length>0?JSON.parse(codexLinuxBody):{};' +
+// Called with the main-process view-message handler as `this`, so the
+// handlers' arrow functions read and write that handler's global state.
+function agentWorkspaceRequestSource() {
+  return `${REQUEST_HELPER}codexLinuxRequest,codexLinuxReply){` +
+    `let codexLinuxRespond=codexLinuxResponse=>codexLinuxReply({type:${JSON.stringify(RESPONSE_TYPE)},requestId:codexLinuxRequest?.requestId,...codexLinuxResponse});` +
+    "try{let codexLinuxHandlers=codexLinuxAgentWorkspaceHandlers.call(this),codexLinuxMethod=codexLinuxRequest?.method;" +
+    'if("string"!=typeof codexLinuxMethod||!codexLinuxMethod.startsWith("linux-agent-workspace")||!Object.prototype.hasOwnProperty.call(codexLinuxHandlers,codexLinuxMethod))throw Error("Unsupported agent workspace request");' +
+    'let codexLinuxBody=codexLinuxRequest.body,codexLinuxParams="string"==typeof codexLinuxBody&&codexLinuxBody.length>0?JSON.parse(codexLinuxBody):{};' +
     "let codexLinuxResult=await codexLinuxHandlers[codexLinuxMethod](codexLinuxParams??{});" +
-    'codexLinuxReply({type:"fetch-response",responseType:"success",requestId:codexLinuxRequest.requestId,status:200,headers:{"content-type":"application/json"},bodyJsonString:JSON.stringify(codexLinuxResult??null)})}' +
-    'catch(e){codexLinuxReply({type:"fetch-response",responseType:"error",requestId:codexLinuxRequest.requestId,status:500,error:e instanceof Error?e.message:String(e)})}' +
-    "return!0}";
+    'codexLinuxRespond({responseType:"success",bodyJsonString:JSON.stringify(codexLinuxResult??null)})}' +
+    'catch(e){codexLinuxRespond({responseType:"error",error:e instanceof Error?e.message:String(e)})}}';
 }
 
-const VIEW_HANDLER_FIELDS = ["fetchWrapper;", "globalState;", "chunkedMessageSender;"];
+const VIEW_HANDLER_FIELDS = ["globalState;", "chunkedMessageSender;", "appServerConnectionRegistry;"];
 const CLASS_OPEN = /class [A-Za-z_$][\w$]*(?: extends [A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)?\{/g;
 
-// Other Linux features route their own URLs in the same `case"fetch"`; they
-// are tolerated in front of this route only as complete codex-linux routes.
-function findFetchClause(source) {
-  const clauses = [...source.matchAll(FETCH_CLAUSE)];
-  if (clauses.length !== 1) return null;
-  const [clause] = clauses;
-  const [, webContents, message] = clause;
-  const caseIndex = source.lastIndexOf('case"fetch":', clause.index);
-  if (caseIndex < 0) return null;
-  const between = source.slice(caseIndex + 'case"fetch":'.length, clause.index);
-  if (between.length > 0 && !between.startsWith("/*codex-linux-")) return null;
-  // The clause belongs to the view-message handler class that owns the global
-  // state and the inline view-message sender used by the dictation route.
-  // Look the class up by its field declarations, not the nearest "class "
-  // keyword: other Linux features inject helpers (some declaring their own
-  // classes) into the handler's methods.
-  const owners = [...source.slice(0, caseIndex).matchAll(CLASS_OPEN)]
+// The view-message switch is the first switch on the message type in
+// `handleMessage(webContents,message)` of the one handler class that declares
+// the global state, inline view-message sender and app-server connection
+// registry, recognized by upstream view messages it acknowledges. Look the
+// class up by its field declarations, not the nearest "class " keyword: other
+// Linux features inject helpers (some declaring their own classes) into the
+// handler's methods, and their own cases after the switch head.
+function findViewMessageSwitch(source) {
+  const owners = [...source.matchAll(CLASS_OPEN)]
     .map((match) => match.index + match[0].length - 1)
     .filter((open) => {
       const fields = source.slice(open, open + 1000).split(/[(=]/, 1)[0];
@@ -211,46 +204,112 @@ function findFetchClause(source) {
     });
   if (owners.length !== 1) return null;
   const [classOpen] = owners;
-  if (findMatchingBrace(source, classOpen) < clause.index) return null;
-  if (source.lastIndexOf(`async handleMessage(${webContents},${message}){`, caseIndex) < classOpen) return null;
-  return { index: caseIndex + 'case"fetch":'.length, webContents, message };
+  const classClose = findMatchingBrace(source, classOpen);
+  if (classClose < 0) return null;
+  const methods = [...source.slice(classOpen, classClose).matchAll(HANDLE_MESSAGE)];
+  if (methods.length !== 1) return null;
+  const [method] = methods;
+  const [, webContents, message] = method;
+  const methodOpen = classOpen + method.index + method[0].length - 1;
+  const methodClose = findMatchingBrace(source, methodOpen);
+  if (methodClose < 0 || methodClose > classClose) return null;
+  const body = source.slice(methodOpen, methodClose);
+  const head = `switch(${message}.type){`;
+  const headIndex = body.indexOf(head);
+  if (headIndex < 0 || body.indexOf("switch(") !== headIndex) return null;
+  const switchOpen = methodOpen + headIndex + head.length - 1;
+  const switchClose = findMatchingBrace(source, switchOpen);
+  if (switchClose < 0 || switchClose > methodClose) return null;
+  const cases = source.slice(switchOpen, switchClose);
+  if (!['case"show-settings":', 'case"view-focused":', 'case"ready":'].every((needle) => cases.includes(needle))) return null;
+  return { index: switchOpen + 1, switchClose, webContents, message };
+}
+
+function agentWorkspaceRouteSource({ webContents, message }) {
+  return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:await codexLinuxAgentWorkspaceRequest.call(this,${message},` +
+    `codexLinuxMessage=>this.chunkedMessageSender.sendInlineMessageForView(${webContents},codexLinuxMessage));break;`;
 }
 
 function applyAgentWorkspaceMainBridgePatch(currentSource) {
   const patchName = "agent workspace main bridge patch";
-  const routeCount = countOccurrences(currentSource, FETCH_ROUTE_MARKER);
+  const routeCount = countOccurrences(currentSource, ROUTE_MARKER);
   const handlersCount = countOccurrences(currentSource, HANDLERS_HELPER);
-  const fetchCount = countOccurrences(currentSource, FETCH_HELPER);
-  if (routeCount > 0 || handlersCount > 0 || fetchCount > 0) {
-    if (routeCount !== 1 || handlersCount !== 1 || fetchCount !== 1 ||
-        !currentSource.includes(agentWorkspaceHandlersSource()) || !currentSource.includes(agentWorkspaceFetchSource())) {
+  const requestCount = countOccurrences(currentSource, REQUEST_HELPER);
+  if (routeCount > 0 || handlersCount > 0 || requestCount > 0) {
+    const dispatcher = findViewMessageSwitch(currentSource);
+    const route = dispatcher == null ? null : agentWorkspaceRouteSource(dispatcher);
+    const routeIndex = route == null ? -1 : currentSource.indexOf(route);
+    if (routeCount !== 1 || handlersCount !== 1 || requestCount !== 1 || dispatcher == null || routeIndex < dispatcher.index ||
+        routeIndex > dispatcher.switchClose || countOccurrences(currentSource, `case${JSON.stringify(REQUEST_TYPE)}:`) !== 1 ||
+        !currentSource.includes(agentWorkspaceHandlersSource()) || !currentSource.includes(agentWorkspaceRequestSource())) {
       warn("Found incomplete or stale agent workspace main bridge", patchName);
     }
     return currentSource;
   }
-  const clause = findFetchClause(currentSource);
-  if (clause == null) {
-    warn("Could not find the main-process fetch message route", patchName);
+  const dispatcher = findViewMessageSwitch(currentSource);
+  if (dispatcher == null || currentSource.includes(JSON.stringify(REQUEST_TYPE))) {
+    warn("Could not find the main-process view-message route", patchName);
     return currentSource;
   }
-  const route = `${FETCH_ROUTE_MARKER}if(await codexLinuxAgentWorkspaceFetch.call(this,${clause.message},` +
-    `codexLinuxMessage=>this.chunkedMessageSender.sendInlineMessageForView(${clause.webContents},codexLinuxMessage)))break;`;
-  const patched = `${currentSource.slice(0, clause.index)}${route}${currentSource.slice(clause.index)}`;
+  const patched = `${currentSource.slice(0, dispatcher.index)}${agentWorkspaceRouteSource(dispatcher)}${currentSource.slice(dispatcher.index)}`;
   // Declare the helpers at chunk scope, before a trailing source-map comment.
   const sourceMap = patched.match(/\n\/\/# sourceMappingURL=[^\n]*\n?$/);
   const insertAt = sourceMap == null ? patched.length : sourceMap.index;
-  return `${patched.slice(0, insertAt)}\n${agentWorkspaceHandlersSource()}${agentWorkspaceFetchSource()}${patched.slice(insertAt)}`;
+  return `${patched.slice(0, insertAt)}\n${agentWorkspaceHandlersSource()}${agentWorkspaceRequestSource()}${patched.slice(insertAt)}`;
 }
 
 // The settings page is an extra ESM asset beside the rspack chunks. Chunks no
 // longer export modules to plain ESM files, so the settings route passes the
-// webview's React and Codex request function in through this factory.
+// webview's React in through this factory. Requests go through the page's own
+// view-message client (tests may inject another post function).
+function agentWorkspaceViewClientSource() {
+  return `function codexLinuxAgentWorkspacePost(method,{params,signal}={}){
+  var state=globalThis.codexLinuxAgentWorkspaceRequests;
+  if(state==null){
+    state={sequence:0,pending:new Map()};
+    globalThis.codexLinuxAgentWorkspaceRequests=state;
+    window.addEventListener("message",function(event){
+      var data=event&&event.data;
+      if(data==null||typeof data!=="object"||data.type!==${JSON.stringify(RESPONSE_TYPE)})return;
+      var entry=state.pending.get(data.requestId);
+      if(entry==null)return;
+      state.pending.delete(data.requestId);
+      entry.cleanup();
+      if(data.responseType==="success"){
+        var parsed=null;
+        try{parsed=data.bodyJsonString?JSON.parse(data.bodyJsonString):null}catch(e){}
+        entry.resolve(parsed);
+      }else entry.reject(new Error(data.error||"Agent workspace request failed"));
+    });
+  }
+  var bridge=window.electronBridge;
+  if(!bridge||typeof bridge.sendMessageFromView!=="function")return Promise.reject(new Error("Agent workspace bridge is unavailable"));
+  if(signal&&signal.aborted)return Promise.reject(signal.reason||new Error("Agent workspace request aborted"));
+  var requestId="codex-linux-agent-workspace-"+Date.now()+"-"+(++state.sequence);
+  return new Promise(function(resolve,reject){
+    var onAbort=function(){
+      if(state.pending.delete(requestId))reject(signal.reason||new Error("Agent workspace request aborted"));
+    };
+    if(signal)signal.addEventListener("abort",onAbort,{once:true});
+    state.pending.set(requestId,{resolve:resolve,reject:reject,cleanup:function(){if(signal)signal.removeEventListener("abort",onAbort)}});
+    Promise.resolve(bridge.sendMessageFromView({type:${JSON.stringify(REQUEST_TYPE)},requestId:requestId,method:method,body:JSON.stringify(params==null?{}:params)})).catch(function(error){
+      var entry=state.pending.get(requestId);
+      if(entry==null)return;
+      state.pending.delete(requestId);
+      entry.cleanup();
+      reject(error instanceof Error?error:new Error(String(error)));
+    });
+  });
+}
+`;
+}
+
 function buildAgentWorkspaceSettingsSource() {
   return `var React,h,__post;
-function createAgentWorkspacesSettings(dependencies){
+${agentWorkspaceViewClientSource()}function createAgentWorkspacesSettings(dependencies){
   React=dependencies.React;
   h=React.createElement;
-  __post=dependencies.post;
+  __post=dependencies.post??codexLinuxAgentWorkspacePost;
   return AgentWorkspacesSettings;
 }
 function SettingsPage({title,subtitle,children}){
@@ -1573,7 +1632,7 @@ function replaceOnce(source, needle, replacement, description) {
   return source.replace(needle, () => replacement);
 }
 
-const SECTION_TITLE_BRANCH = new RegExp(`case"local-environments":(?:case"[\\w-]+":)*\\{let ${IDENT};return `);
+const SECTION_TITLE_FALLBACK = new RegExp(`=(${IDENT})\\[(${IDENT})\\]\\?\\?\\(0,${IDENT}\\.${IDENT}\\)\\(\\2\\)`);
 const SETTINGS_TITLE = "Agent Workspaces";
 const SETTINGS_DESCRIPTION = "Title for Agent Workspaces settings section";
 
@@ -1615,22 +1674,17 @@ const SETTINGS_CONTRACTS = [
     },
   },
   {
-    // Section titles for most slugs, local environments included, share one
-    // memoized branch rendering the navigation label for the slug, so the
-    // label added by navigationLabel also titles this section.
+    // Section titles look up a small override map and otherwise fall back to
+    // the navigation label for the slug, so the label added by
+    // navigationLabel also titles this section. Verify-only: fail closed if
+    // that fallback disappears.
     name: "sectionTitle",
     copies: "all",
-    needle: 'case"local-environments":',
-    select: (body) => SECTION_TITLE_BRANCH.test(body),
-    patched: (body) => body.includes(`case"local-environments":case"${SETTINGS_SLUG}":`),
-    apply(body) {
-      const group = uniqueMatch(body, new RegExp(
-        `case"local-environments":(?=(?:case"[\\w-]+":)*\\{let ${IDENT};return ${IDENT}\\[\\d+\\]!==(${IDENT})\\?\\(${IDENT}=\\(0,${IDENT}\\.jsx\\)\\(${IDENT},\\{slug:\\1\\}\\))`,
-        "g",
-      ));
-      if (group == null) throw new Error("could not resolve current settings section title group");
-      return body.slice(0, group.index) + `case"local-environments":case"${SETTINGS_SLUG}":` +
-        body.slice(group.index + group[0].length);
+    needle: '"settings.section.codeReview"',
+    select: (body) => body.includes('"usage-code-review":{id:"settings.section.codeReview"'),
+    patched: (body) => SECTION_TITLE_FALLBACK.test(body),
+    apply() {
+      throw new Error("could not resolve current settings section title fallback");
     },
   },
   {
@@ -1649,14 +1703,10 @@ const SETTINGS_CONTRACTS = [
       if (!new RegExp(`(?<![\\w$.])${escapeRegExp(general)}=${escapeRegExp(lazy)}\\(async\\(\\)=>[^;]*?\\.GeneralSettings\\)`).test(body)) {
         throw new Error("could not resolve current settings route loader");
       }
-      const { require, importPath, reactModuleId, request } = context.route;
+      const { require, importPath, reactModuleId } = context.route;
       const loader =
-        `"${SETTINGS_SLUG}":${lazy}(async()=>{let[{createAgentWorkspacesSettings:codexLinuxCreate}]=await Promise.all([` +
-        `import(${JSON.stringify(importPath)}),${require}.e(${request.chunkId})]);` +
-        `return codexLinuxCreate({React:${require}(${JSON.stringify(reactModuleId)}),` +
-        `post:(codexLinuxMethod,{params:codexLinuxParams,signal:codexLinuxSignal,responsePriority:codexLinuxPriority}={})=>` +
-        `${require}(${JSON.stringify(request.moduleId)}).${request.exportName}.getInstance().post(` +
-        `"/"+codexLinuxMethod,JSON.stringify(codexLinuxParams??{}),void 0,codexLinuxSignal,codexLinuxPriority).then(({body})=>body)})}),`;
+        `"${SETTINGS_SLUG}":${lazy}(async()=>{let{createAgentWorkspacesSettings:codexLinuxCreate}=await import(${JSON.stringify(importPath)});` +
+        `return codexLinuxCreate({React:${require}(${JSON.stringify(reactModuleId)})})}),`;
       return body.slice(0, route.index) + loader + body.slice(route.index);
     },
   },
@@ -1768,72 +1818,16 @@ function relativeImportPath(fromAsset, toAsset) {
   return relative.startsWith(".") ? relative : `./${relative}`;
 }
 
-// Resolve the current Electron fetch transport by its request/response
-// protocol and exported singleton class. Extend only its unique dictation
-// gate; filenames and minified module/class names are deliberately irrelevant.
-function currentRequestTransport(extractedDir) {
-  const assetsDir = webviewAssetsDir(extractedDir);
-  const pristine = new RegExp(
-    `if\\("/codex/dictation-stream-connect-info"!==(${IDENT})\\)return this\\.fetchJson\\(\\1,`,
-    "g",
-  );
-  const patched = new RegExp(
-    `if\\("/codex/dictation-stream-connect-info"!==(${IDENT})&&!\\1\\.startsWith\\("/linux-agent-workspace"\\)\\)return this\\.fetchJson\\(\\1,`,
-    "g",
-  );
-  const matches = [];
-  for (const assetName of listWebviewScriptAssets(extractedDir)) {
-    const filePath = path.join(assetsDir, assetName);
-    const source = fs.readFileSync(filePath, "utf8");
-    if (!["subscribe(\"fetch-response\"", "dispatchMessage(\"fetch\"", "async sendRequest("].every((needle) => source.includes(needle))) continue;
-    const chunk = source.match(/(?:^|[;\n])export const __rspack_esm_id(?:s=\[|=)(\d+)\]?;/);
-    if (chunk == null) continue;
-    for (const module of rspackModules(source)) {
-      const body = source.slice(module.start, module.end);
-      if (!["subscribe(\"fetch-response\"", "dispatchMessage(\"fetch\"", "async sendRequest("].every((needle) => body.includes(needle))) continue;
-      const exports = [...body.matchAll(new RegExp(`[,\\{](${IDENT}):\\(\\)=>(${REF})(?=[,}])`, "g"))]
-        .filter((entry) => !entry[2].includes(".") && body.includes(`class ${entry[2]}{`));
-      const before = [...body.matchAll(pristine)];
-      const after = [...body.matchAll(patched)];
-      if (exports.length !== 1 || before.length + after.length !== 1 || module.params.length !== 3) continue;
-      const gate = before[0] ?? after[0];
-      const replacement = gate[0].replace(
-        ")return this.fetchJson(",
-        `&&!${gate[1]}.startsWith("/linux-agent-workspace"))return this.fetchJson(`,
-      );
-      const patchedBody = before.length === 1 ? body.replace(gate[0], () => replacement) : body;
-      matches.push({
-        assetName,
-        filePath,
-        chunkId: Number(chunk[1]),
-        moduleId: module.id,
-        exportName: exports[0][1],
-        currentSource: source,
-        patchedSource: source.slice(0, module.start) + patchedBody + source.slice(module.end),
-      });
-    }
-  }
-  if (matches.length !== 1) {
-    throw new Error(`could not uniquely resolve current webview fetch transport (${matches.length})`);
-  }
-  return matches[0];
-}
-
 function collectAgentWorkspaceSettingsPatches(extractedDir) {
   const assetsDir = webviewAssetsDir(extractedDir);
   if (!fs.existsSync(assetsDir)) {
     throw new Error(`missing webview assets directory ${assetsDir}`);
   }
-  const request = currentRequestTransport(extractedDir);
   const needles = [...SETTINGS_CONTRACTS.map(({ needle }) => needle), 'Symbol.for("react.transitional.element")'];
   const assets = [];
   for (const assetName of listWebviewScriptAssets(extractedDir)) {
     if (assetName === SETTINGS_ASSET) continue;
-    // Settings modules can share the transport chunk. Discover their offsets
-    // after the transport edit so both edits survive in the packaged file.
-    const source = assetName === request.assetName
-      ? request.patchedSource
-      : fs.readFileSync(path.join(assetsDir, assetName), "utf8");
+    const source = fs.readFileSync(path.join(assetsDir, assetName), "utf8");
     if (needles.some((needle) => source.includes(needle))) {
       assets.push({ assetName, source, modules: rspackModules(source) });
     }
@@ -1876,7 +1870,6 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
           require: requireParam,
           importPath: relativeImportPath(asset.assetName, SETTINGS_ASSET),
           reactModuleId,
-          request,
         },
       };
       if (contract.name === "route" && requireParam == null) {
@@ -1888,11 +1881,7 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
     }
   }
 
-  const patches = edits.has(request.assetName) ? [] : [{
-    filePath: request.filePath,
-    currentSource: request.currentSource,
-    patchedSource: request.patchedSource,
-  }];
+  const patches = [];
   for (const asset of assets) {
     const assetEdits = edits.get(asset.assetName);
     if (assetEdits == null) continue;
@@ -1900,10 +1889,9 @@ function collectAgentWorkspaceSettingsPatches(extractedDir) {
     for (const { module, text } of [...assetEdits.values()].sort((a, b) => b.module.start - a.module.start)) {
       patchedSource = patchedSource.slice(0, module.start) + text + patchedSource.slice(module.end);
     }
-    const currentSource = asset.assetName === request.assetName ? request.currentSource : asset.source;
-    patches.push({ filePath: path.join(assetsDir, asset.assetName), currentSource, patchedSource });
+    patches.push({ filePath: path.join(assetsDir, asset.assetName), currentSource: asset.source, patchedSource });
   }
-  return { patches, request };
+  return { patches };
 }
 
 function patchAgentWorkspaceSettingsAssets(extractedDir) {
@@ -1960,6 +1948,8 @@ module.exports = {
   SETTINGS_CONTRACTS,
   GLOBAL_STATE_GET_METHOD,
   GLOBAL_STATE_SET_METHOD,
+  REQUEST_TYPE,
+  RESPONSE_TYPE,
   applyAgentWorkspaceMainBridgePatch,
   buildAgentWorkspaceSettingsSource,
   collectAgentWorkspaceSettingsPatches,

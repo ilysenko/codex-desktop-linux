@@ -4,7 +4,9 @@ const FEATURE_GATE_ID = "2425897452";
 const FEATURE_GATE_NEEDLE = `"${FEATURE_GATE_ID}"`;
 // The official webview is an rspack build whose app code lives in numbered
 // async chunks, so each contract is located by stable content needles.
-const FEATURE_SYNC_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "electron-desktop-features-changed"]);
+// The renderer pushes desktop feature flags to the main process through the
+// app-services desktop application bridge (`desktopApplication?.setFeatures`).
+const FEATURE_SYNC_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "desktopApplication?.setFeatures("]);
 const APP_PAGE_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "generatedSuggestionsEnabled:"]);
 const WORK_PAGE_ASSET_NEEDLES = Object.freeze([FEATURE_GATE_NEEDLE, "generatedSuggestionsEnabled:", "mode:\"work\""]);
 const GENERAL_SETTINGS_ASSET_NEEDLES = Object.freeze([

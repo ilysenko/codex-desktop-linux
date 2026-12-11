@@ -185,26 +185,28 @@ competing with the floating viewer.
 The feature only patches the Electron bridge and the Settings webview bundles;
 conversation and composer webview assets stay untouched.
 
-Since the official 26.1029 release the main process no longer serves webview
-`/linux-agent-workspace…` requests from a handler map. The bridge therefore
-adds one marked route (`/*codex-linux-agent-workspace-route*/`) at the start
-of the view-message handler's `fetch` case. It answers only its own
+Webview HTTP requests go through the official per-window HTTP fetch service,
+which serves only network and dictation requests. The bridge therefore owns
+one private view message, `codex-linux-agent-workspace-request`, answered by a
+marked case (`/*codex-linux-agent-workspace-route*/`) at the head of the
+view-message handler's message switch. It answers only its own
 `linux-agent-workspace*` methods (including the allowlisted
 `linux-agent-workspace-get-global-state` / `-set-global-state` for the command
-and permission-file keys) with the same `fetch-response` message the upstream
-dictation route uses, and forwards everything else unchanged. It composes with
-the other marked Linux fetch routes in any patch order.
+and permission-file keys) with an inline `codex-linux-agent-workspace-response`
+message, and rejects any other method. It composes with the other marked Linux
+view-message routes in any patch order.
 
 The webview is an rspack build, so the settings page is a separate
 `webview/assets/agent-workspaces-linux.js` ES module that exports
-`createAgentWorkspacesSettings({React, post})`. The settings route loader,
-injected into the upstream lazy route map, imports it and passes React and the
-Codex request function through the route module's webpack require after
-loading the request module's chunk. Navigation label, section title, order,
-group, visibility, host policy, preload allowlist, icon, section catalog and
-search registration are added to every duplicated rspack module copy that owns them; any missing,
-ambiguous or partially patched contract skips the whole settings patch before
-writing anything.
+`createAgentWorkspacesSettings({React})` and carries its own view-message
+client for the request above. The settings route loader, injected into the
+upstream lazy route map, imports it and passes React through the route
+module's webpack require. Navigation label, order, group, visibility, host
+policy, preload allowlist, icon, section catalog and search registration are
+added to every duplicated rspack module copy that owns them; the section title
+uses the upstream fallback to the navigation label, which the patch verifies.
+Any missing, ambiguous or partially patched contract skips the whole settings
+patch before writing anything.
 
 The dedicated Settings page owns local start approvals: pressing
 **Start** first runs a dry-run preview and renders an **Approve hidden

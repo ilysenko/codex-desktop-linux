@@ -51,11 +51,16 @@ The official webview is an rspack build, so every patch finds its target by
 content, not by file name:
 
 - `main-handler` adds one `vscode://codex/linux-read-aloud` route to the
-  desktop fetch request entry, next to the official dictation route, and
-  answers with the same inline `fetch-response` view message. Only the two
-  read-aloud settings keys can be read or written through it.
+  main-process `fetchHttp` entry of the per-window HTTP fetch service, next to
+  the official dictation route, and answers in the same shapes (a JSON
+  `Response` or a `fetch-response` error envelope). It accepts only `POST`;
+  only the two read-aloud settings keys can be read or written through it.
 - `webview-runtime` appends the self-contained click, setup, and settings
-  runtime to the rspack runtime entry chunks (main and detached windows).
+  runtime to the rspack runtime entry chunks (main and detached windows). The
+  runtime sends its requests through the window's desktop
+  `appServices.httpFetch` service, resolved through the entry's own
+  `__webpack_require__` binding; windows without that service report the
+  request as failed.
 - `assistant-runtime` wraps the single assistant message render call of the
   primary thread chunk (source-turn and live-turn props arrive through one
   spread ternary) with the speech icon button.

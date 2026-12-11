@@ -23,12 +23,14 @@ The main-process patch points the upstream Chronicle recorder controller at the
 Linux `codex-record-replay-linux skysight` backend while leaving the macOS-only
 Chronicle settings service gated. It also adds a module-scope bridge registry
 (`chronicle-permissions`, sidecar state, and the
-`linux-record-replay-skysight-*` controls). The desktop main process no longer
-serves `vscode://codex/<method>` fetches from a handler map, so the bridge is
-routed from the desktop fetch wrapper's request entry: a webview `fetch`
-message for `vscode://codex/<bridge method>` is answered with a
-`fetch-response` through the inline view-message sender. Unknown methods fall
-through to the upstream handling. Record & Replay registers its own methods in
+`linux-record-replay-skysight-*` controls). The desktop main process has no
+webview `fetch` view message any more (HTTP uses a typed per-window fetch
+service), so the bridge is routed at the top of the window message handler: a
+Linux-owned `codex-linux-bridge-request` view message for
+`vscode://codex/<bridge method>` is answered with a
+`codex-linux-bridge-response` through that handler's inline view sender.
+Unknown methods fall through to the upstream switch, which ignores them.
+Record & Replay registers its own methods in
 the same registry.
 
 ## Catalog subfeatures

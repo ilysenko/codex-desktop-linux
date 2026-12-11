@@ -8,33 +8,49 @@ const CHRONICLE_MODULE_EXPRESSIONS = Object.freeze({
   pathVar: 'require("node:path")',
 });
 const IDENTIFIER = "[A-Za-z_$][\\w$]*";
-// Since 26.1029 the desktop main process no longer serves `vscode://codex/<method>`
-// webview fetches from a handler map: the fetch wrapper's `handleRequest` keeps
-// only the dictation route and throws for everything else. The Linux bridge
-// handlers live in one module-scope object and are routed from that request
-// entry point; replies use the same inline view-message sender as dictation.
-// Other Linux routes (read-aloud) may already sit in front of the dictation
-// route, so the entry tolerates `/*codex-linux-<id>-route*/` prefixes.
+// Since 26.1209 the desktop main process has no webview `fetch` view message:
+// HTTP goes through a typed per-window fetch service and the window message
+// handler's `switch` silently ignores message types it does not know. The
+// Linux bridge handlers live in one module-scope object; the webview reaches
+// them with a Linux-owned `codex-linux-bridge-request` view message that is
+// routed at the top of that message handler, and replies come back as
+// `codex-linux-bridge-response` through the same handler's view sender. Other
+// Linux routes may already sit in front of the switch or as Linux-owned
+// `case"codex-linux-*"` clauses at the top of it, so the entry tolerates those
+// `/*codex-linux-<id>-route*/` prefixes.
 const FETCH_ROUTE_MARKER = "/*codex-linux-chronicle-skysight-route*/";
 const BRIDGE_HANDLERS_NAME = "codexLinuxChronicleBridgeHandlers";
 const BRIDGE_HANDLERS_END_MARKER = "/*codex-linux-chronicle-bridge-handlers-end*/";
-const VIEW_RESPONSE_SENDER = "this.options.chunkedMessageSender.sendInlineMessageForView(";
-const FETCH_REQUEST_ENTRY = new RegExp(
-  `async handleRequest\\((${IDENTIFIER}),(${IDENTIFIER})\\)\\{(?=((?:\\/\\*codex-linux-[a-z-]+-route\\*\\/[^\\n]{0,4000}?)?)if\\("\\/codex\\/dictation-stream-connect-info"===\\2\\.url\\)return void await this\\.handleDictationStreamConnectInfoRequest\\(\\1,\\2\\);throw Error\\("HTTP requests must use the HTTP fetch service\\."\\)\\})`,
+const BRIDGE_REQUEST_TYPE = "codex-linux-bridge-request";
+const BRIDGE_RESPONSE_TYPE = "codex-linux-bridge-response";
+const VIEW_MESSAGE_ENTRY = new RegExp(
+  `async handleMessage\\((${IDENTIFIER}),(${IDENTIFIER})\\)\\{(?=((?:\\/\\*codex-linux-[a-z-]+-route\\*\\/[^\\n]{0,4000}?)?)switch\\(\\2\\.type\\)\\{(?:\\/\\*codex-linux-[a-z-]+-route\\*\\/case"codex-linux-[a-z-]+":[^\\n]{0,4000}?)?case"log-message":)`,
   "g",
 );
-const DICTATION_RESPONSE_METHOD = new RegExp(
-  `async handleDictationStreamConnectInfoRequest\\((${IDENTIFIER}),${IDENTIFIER}\\)\\{`,
+const VIEW_MESSAGE_SENDER = new RegExp(
+  `sendMessageToView\\((${IDENTIFIER}),(${IDENTIFIER})\\)\\{this\\.chunkedMessageSender\\.sendInlineMessageForView\\(\\1,\\2\\)\\}`,
   "g",
 );
+const CLASS_HEADER = new RegExp(`\\bclass ${IDENTIFIER}(?: extends ${IDENTIFIER}(?:\\.${IDENTIFIER})*)?\\{`, "g");
 
-// Returns the unique desktop fetch request entry, or null when it drifted.
+// Returns the class body range that encloses `index`, or null.
+function enclosingClassRange(source, index) {
+  const headers = matchAll(source.slice(0, index), CLASS_HEADER);
+  for (let i = headers.length - 1; i >= 0; i -= 1) {
+    const open = headers[i].index + headers[i][0].length - 1;
+    const close = findMatchingBrace(source, open);
+    if (close !== -1 && close > index) return { open, close };
+  }
+  return null;
+}
+
+// Returns the unique desktop view-message entry, or null when it drifted.
 function findFetchRequestEntry(source) {
-  const entries = matchAll(source, FETCH_REQUEST_ENTRY);
-  const responders = matchAll(source, DICTATION_RESPONSE_METHOD);
-  if (entries.length !== 1 || responders.length !== 1) return null;
-  const responderBody = source.slice(responders[0].index, responders[0].index + 1500);
-  if (!responderBody.includes(`${VIEW_RESPONSE_SENDER}${responders[0][1]},{type:"fetch-response"`)) return null;
+  const entries = matchAll(source, VIEW_MESSAGE_ENTRY);
+  const senders = matchAll(source, VIEW_MESSAGE_SENDER);
+  if (entries.length !== 1 || senders.length !== 1) return null;
+  const range = enclosingClassRange(source, entries[0].index);
+  if (range == null || senders[0].index < range.open || senders[0].index > range.close) return null;
   const [text, webContentsVar, requestVar, routePrefix] = entries[0];
   return {
     insertAt: entries[0].index + text.length,
@@ -45,7 +61,7 @@ function findFetchRequestEntry(source) {
 }
 
 function fetchRouteSource(webContentsVar, requestVar) {
-  return `${FETCH_ROUTE_MARKER}if(codexLinuxChronicleFetchHandler(${requestVar}?.url))return void await codexLinuxChronicleFetch(${requestVar},codexLinuxChronicleMessage=>${VIEW_RESPONSE_SENDER}${webContentsVar},codexLinuxChronicleMessage));`;
+  return `${FETCH_ROUTE_MARKER}if("${BRIDGE_REQUEST_TYPE}"===${requestVar}?.type&&codexLinuxChronicleFetchHandler(${requestVar}.url))return void await codexLinuxChronicleFetch(${requestVar},codexLinuxChronicleMessage=>this.sendMessageToView(${webContentsVar},codexLinuxChronicleMessage));`;
 }
 
 function warn(message, patchName) {
@@ -80,7 +96,7 @@ function chronicleSkysightBridgeHandlersSource() {
 
 function chronicleSkysightFetchHelperSource() {
   return `function codexLinuxChronicleFetchHandler(e){if(typeof e!=="string"||!e.startsWith("vscode://codex/"))return null;let t=e.slice(15);return Object.prototype.hasOwnProperty.call(${BRIDGE_HANDLERS_NAME},t)&&typeof ${BRIDGE_HANDLERS_NAME}[t]==="function"?${BRIDGE_HANDLERS_NAME}[t]:null}
-async function codexLinuxChronicleFetch(e,t){let n=e?.requestId;try{let r=codexLinuxChronicleFetchHandler(e?.url);if(!r)throw Error("Unsupported Linux bridge method");let a;try{a=typeof e?.body==="string"&&e.body.length>0?JSON.parse(e.body):e?.body??{}}catch{throw Error("Invalid Linux bridge request")}let o=await r(a&&typeof a==="object"&&!Array.isArray(a)?a:{});t({type:"fetch-response",responseType:"success",requestId:n,status:200,headers:{"content-type":"application/json"},bodyJsonString:JSON.stringify(o??null)})}catch(r){t({type:"fetch-response",responseType:"error",requestId:n,status:500,error:r instanceof Error?r.message:String(r)})}}`;
+async function codexLinuxChronicleFetch(e,t){let n=typeof e?.requestId==="string"?e.requestId:null;try{let r=codexLinuxChronicleFetchHandler(e?.url);if(!r)throw Error("Unsupported Linux bridge method");let a;try{a=typeof e?.body==="string"&&e.body.length>0?JSON.parse(e.body):e?.body??{}}catch{throw Error("Invalid Linux bridge request")}let o=await r(a&&typeof a==="object"&&!Array.isArray(a)?a:{});t({type:"${BRIDGE_RESPONSE_TYPE}",responseType:"success",requestId:n,status:200,headers:{"content-type":"application/json"},bodyJsonString:JSON.stringify(o??null)})}catch(r){t({type:"${BRIDGE_RESPONSE_TYPE}",responseType:"error",requestId:n,status:500,error:r instanceof Error?r.message:String(r)})}}`;
 }
 
 function recordReplayRuntimeHelperSource({ childProcessVar, fsVar, pathVar }) {
@@ -375,6 +391,8 @@ const descriptors = [
 
 module.exports = {
   BRIDGE_HANDLERS_END_MARKER,
+  BRIDGE_REQUEST_TYPE,
+  BRIDGE_RESPONSE_TYPE,
   BRIDGE_HANDLERS_NAME,
   applyChronicleSkysightMainBridgePatch,
   chronicleControllerContract,

@@ -39,15 +39,15 @@ const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var 
   'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return await (0,D.S)(e,' +
   '{...rest,conversationId:g,extraDeveloperInstructions:w,messageMetadata:j})}}';
 const dispatchModule = 'dispatch(e,t,n){n.d(t,{S:()=>ts});var eo=n("service");' +
-  'function ts(e,t){let c=e.get(tn,t.conversationId),i={cacheStatus:"missing",clientPrepareState:"none",' +
+  'function ts(e,t){let c=e.get(tn,t.conversationId),u=null,i={cacheStatus:"missing",clientPrepareState:"none",' +
   'inFlightPrepared:null};return(async()=>{t.first&&c.onModelMessage(t.first);t.recovered&&c.onModelMessage(t.recovered);' +
   'let l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},onPrepareRequestStart:()=>{},' +
-  'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&t.requireResponseAcceptance&&c?.resolve(null)},onTiming:e=>{},' +
+  'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&null==u&&(t.requireResponseAcceptance&&c?.resolve(null))},onTiming:e=>{},' +
   'onStreamData:c.onStreamData,onComplete:()=>{},onTransportClose:()=>{},onError:e=>{},onRecoverableError:e=>{},' +
   'inFlightPrepared:i.inFlightPrepared,request:t});return l})()}let tn="overrides"}';
 const followModule = 'follow(e,t,n){n.d(t,{submitChatGptFollowUp:()=>s});var r=n("composer"),i=n("status"),' +
   'a=n("sender");async function s(e,{conversationId:t,prompt:h}){let g=e.get(i.SL,t),_=e.get(i.F1,t),y=(0,i.QN)(_);' +
-  'if(e.get(r.Mb,t)||e.get(i.PH,t)||y&&null==g)return!1;let v=e.get(r.ch,t);e.set(r.Mb,t,!0);try{return null!=await ' +
+  'if(e.get(r.Mb,t)||e.get(i.PH,t)||y&&null==g)return!1;let v=e.get(r.ch,t),k=null==h?void 0:{};e.set(r.Mb,t,!0);try{return null!=await ' +
   '(0,a.submitChatGPTCompletion)(e,{conversationId:t,model:v.slug,prompt:h,thinkingEffort:v.thinkingEffort,' +
   'systemHints:[]})}finally{e.set(r.Mb,t,!1)}}}';
 const runtimeStubModules = ["cap", "hosts", "accounts", "ids", "store", "dock", "telemetry", "lockdown", "service",
@@ -63,18 +63,20 @@ function runtimeFixture(replace = (source) => source) {
 }
 
 const overlayModule = 'overlay(e,t,n){n.d(t,{O:()=>S});var i=n("jsx"),r=n("memo"),l=n("store"),p=n("scopes"),' +
-  'm=n("toolbar"),u=n("zoom"),y=n("annotations");function w(e){let t,n,o,a,u,f=(0,r.c)(19),{actions:m,' +
+  'm=n("toolbar"),u=n("zoom"),y=n("annotations");function w(e){let t,n,o,a,u,f=(0,r.c)(20),{actions:m,' +
   'canOpenSideChat:b,scopeToThread:w,targetSelector:I}=e,S=(0,l.gh)(p.PR);f[2]!==S?(n=(0,p.ah)(S),f[2]=S,f[3]=n):' +
-  'n=f[3];let _=n;f[4]!==S?(o=(e,t,n)=>(0,y.vo)(S,e,t,n),f[4]=S,f[7]=o):o=f[7];let R=b?m.onOpenSideChat:void 0;' +
-  'return f[9]!==w?(a=w?[]:void 0,f[9]=w,f[13]=a):a=f[13],f[14]!==o||f[15]!==R||f[16]!==a||f[17]!==I?(u=(0,i.jsx)(x,' +
-  '{onAddResponseTextAnnotation:o,onOpenSideChat:R,targetContainerRefs:a,targetSelector:I}),f[14]=o,f[15]=R,f[16]=a,' +
-  'f[17]=I,f[18]=u):u=f[18],u}function x(e){let t,n,o=(0,r.c)(8),{onAddResponseTextAnnotation:a,onOpenSideChat:l,' +
-  'targetContainerRefs:s,targetSelector:c}=e,d=(0,u.dz)();return null==a&&null==l?null:(o[0]!==a||o[1]!==l||' +
-  'o[2]!==d?(t=(e,t)=>{let{portalTarget:n,rect:r,selectedText:o,selectionRange:s,target:c}=e,u=(0,y.eM)(c,s,o);' +
-  'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,selectionRange:s,onAddSelectedText:null==u||' +
-  'null==a?void 0:()=>{a(u,{x:r.right/d,y:r.top/d},t())},onOpenSideChat:l})})},o[0]=a,o[1]=l,o[2]=d,o[3]=t):' +
-  't=o[3],o[4]!==t||o[5]!==s||o[6]!==c?(n=(0,i.jsx)("surface",{targetContainerRefs:s,targetSelector:c,children:t}),' +
-  'o[4]=t,o[5]=s,o[6]=c,o[7]=n):n=o[7],n)}function S(e){return(0,i.jsx)(w,e)}t.parent=w,t.leaf=x}';
+  'n=f[3];let _=n,k=null;f[4]!==S?(o=(e,t,n)=>(0,y.vo)(S,e,t,n),f[4]=S,f[8]=o):o=f[8];let R=b?m.onOpenSideChat:void 0;' +
+  'return f[9]!==w?(a=w?[]:void 0,f[9]=w,f[13]=a):a=f[13],f[14]!==k||f[15]!==o||f[16]!==R||f[17]!==a||f[18]!==I?' +
+  '(u=(0,i.jsx)(x,{readAloudConversationId:k,onAddResponseTextAnnotation:o,onOpenSideChat:R,targetContainerRefs:a,' +
+  'targetSelector:I}),f[14]=k,f[15]=o,f[16]=R,f[17]=a,f[18]=I,f[19]=u):u=f[19],u}function x(e){let t,n,' +
+  'o=(0,r.c)(9),{onAddResponseTextAnnotation:a,onOpenSideChat:l,readAloudConversationId:v,targetContainerRefs:s,' +
+  'targetSelector:c}=e,d=(0,u.dz)();return null==a&&null==l&&null==v?null:(o[0]!==a||o[1]!==l||o[2]!==v||' +
+  'o[3]!==d?(t=(e,t)=>{let{portalTarget:n,rect:r,selectedText:o,selectionRange:s,target:c}=e,u=(0,y.eM)(c,s,o);' +
+  'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,selectionRange:s,' +
+  'readReplyAction:null,onAddSelectedText:null==u||' +
+  'null==a?void 0:()=>{a(u,{x:r.right/d,y:r.top/d},t())},onOpenSideChat:l})})},o[0]=a,o[1]=l,o[2]=v,o[3]=d,o[4]=t):' +
+  't=o[4],o[5]!==t||o[6]!==s||o[7]!==c?(n=(0,i.jsx)("surface",{targetContainerRefs:s,targetSelector:c,children:t}),' +
+  'o[5]=t,o[6]=s,o[7]=c,o[8]=n):n=o[8],n)}function S(e){return(0,i.jsx)(w,e)}t.parent=w,t.leaf=x}';
 const toolbarModule = 'toolbar(e,t,n){n.d(t,{q:()=>u});var a=n("intl");function u(e){let{onMoreDetails:C,' +
   'onOpenSideChat:x,selectedText:S}=e,k=(0,a.A)();return null!=C?k.formatMessage({id:"selectedTextOverlay.moreDetails",' +
   'defaultMessage:"More details"}):null}}';
@@ -179,6 +181,10 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
     (source) => source.replace("n.isEventStream&&", "n.isEventStream||"),
     (source) => source.replace(/requireResponseAcceptance/gu, "responseAcceptanceChanged"),
     (source) => source.replace("e.set(r.Mb,t,!0)", "e.set(r.Mb,t,drifted)"),
+    // Retired 26.1204-shaped follow-up locks and response acceptance are rejected.
+    (source) => source.replace(",k=null==h?void 0:{};e.set(r.Mb", ";e.set(r.Mb"),
+    (source) => source.replace("null==u&&(t.requireResponseAcceptance&&c?.resolve(null))",
+      "t.requireResponseAcceptance&&c?.resolve(null)"),
     (source) => source.replace("Lockdown mode blocks connector approvals", "Lockdown changed"),
     (source) => source.replace("has-opened-quick-chat-v1", "has-opened-quick-chat-v2"),
     (source) => source.replace("CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED", "CODEX_QUICK_CHAT_LIFECYCLE_ACTION_SHOWN"),
@@ -193,13 +199,14 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
   ];
   const overlayVariants = [
     (source) => source.replace("onAddResponseTextAnnotation:o", "onAddResponseTextAnnotationChanged:o"),
-    (source) => source.replace("f=(0,r.c)(19)", "f=(0,r.c)(22)"),
-    (source) => source.replace("o=(0,r.c)(8)", "o=(0,r.c)(9)"),
+    (source) => source.replace("f=(0,r.c)(20)", "f=(0,r.c)(22)"),
+    (source) => source.replace("o=(0,r.c)(9)", "o=(0,r.c)(10)"),
     (source) => source.replace('id:"selectedTextOverlay.moreDetails"', 'id:"selectedTextOverlay.moreDetailsChanged"'),
     (source) => source.replace("{onMoreDetails:C,", "{"),
     (source) => source.replace("(0,a.A)()", "a.A"),
     (source) => source.replace("toolbar(e,t,n){", "toolbarElsewhere(e,t,n){"),
-    (source) => source.replace("return null==a&&null==l?null:", "return null==a?null:"),
+    (source) => source.replace("return null==a&&null==l&&null==v?null:", "return null==a&&null==l?null:"),
+    (source) => source.replace("selectionRange:s,readReplyAction:null,", "selectionRange:s,"),
   ];
   const cases = [
     ...runtimeVariants.map((modify) => [modify(runtimeFixture()), overlayFixture()]),
@@ -248,13 +255,13 @@ test("independently minified overlay copies in several chunks are all patched", 
 
 test("already-patched validation rejects every incomplete or edited insertion byte-identically", (t) => {
   const corruptions = [
-    ["overlay", "f[20]=_,", "f[20]=broken,"],
-    ["overlay", "f[24]!==codexLinuxMoreDetails", "f[24]!==broken"],
+    ["overlay", "f[21]=_,", "f[21]=broken,"],
+    ["overlay", "f[25]!==codexLinuxMoreDetails", "f[25]!==broken"],
     ["overlay", "{/*codex-linux-selected-text-more-details:+*/onMoreDetails:codexLinuxMoreDetails,",
       "{/*codex-linux-selected-text-more-details:+*/"],
     ["overlay", "&&null==codexLinuxMoreDetails", "&&null==broken"],
-    ["overlay", "o[8]=codexLinuxMoreDetails,", ""],
-    ["overlay", "~19*/25", "~19*/26"],
+    ["overlay", "o[9]=codexLinuxMoreDetails,", ""],
+    ["overlay", "~20*/26", "~20*/27"],
     ["overlay", 'n("intl")', 'n("other")'],
     ["runtime", 'codexLinuxSelectedTextQuickChatRequire("composer").ch', 'codexLinuxSelectedTextQuickChatRequire("composer").other'],
     ["runtime", '"stream-data",', '"stream-data-changed",'],

@@ -537,8 +537,8 @@ function upstreamDefaultSelectionContract(source) {
   const defaultOption = uniqueMatch(
     section.source,
     new RegExp(
-      `defaultOption:${IDENT}\\|\\|${IDENT}\\?\\{\\.\\.\\.(${IDENT})\\(${catalog},${IDENT},` +
-        `${escapeRegExp(sliderSettings)}\\),isDefault:!0\\}:void 0`,
+      `defaultOption:${IDENT}\\|\\|${IDENT}\\?(${IDENT})\\(${catalog},${IDENT},` +
+        `${escapeRegExp(sliderSettings)}\\):void 0`,
       "gu",
     ),
   );
@@ -1040,6 +1040,7 @@ function modelSettingsOptimisticTarget(section) {
   const { groups: { writer, target, store, module, atomKey } } = immediate[0];
   const selection = [...source.matchAll(new RegExp(
     `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),` +
+      `onThreadModelApplied:[^{};]+,` +
       `serviceTier:[^{};]+,persistAsDefault:(?<persist>${id})\\}(?<route>,${id}=[^;{}]{1,250}` +
       `:\\(0,${escapeRegExp(module)}\\.(?<enqueue>${id})\\)\\(${escapeRegExp(store)},${escapeRegExp(target)},\\k<selection>,` +
       `\\(\\)=>${escapeRegExp(writer)}\\(\\k<selection>\\)\\);)`,
@@ -1150,9 +1151,9 @@ function queuedOptimisticCleanup(source, patched = false) {
     `let (?<succeeded>${id})=!1;try\\{\\k<succeeded>=await (?<job>${id})\\.write\\(\\)\\}catch\\{\\}` +
       `(?<store>${id})=(?<scope>${id}),(?<item>${id})=\\k<job>,` +
       `\\k<store>\\.get\\((?<active>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
-      `\\(\\k<store>\\.set\\(\\k<active>,\\k<item>\\.target,null\\),` +
+      `\\(\\k<store>\\.resolve\\(\\k<active>,\\k<item>\\.target\\)\\.set\\(null\\),` +
       `${guard}(?<cleanup>\\k<store>\\.get\\((?<pending>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
-      `\\k<store>\\.set\\(\\k<pending>,\\k<item>\\.target,null\\))${marker}\\),\\k<job>\\.resolve\\(\\k<succeeded>\\)`,
+      `\\k<store>\\.resolve\\(\\k<pending>,\\k<item>\\.target\\)\\.set\\(null\\))${marker}\\),\\k<job>\\.resolve\\(\\k<succeeded>\\)`,
     "gu",
   ))];
   return matches.length === 1 && ownsQueuedOptimisticCleanup(source, matches[0]) ? matches[0] : null;
@@ -1174,13 +1175,21 @@ function applyQueuedOptimisticCleanupPatch(source, context = {}) {
   ) + source.slice(match.index + match[0].length);
 }
 
+// The hook reads the host auth method once (`ez=(0,h.tn)(eV)?.authMethod??null`)
+// and derives the ChatGPT flag from it (`te="chatgpt"===ez`).
 function chatGptAuthVariable(section) {
+  const source = section?.source ?? "";
   const matches = [
-    ...(section?.source ?? "").matchAll(
-      /([A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\?\.authMethod===(["'`])chatgpt\2(?=[,;])/gu,
-    ),
+    ...source.matchAll(/([A-Za-z_$][\w$]*)="chatgpt"===([A-Za-z_$][\w$]*)(?=[,;])/gu),
   ];
-  return matches.length === 1 ? matches[0][1] : null;
+  if (matches.length !== 1) return null;
+  const authMethod = escapeRegExp(matches[0][2]);
+  const owners = source.match(new RegExp(
+    `(?:[,;]|let )${authMethod}=\\(0,[A-Za-z_$][\\w$]*\\.[A-Za-z_$][\\w$]*\\)\\([A-Za-z_$][\\w$]*\\)` +
+      `\\?\\.authMethod\\?\\?null[,;]`,
+    "gu",
+  )) ?? [];
+  return owners.length === 1 ? matches[0][1] : null;
 }
 
 function existingChatPresetRuntime(presets) {
@@ -1413,7 +1422,8 @@ const descriptors = [
     ciPolicy: "optional",
     assetNeedles: ["removeXHigh:", "sliderModelsConfig:", "stripGptPrefix:"],
     enabled: (context = {}) => normalizePresets(context).length > 0,
-    assetMatch: (source) => localComposerResolverContract(source) !== "drifted",
+    // rspack inlines the resolver module into every composer surface chunk;
+    // each copy is patched and any drifted copy warns.
     missingDescription: "local composer slider config resolver bundle",
     skipDescription: "model picker Default local composer resolver patch",
     apply: applyLocalComposerResolverPatch,
@@ -1438,7 +1448,7 @@ const descriptors = [
     phase: "webview-asset",
     order: 20_801,
     ciPolicy: "optional",
-    assetNeedles: ["({resolve:", ",selection:", ",target:", ",write:", ".selection&&", ".target,null", ".write()", ".resolve("],
+    assetNeedles: ["({resolve:", ",selection:", ",target:", ",write:", ".selection&&", ".target).set(null)", ".write()", ".resolve("],
     enabled: (context = {}) => normalizePresets(context).length > 0,
     missingDescription: "queued optimistic model settings writer",
     skipDescription: "model picker Default queued selection patch",

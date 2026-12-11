@@ -5,11 +5,14 @@ const { literal } = require("../../scripts/patches/lib/global-shortcuts-portal.j
 const IDENT = "[A-Za-z_$][\\w$]*";
 const OVERLAY_TITLE = "ChatGPT Community Dictation Overlay";
 const OVERLAY_METHOD = "codexLinuxDictationPrepareHyprlandOverlay";
+// The recorder places its hidden overlay through positionWindow before every
+// show; createWindow spreads the same bounds constant into the window options.
 const OVERLAY_WINDOW = new RegExp(
-  `(?<create>async createWindow\\(\\)\\{try\\{)(?<creation>let ${IDENT}=await this\\.windowManager\\.createWindow\\(\\{title:${literal("Dictation")},\\.\\.\\.(?<bounds>${IDENT}),)` +
-    `(?=appearance:${literal("globalDictation")},appServerEvents:${literal("status-only")},show:!1,)` +
-    `(?<initialization>[\\s\\S]{0,2200}?)(?<wait>async waitForRenderer\\((?<window>${IDENT})\\)\\{)` +
-    `(?=this\\.rendererReadyWebContentsId!==\\k<window>\\.webContents\\.id&&await this\\.rendererReadyPromise)`,
+  `(?<position>positionWindow\\((?<window>${IDENT})\\)\\{)` +
+    `(?=let ${IDENT}=${IDENT}\\.screen\\.getDisplayNearestPoint\\(${IDENT}\\.screen\\.getCursorScreenPoint\\(\\)\\)\\.workArea;\\k<window>\\.setBounds\\(\\{\\.\\.\\.(?<bounds>${IDENT}),)` +
+    `(?<between>[\\s\\S]{0,600}?)` +
+    `(?<creation>async createWindow\\(\\)\\{try\\{let ${IDENT}=await this\\.windowManager\\.createWindow\\(\\{title:${literal("Dictation")},\\.\\.\\.\\k<bounds>,)` +
+    `(?=appearance:${literal("globalDictation")},appServerEvents:${literal("status-only")},show:!1,)`,
   "gu",
 );
 
@@ -105,14 +108,15 @@ function applyHyprlandOverlayPatch(source) {
     return source;
   }
 
-  const [{ index, 0: original, groups: { create, creation, bounds, initialization, wait } }] = matches;
+  const [{ index, 0: original, groups: { position, bounds, between, creation } }] = matches;
   const title = JSON.stringify(OVERLAY_TITLE);
   const methods = [codexLinuxDictationUsesHyprland, codexLinuxDictationPrepareHyprlandOverlay]
     .map((method) => method.toString().replace(/\bfunction /, ""))
     .join("\n");
+  // Placement runs while the window is still hidden, including right after creation.
   const prepare = `if(this.codexLinuxDictationUsesHyprland())this.${OVERLAY_METHOD}(${title},${bounds});`;
-  const patched = `${create}${prepare}${creation}...(this.codexLinuxDictationUsesHyprland()?{title:${title},lockTitle:!0}:{}),` +
-    `${initialization}${methods}\n${wait}${prepare}`;
+  const patched = `${methods}\n${position}${prepare}${between}${creation}` +
+    `...(this.codexLinuxDictationUsesHyprland()?{title:${title},lockTitle:!0}:{}),`;
   return source.slice(0, index) + patched + source.slice(index + original.length);
 }
 

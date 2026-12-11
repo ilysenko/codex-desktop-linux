@@ -16,19 +16,18 @@ const LABEL_TRANSLATIONS = require("./labels.json");
 const DESCRIPTION_IDS = ["settings.general.startMinimizedToTray.description", "settings.general.startMinimizedToTrayOnlyOnBoot.description"];
 const DESCRIPTION_TRANSLATIONS = require("./descriptions.json");
 const ID = "[A-Za-z_$][\\w$]*";
-// Since 26.1029 the desktop main process no longer serves `vscode://codex/<method>`
-// webview fetches from a handler map. The view-message handler forwards every
-// "fetch" message to the authenticated fetch wrapper, which only keeps the
-// dictation route. This feature answers its own single URL in that view-message
-// handler, before the wrapper, using the handler's profile global state and its
-// inline view-message sender (the channel the webview fetch client listens to).
-const ROUTE_URL = "vscode://codex/codex-linux-start-minimized-to-tray";
+// The webview's HTTP requests reach the main process through the per-window
+// HTTP fetch service, which serves only network and dictation requests. This
+// feature owns one private view message instead: the main-process
+// view-message handler answers it from the profile global state through its
+// inline view-message sender, the channel the settings client listens to.
+const REQUEST_TYPE = "codex-linux-start-minimized-to-tray-request";
+const RESPONSE_TYPE = "codex-linux-start-minimized-to-tray-response";
 const ROUTE_MARKER = "/*codex-linux-start-minimized-to-tray-route*/";
-const FETCH_FORWARD = new RegExp(`await this\\.fetchWrapper\\.handleRequest\\((${ID}),(${ID})\\);break;case"cancel-fetch":`, "g");
-const FETCH_CASE = 'case"fetch":';
-const VIEW_HANDLER_FIELDS = ["fetchWrapper;", "globalState;", "chunkedMessageSender;"];
+const VIEW_HANDLER_FIELDS = ["globalState;", "chunkedMessageSender;", "appServerConnectionRegistry;"];
+const HANDLE_MESSAGE = new RegExp(`async handleMessage\\((${ID}),(${ID})\\)\\{`, "g");
 
-// Answers one webview fetch for the two owned preference keys.
+// Answers one settings request for the two owned preference keys.
 function codexLinuxStartMinimizedRoute(request, globalState, respond) {
   const requestId = request?.requestId;
   try {
@@ -51,54 +50,80 @@ function codexLinuxStartMinimizedRoute(request, globalState, respond) {
     } else {
       throw Error("Unsupported start minimized to tray action");
     }
-    respond({ type: "fetch-response", responseType: "success", requestId, status: 200,
-      headers: { "content-type": "application/json" }, bodyJsonString: JSON.stringify(result) });
+    respond({ type: "codex-linux-start-minimized-to-tray-response", responseType: "success", requestId,
+      bodyJsonString: JSON.stringify(result) });
   } catch (error) {
-    respond({ type: "fetch-response", responseType: "error", requestId, status: 500,
+    respond({ type: "codex-linux-start-minimized-to-tray-response", responseType: "error", requestId,
       error: error instanceof Error ? error.message : String(error) });
   }
 }
 
-function routeSource(webContents, request) {
-  return `${ROUTE_MARKER}if(${JSON.stringify(ROUTE_URL)}===${request}?.url){codexLinuxStartMinimizedRoute(${request},this.globalState,codexLinuxStartMinimizedResponse=>this.chunkedMessageSender.sendInlineMessageForView(${webContents},codexLinuxStartMinimizedResponse));break}`;
+function routeSource(webContents, message) {
+  return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:codexLinuxStartMinimizedRoute(${message},this.globalState,codexLinuxStartMinimizedResponse=>this.chunkedMessageSender.sendInlineMessageForView(${webContents},codexLinuxStartMinimizedResponse));break;`;
 }
 
-// The "fetch" case belongs to exactly one view-message handler class: the one
-// declaring the fetch wrapper, profile global state and inline view-message
-// sender. Look it up by its declaration rather than the nearest "class "
-// keyword, because other Linux features inject helpers (some with their own
-// classes) into the handler's methods.
+// The view-message switch belongs to exactly one handler class: the one
+// declaring the profile global state, inline view-message sender and app
+// server connection registry. Look it up by its declaration rather than the
+// nearest "class " keyword, because other Linux features inject helpers
+// (some with their own classes) into the handler's methods.
 const CLASS_OPEN = new RegExp(`class ${ID}(?: extends ${ID}(?:\\.${ID})*)?\\{`, "g");
-function viewHandlerOwnsIndex(source, caseIndex, endIndex) {
-  const owners = [...source.slice(0, caseIndex).matchAll(CLASS_OPEN)]
+function viewHandlerClasses(source) {
+  return [...source.matchAll(CLASS_OPEN)]
     .map((match) => match.index + match[0].length - 1)
     .filter((open) => {
       const fields = source.slice(open, open + 1000).split(/[(=]/, 1)[0];
       return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field));
-    });
-  return owners.length === 1 && findMatchingBrace(source, owners[0]) >= endIndex;
+    })
+    .map((open) => ({ open, end: findMatchingBrace(source, open) }));
 }
 
-// Other Linux features may route their own URLs in the same "fetch" case
-// before this one; they are tolerated only as complete codex-linux routes.
-function fetchRoutePlan(source) {
-  const forwards = [...source.matchAll(FETCH_FORWARD)];
-  if (forwards.length !== 1) return null;
-  const forward = forwards[0];
-  const [, webContents, request] = forward;
-  const caseIndex = source.lastIndexOf(FETCH_CASE, forward.index);
-  const between = source.slice(caseIndex + FETCH_CASE.length, forward.index);
-  if (caseIndex === -1 || (between.length > 0 && !between.startsWith("/*codex-linux-"))) return null;
-  if (caseIndex === -1 || !viewHandlerOwnsIndex(source, caseIndex, forward.index)) return null;
-  const route = routeSource(webContents, request);
+// The dispatcher is the first switch on the message type in the owner's
+// `handleMessage(webContents,message)`, recognized by upstream view messages
+// it acknowledges. Other Linux features may add their own cases right after
+// the switch head; they are tolerated, so the head stays the insertion point.
+function viewMessageSwitch(source) {
+  const classes = viewHandlerClasses(source);
+  if (classes.length !== 1 || classes[0].end === -1) return null;
+  const [owner] = classes;
+  const methods = [...source.slice(owner.open, owner.end).matchAll(HANDLE_MESSAGE)];
+  if (methods.length !== 1) return null;
+  const [method] = methods;
+  const [, webContents, message] = method;
+  const open = owner.open + method.index + method[0].length - 1;
+  const close = findMatchingBrace(source, open);
+  if (close === -1 || close > owner.end) return null;
+  const body = source.slice(open, close);
+  const head = `switch(${message}.type){`;
+  const headIndex = body.indexOf(head);
+  if (headIndex === -1 || body.indexOf("switch(") !== headIndex) return null;
+  const switchOpen = open + headIndex + head.length - 1;
+  const switchClose = findMatchingBrace(source, switchOpen);
+  if (switchClose === -1 || switchClose > close) return null;
+  const cases = source.slice(switchOpen, switchClose);
+  if (!['case"show-settings":', 'case"view-focused":', 'case"ready":'].every((needle) => cases.includes(needle))) return null;
+  return { insertAt: switchOpen + 1, switchClose, webContents, message };
+}
+
+function viewMessageRoutePlan(source) {
+  const dispatcher = viewMessageSwitch(source);
+  if (!dispatcher) return null;
+  const route = routeSource(dispatcher.webContents, dispatcher.message);
   const routeCount = source.split(ROUTE_MARKER).length - 1;
   if (routeCount === 1) {
-    return source.slice(forward.index - route.length, forward.index) === route ? (patched) => patched : null;
+    const index = source.indexOf(route);
+    return index > dispatcher.insertAt - 1 && index < dispatcher.switchClose && source.split(route).length === 2
+      ? (patched) => patched : null;
   }
-  if (routeCount !== 0) return null;
+  if (routeCount !== 0 || source.includes(JSON.stringify(REQUEST_TYPE))) return null;
+  // Other edits of this patch shift offsets, so re-resolve the switch in the
+  // patched source; the contract is unchanged by those edits.
   return (patched) => {
-    const index = patched.indexOf(forward[0]);
-    return patched.slice(0, index) + route + patched.slice(index);
+    const current = viewMessageSwitch(patched);
+    if (!current || current.message !== dispatcher.message || current.webContents !== dispatcher.webContents) {
+      throw Error("Start minimized to tray view-message switch changed while patching");
+    }
+    return patched.slice(0, current.insertAt) + route + patched.slice(current.insertAt);
   };
 }
 
@@ -229,9 +254,9 @@ function hasCompleteMainPatch(source, contracts) {
 }
 
 function applyMainPatch(source) {
-  const installFetchRoute = fetchRoutePlan(source);
-  if (!installFetchRoute) {
-    console.warn("WARN: Start minimized to tray fetch route owner missing or ambiguous");
+  const installRoute = viewMessageRoutePlan(source);
+  if (!installRoute) {
+    console.warn("WARN: Start minimized to tray view-message route owner missing or ambiguous");
     return source;
   }
   const contracts = startupContracts(source);
@@ -265,7 +290,7 @@ function applyMainPatch(source) {
   const patched = edits.reduce((current, [from, to]) => current.replace(from, () => to), source);
   // rspack chunks are CommonJS files; these helpers become chunk-scoped
   // declarations visible to the startup module factory below them.
-  return installFetchRoute(`${HELPERS.join("\n")}\n${patched}`);
+  return installRoute(`${HELPERS.join("\n")}\n${patched}`);
 }
 
 const MEMBER = `${ID}(?:\\.${ID})*`;
@@ -333,10 +358,11 @@ function settingsContract(source) {
   return { ownerEnd, factoryEnd: factory.end, renders, row: row[2], toggle: toggle[1], react, platformHook: owner[4], jsx, intlHook: intl[1] };
 }
 
-// Self-contained webview client for this feature's main-process route. It
-// mirrors the upstream view-message transport and response channel.
+// Self-contained webview client for this feature's main-process view
+// message. It posts through the upstream view bridge and listens on the
+// window message channel that inline view messages are delivered to.
 function settingsPostSource() {
-  return `function ${POST_FUNCTION}(codexLinuxBody){let codexLinuxState=globalThis.codexLinuxStartMinimizedRequests;if(codexLinuxState==null){codexLinuxState={sequence:0,pending:new Map};globalThis.codexLinuxStartMinimizedRequests=codexLinuxState;window.addEventListener("message",codexLinuxEvent=>{let codexLinuxData=codexLinuxEvent?.data;if(codexLinuxData==null||"object"!=typeof codexLinuxData||"fetch-response"!==codexLinuxData.type)return;let codexLinuxEntry=codexLinuxState.pending.get(codexLinuxData.requestId);if(codexLinuxEntry==null)return;codexLinuxState.pending.delete(codexLinuxData.requestId);clearTimeout(codexLinuxEntry.timer);if("success"===codexLinuxData.responseType){let codexLinuxParsed=null;try{codexLinuxParsed=codexLinuxData.bodyJsonString?JSON.parse(codexLinuxData.bodyJsonString):null}catch{}codexLinuxEntry.resolve(codexLinuxParsed)}else codexLinuxEntry.reject(Error(codexLinuxData.error||"Could not reach the startup preference service"))})}let codexLinuxRequestId="codex-linux-start-minimized-"+Date.now()+"-"+ ++codexLinuxState.sequence;return new Promise((codexLinuxResolve,codexLinuxReject)=>{let codexLinuxTimer=setTimeout(()=>{codexLinuxState.pending.delete(codexLinuxRequestId);codexLinuxReject(Error("Timed out reading the startup preference"))},1e4);codexLinuxState.pending.set(codexLinuxRequestId,{resolve:codexLinuxResolve,reject:codexLinuxReject,timer:codexLinuxTimer});let codexLinuxPayload={type:"fetch",requestId:codexLinuxRequestId,method:"POST",url:${JSON.stringify(ROUTE_URL)},body:JSON.stringify(codexLinuxBody)},codexLinuxBridge=window.electronBridge,codexLinuxMessage=new CustomEvent("codex-message-from-view",{detail:codexLinuxPayload});if(codexLinuxBridge?.sendMessageFromView){codexLinuxMessage.__codexForwardedViaBridge=!0;codexLinuxBridge.sendMessageFromView(codexLinuxPayload).catch(()=>{})}window.dispatchEvent(codexLinuxMessage)})}`;
+  return `function ${POST_FUNCTION}(codexLinuxBody){let codexLinuxState=globalThis.codexLinuxStartMinimizedRequests;if(codexLinuxState==null){codexLinuxState={sequence:0,pending:new Map};globalThis.codexLinuxStartMinimizedRequests=codexLinuxState;window.addEventListener("message",codexLinuxEvent=>{let codexLinuxData=codexLinuxEvent?.data;if(codexLinuxData==null||"object"!=typeof codexLinuxData||${JSON.stringify(RESPONSE_TYPE)}!==codexLinuxData.type)return;let codexLinuxEntry=codexLinuxState.pending.get(codexLinuxData.requestId);if(codexLinuxEntry==null)return;codexLinuxState.pending.delete(codexLinuxData.requestId);clearTimeout(codexLinuxEntry.timer);if("success"===codexLinuxData.responseType){let codexLinuxParsed=null;try{codexLinuxParsed=codexLinuxData.bodyJsonString?JSON.parse(codexLinuxData.bodyJsonString):null}catch{}codexLinuxEntry.resolve(codexLinuxParsed)}else codexLinuxEntry.reject(Error(codexLinuxData.error||"Could not reach the startup preference service"))})}let codexLinuxRequestId="codex-linux-start-minimized-"+Date.now()+"-"+ ++codexLinuxState.sequence;return new Promise((codexLinuxResolve,codexLinuxReject)=>{let codexLinuxTimer=setTimeout(()=>{codexLinuxState.pending.delete(codexLinuxRequestId);codexLinuxReject(Error("Timed out reading the startup preference"))},1e4);codexLinuxState.pending.set(codexLinuxRequestId,{resolve:codexLinuxResolve,reject:codexLinuxReject,timer:codexLinuxTimer});let codexLinuxPayload={type:${JSON.stringify(REQUEST_TYPE)},requestId:codexLinuxRequestId,body:JSON.stringify(codexLinuxBody)},codexLinuxBridge=window.electronBridge,codexLinuxMessage=new CustomEvent("codex-message-from-view",{detail:codexLinuxPayload});if(codexLinuxBridge?.sendMessageFromView){codexLinuxMessage.__codexForwardedViaBridge=!0;codexLinuxBridge.sendMessageFromView(codexLinuxPayload).catch(()=>{})}window.dispatchEvent(codexLinuxMessage)})}`;
 }
 
 function settingComponent({ row, toggle, react, platformHook, jsx, intlHook }, bootOnly = false) {
@@ -464,7 +490,7 @@ function applySettingsPatch(extractedDir) {
 }
 
 module.exports = {
-  SETTINGS_KEY, BOOT_ONLY_SETTINGS_KEY, ROUTE_URL, applyMainPatch, applySettingsPatch, settingsContract, settingComponent,
+  SETTINGS_KEY, BOOT_ONLY_SETTINGS_KEY, REQUEST_TYPE, RESPONSE_TYPE, applyMainPatch, applySettingsPatch, settingsContract, settingComponent,
   settingsPostSource, codexLinuxStartMinimizedRoute,
   codexLinuxStartMinimizedTrayReady, codexLinuxStartMinimizedAutostart, codexLinuxStartMinimizedPreference,
   LABEL_IDS, LABEL_TRANSLATIONS, DESCRIPTION_IDS, DESCRIPTION_TRANSLATIONS,

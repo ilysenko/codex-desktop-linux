@@ -14,10 +14,11 @@ const {
   shortcutContract, patchSource, applyAnnotationSubmit, discoverAnnotationSubmitAssets, validateNativeEditor,
 } = require("./patches/selected-text-annotation-submit.js");
 
-// Keep the frozen behavioral VM excerpt and model the one additional
-// editable-scoped command in the signed 26.1204.51411 shortcut owner.
-const shortcutOwner = official.shortcutOwner.replace('"copyPageLink"===l',
-  '"newPrivatePage"===l||"copyPageLink"===l');
+// Keep the frozen behavioral VM excerpt and model the signed 26.1209.21633
+// shortcut owner, which tests its editable-scoped commands with a variadic
+// membership helper instead of an equality chain.
+const shortcutOwner = official.shortcutOwner.replace('"focusPageBlockControls"===l||"copyPageLink"===l',
+  '(0,li.E)(l,"focusPageBlockControls","newPrivatePage","copyPageLink")');
 
 // Adapt the frozen minified capture handler's Enter branch to the verified
 // signed bundle's early guard and precomputed direct/saved mode.
@@ -81,7 +82,7 @@ function nativeHandlers(source, eventState, { mode = "create", storedBody, draft
   const context = vm.createContext({ Element, Symbol, Promise, ...eventState,
     // Shortcut owner dependencies.
     c: { c: memo, R: null }, lc: { c: memo }, la: { QR: () => false, TY: (target) => target instanceof Element },
-    li: { ho: () => false, EE: (options) => { registered = options; } },
+    li: { ho: () => false, E: (value, ...options) => options.includes(value), EE: (options) => { registered = options; } },
     lo: { aP: () => false, W7: () => {
       generalCalls += 1;
       jobs.push(context.uN(scope, {}).then((payload) => sent.push({ type: "general", annotations: payload.responseTextAnnotations })));
@@ -265,7 +266,7 @@ test("missing, ambiguous, changed, and partially patched contracts leave assets 
   const handler = "s=e=>{let t=e.target instanceof Element?e.target:null;if(e.defaultPrevented)return;";
   for (const source of [
     shortcutOwner.replace("clearAllUnreads", "renamedCommand"),
-    shortcutOwner.replace('"newPrivatePage"===l||', ""),
+    shortcutOwner.replace('"newPrivatePage",', ""),
     shortcutOwner + shortcutOwner,
     shortcutOwner.replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "(0,lo.W7)(l,e)&&(e.stopPropagation(),"),
     shortcutOwner.replace("onKeyDown:s}", "onKeyDown:otherHandler}"),
@@ -274,8 +275,9 @@ test("missing, ambiguous, changed, and partially patched contracts leave assets 
       "s=e=>{if(e.target instanceof Element&&e.target,e.defaultPrevented)return;"),
     shortcutOwner.replace(handler,
       "s=e=>{let t=e.target instanceof Element?e.target:null;if(!e.defaultPrevented)return;"),
-    // Retired template-literal command comparisons are no longer accepted.
-    shortcutOwner.replace('"focusPageBlockControls"===l', "l===`focusPageBlockControls`"),
+    // Retired 26.1204-shaped equality chains are no longer accepted.
+    shortcutOwner.replace('(0,li.E)(l,"focusPageBlockControls","newPrivatePage","copyPageLink")',
+      '"focusPageBlockControls"===l||"newPrivatePage"===l||"copyPageLink"===l'),
     shortcutOwner.replace("id:l,accelerator:", "id:otherCommand,accelerator:"),
     shortcutOwner + `/*${RUNTIME_MARKER}*/`,
     patched.replace("return withinEditor(event.target)", "return false&&withinEditor(event.target)"),

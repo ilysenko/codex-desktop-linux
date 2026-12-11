@@ -134,7 +134,7 @@ const PATCHED_MODEL_MARKER = new RegExp(`${MODEL_MARKER}:"apikey"===${JS_IDENT}\
 function modelListPattern() {
   return new RegExp(
     `(function(?: ${JS_IDENT})?\\(\\{additionalAvailableModels:${JS_IDENT},apiKeyDaybreakSupported:${JS_IDENT}=!1,` +
-      `authMethod:(${JS_IDENT}),enabledReasoningEfforts:${JS_IDENT},` +
+      `authMethod:(${JS_IDENT}),autoModesEnabled:${JS_IDENT}=!1,enabledReasoningEfforts:${JS_IDENT},` +
       `includeUltraReasoningEffort:${JS_IDENT},models:${JS_IDENT}\\}\\)` +
       `\\{[\\s\\S]{0,2400}?[,;](${JS_IDENT})=\\{\\.\\.\\.${JS_IDENT},supportedReasoningEfforts:${JS_IDENT})(\\})` +
       `(?=;${JS_IDENT}\\.push\\(\\3\\)[\\s\\S]{0,1200}?hasModelSupportingUltraReasoningEffort)`,

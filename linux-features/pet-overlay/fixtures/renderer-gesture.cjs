@@ -20,8 +20,12 @@ module.exports = function rendererGesture({ native = true, complete = async () =
     tQ: { v: { debug() {} } },
     crypto: { randomUUID: () => `aaaaaaaa-aaaa-aaaa-aaaa-${String(++serial).padStart(12, "0")}` },
     console: { warn: (...args) => warnings.push(args) },
-    G: { O1: { dispatchMessage(type, payload) { messages.push({ type, payload }); dispatch(type, payload); } } },
-    tW: { appServices: { avatarOverlay: { codexPetOverlayCompleteDrag: (...args) => { calls.push(args); return complete(...args); } } } },
+    eD: { r: promise => promise },
+    tW: { appServices: { avatarOverlay: {
+      ...Object.fromEntries(["startDrag", "moveDrag", "endDrag", "releaseDrag"].map(type =>
+        [type, payload => { messages.push({ type, payload }); dispatch(type, payload); }])),
+      codexPetOverlayCompleteDrag: (...args) => { calls.push(args); return complete(...args); },
+    } } },
   };
   const patched = applyPetOverlayGestureRendererPatch(fixture);
   assert.equal(applyPetOverlayGestureRendererPatch(patched), patched);

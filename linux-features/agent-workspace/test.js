@@ -28,6 +28,8 @@ const {
   SETTINGS_SLUG,
   GLOBAL_STATE_GET_METHOD,
   GLOBAL_STATE_SET_METHOD,
+  REQUEST_TYPE,
+  RESPONSE_TYPE,
   applyAgentWorkspaceMainBridgePatch,
   buildAgentWorkspaceSettingsSource,
   collectAgentWorkspaceSettingsPatches,
@@ -78,15 +80,17 @@ function captureWarns(fn) {
   }
 }
 
-// Signed stable 26.1029.61003 (rspack) main-process chunk shape: the
-// view-message handler forwards every `fetch` message to the fetch wrapper.
+// Signed stable 26.1209.21633 (rspack) main-process chunk shape: the
+// view-message handler acknowledges view messages in one switch; HTTP requests
+// no longer pass through it.
 function syntheticMainBundle() {
   return [
     'exports.ids=[45],exports.modules={35575(e,t,r){"use strict";r.d(t,{V:()=>ViewMessageHandler});',
-    "class ViewMessageHandler{hostId;windowManager;chunkedMessageSender;fetchWrapper;globalState;",
-    "constructor(e,t,r){this.fetchWrapper=e,this.globalState=t,this.chunkedMessageSender=r}",
-    'async handleMessage(e,t){switch(t.type){case"mcp-response":break;case"fetch":await this.fetchWrapper.handleRequest(e,t);break;',
-    'case"cancel-fetch":this.fetchWrapper.cancelRequest(e,t);break;case"show-diff":break}}}',
+    "class ViewMessageHandler{hostId;windowManager;readyViews;chunkedMessageSender;appServerConnectionRegistry;globalState;",
+    "constructor(e,t){this.globalState=e,this.chunkedMessageSender=t}",
+    'async handleMessage(e,t){switch(t.type){case"log-message":case"ready":case"show-settings":case"view-focused":break;',
+    'case"mcp-request":throw Error(`"${t.type}" is not implemented in Electron.`)}}',
+    "sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}}",
     "}};",
     "\n//# sourceMappingURL=early-bootstrap-45.js.map",
   ].join("");
@@ -138,10 +142,8 @@ function buildBridgeHarness({ env = {}, globalState = new Map(), execFile, spawn
     clearTimeout,
     setTimeout,
   });
-  const forwarded = [];
   const responses = [];
   const host = new sandbox.ViewMessageHandler(
-    { handleRequest: async (_webContents, message) => forwarded.push(message.url) },
     {
       get(key) {
         return globalState.get(key);
@@ -157,7 +159,6 @@ function buildBridgeHarness({ env = {}, globalState = new Map(), execFile, spawn
     execCalls,
     spawnCalls,
     host,
-    forwarded,
     responses,
   };
 }
@@ -180,14 +181,12 @@ function navigationLabelModule(id = "Y6nA", define = "a") {
   return `${id}(e,t,n){var ${define}=n("PzR1");${NAVIGATION_LABELS.replace("DEFINE", define)}n.d(t,{A:()=>o})}`;
 }
 
-// Section titles: most slugs share one memoized branch rendering the
-// navigation label for the slug.
+// Section titles: a small override map, otherwise the navigation label for
+// the slug (signed stable 26.1209.21633 shape).
 function sectionTitleModule(id = "QyE3", jsx = "i", label = "u") {
-  return `${id}(e,t,n){var ${jsx}=n("ABep"),r=n("QosV"),d=n("Y6nA");function ${label}(e){return(0,${jsx}.jsx)("label",{label:(0,d.A)(e.slug)})}` +
-    `function s(e){let t=(0,r.c)(60),{slug:n}=e;switch(n){` +
-    `case"account":case"git-settings":case"browser-use":case"local-environments":case"environments":case"mcp-settings":{let e;return t[19]!==n?(e=(0,${jsx}.jsx)(${label},{slug:n}),t[19]=n,t[20]=e):e=t[20],e}` +
-    `case"worktrees":{let e;return t[34]===Symbol.for("react.memo_cache_sentinel")?(e=(0,${jsx}.jsx)("message",{id:"settings.section.worktrees.v2",defaultMessage:"Worktrees"}),t[34]=e):e=t[34],e}` +
-    "default:return null}}n.d(t,{A:()=>s})}";
+  return `${id}(e,t,n){var ${jsx}=n("ABep"),${label}=n("Y6nA");` +
+    'let g={"usage-code-review":{id:"settings.section.codeReview",defaultMessage:"Code review"},worktrees:{id:"settings.section.worktrees.v2",defaultMessage:"Worktrees"}};' +
+    `function s(e){let t,{slug:r}=e;return t=g[r]??(0,${label}.A)(r),(0,${jsx}.jsx)("message",{...t})}n.d(t,{A:()=>s})}`;
 }
 
 function routeModule(id = "n74t") {
@@ -235,20 +234,13 @@ function searchEntriesModule(registry = "eQ") {
     'n.d(t,{},{catalog})}';
 }
 
-function codexRequestModule() {
-  return 'GDNt(e,t,n){n.d(t,{_n:()=>p});var l=n("Bus");class p{static instance=null;static getInstance(){return this.instance??=new p}constructor(){l.QY.getInstance().subscribe("fetch-response",e=>this.onFetchResponse(e))}onFetchResponse(e){}' +
-    'async post(e,t,n,i,r){return this.sendRequest("POST",e,{body:t,headers:n,signal:i,responsePriority:r})}' +
-    'async sendRequest(e,t,n){if("/codex/dictation-stream-connect-info"!==t)return this.fetchJson(t,{...n,method:e});l.QY.getInstance().dispatchMessage("fetch",{method:e,url:t})}' +
-    'async fetchJson(){return{body:null}}}}';
-}
-
 function reactModule() {
   return 'Vlts(e,t){var n=Symbol.for("react.transitional.element");t.createElement=function(e,t){return{type:e,props:t}};t.useState=function(e){return[e,()=>{}]};t.useId=function(){return"id"};t.version="19.2.7"}';
 }
 
 const SETTINGS_CHUNKS = {
   "727403.97d7d53b0c.js": () => rspackChunk(727403, 'zd8w(e,t,n){e.exports=n("Vlts")}', reactModule()),
-  "async/24191.7b05d5cf83.js": () => rspackChunk(24191, "odKs(e,t,n){t.A=1}", codexRequestModule()),
+  "async/24191.7b05d5cf83.js": () => rspackChunk(24191, "odKs(e,t,n){t.A=1}"),
   "async/107421.74436fcebb.js": () => rspackChunk(107421, navigationLabelModule(), sectionTitleModule()),
   "async/124801.fe71f64eb7.js": () => rspackChunk(124801, navigationLabelModule("Y6nA", "r"), sectionTitleModule("QyE3", "l", "o")),
   "async/500349.e309564b08.js": () => rspackChunk(500349, navigationLabelModule("Y6nA", "p")),
@@ -538,46 +530,44 @@ test("agent-workspace declarative staging copies skill and prelaunch hook into t
   });
 });
 
-test("main bridge answers its own fetch methods in the view-message route and forwards others", async () => {
+test("main bridge answers its own view-message requests and leaves upstream messages alone", async () => {
   const values = new Map([[SETTINGS_COMMAND_KEY, "/opt/agent-workspace-linux"]]);
-  const { host, forwarded, responses } = buildBridgeHarness({ globalState: values });
+  const { host, responses } = buildBridgeHarness({ globalState: values });
   const webContents = { id: 7 };
-  await host.handleMessage(webContents, {
-    type: "fetch",
-    requestId: "r1",
-    url: `/${GLOBAL_STATE_GET_METHOD}`,
-    body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }),
+  const request = (requestId, method, params) => host.handleMessage(webContents, {
+    type: REQUEST_TYPE, requestId, method, body: JSON.stringify(params),
   });
-  await host.handleMessage(webContents, {
-    type: "fetch",
-    requestId: "r2",
-    url: `/${GLOBAL_STATE_GET_METHOD}`,
-    body: JSON.stringify({ key: "other-feature-key" }),
-  });
-  await host.handleMessage(webContents, { type: "fetch", requestId: "r3", url: "/codex/dictation-stream-connect-info" });
-  await host.handleMessage(webContents, { type: "fetch", requestId: "r4", url: "/get-global-state", body: "{}" });
-  assert.deepEqual(forwarded, ["/codex/dictation-stream-connect-info", "/get-global-state"]);
-  assert.deepEqual(JSON.parse(JSON.stringify(responses)), [
+  await request("r1", GLOBAL_STATE_GET_METHOD, { key: SETTINGS_COMMAND_KEY });
+  await request("r2", GLOBAL_STATE_GET_METHOD, { key: "other-feature-key" });
+  await request("r3", "get-global-state", {});
+  await request("r4", "constructor", {});
+  await host.handleMessage(webContents, { type: REQUEST_TYPE, requestId: "r5", method: GLOBAL_STATE_GET_METHOD, body: "{" });
+  await host.handleMessage(webContents, { type: "view-focused", requestId: "r6", method: GLOBAL_STATE_GET_METHOD, body: "{}" });
+  await assert.rejects(host.handleMessage(webContents, { type: "mcp-request", requestId: "r7" }), /not implemented in Electron/);
+  const plain = JSON.parse(JSON.stringify(responses));
+  assert.deepEqual(plain.slice(0, 2), [
     {
       webContents: { id: 7 },
       message: {
-        type: "fetch-response", responseType: "success", requestId: "r1", status: 200,
-        headers: { "content-type": "application/json" },
+        type: RESPONSE_TYPE, requestId: "r1", responseType: "success",
         bodyJsonString: JSON.stringify({ value: "/opt/agent-workspace-linux" }),
       },
     },
     {
       webContents: { id: 7 },
-      message: { type: "fetch-response", responseType: "error", requestId: "r2", status: 500, error: "Unsupported global-state key" },
+      message: { type: RESPONSE_TYPE, requestId: "r2", responseType: "error", error: "Unsupported global-state key" },
     },
   ]);
+  assert.deepEqual(plain.slice(2).map(({ message }) => [message.requestId, message.responseType]), [["r3", "error"], ["r4", "error"], ["r5", "error"]]);
+  assert.match(plain[2].message.error, /Unsupported agent workspace request/);
+  assert.match(plain[3].message.error, /Unsupported agent workspace request/);
 });
 
-test("main bridge route is placed in the view-message fetch case with chunk-scope helpers", () => {
+test("main bridge route is the first case of the view-message switch with chunk-scope helpers", () => {
   const patched = applyAgentWorkspaceMainBridgePatch(syntheticMainBundle());
   assert.match(
     patched,
-    /case"fetch":\/\*codex-linux-agent-workspace-route\*\/if\(await codexLinuxAgentWorkspaceFetch\.call\(this,t,codexLinuxMessage=>this\.chunkedMessageSender\.sendInlineMessageForView\(e,codexLinuxMessage\)\)\)break;await this\.fetchWrapper\.handleRequest\(e,t\);break;/,
+    /async handleMessage\(e,t\)\{switch\(t\.type\)\{\/\*codex-linux-agent-workspace-route\*\/case"codex-linux-agent-workspace-request":await codexLinuxAgentWorkspaceRequest\.call\(this,t,codexLinuxMessage=>this\.chunkedMessageSender\.sendInlineMessageForView\(e,codexLinuxMessage\)\);break;case"log-message":/,
   );
   assert.match(
     patched,
@@ -587,33 +577,48 @@ test("main bridge route is placed in the view-message fetch case with chunk-scop
   assert.doesNotThrow(() => new vm.Script(patched));
   assert.equal(applyAgentWorkspaceMainBridgePatch(patched), patched);
 
-  // Other marked Linux routes may already sit in front of the forward.
-  const routed = syntheticMainBundle().replace('case"fetch":', 'case"fetch":/*codex-linux-other-route*/if(t.url==="x")break;');
-  assert.match(applyAgentWorkspaceMainBridgePatch(routed), /case"fetch":\/\*codex-linux-agent-workspace-route\*\/.*\/\*codex-linux-other-route\*\//);
+  // Other marked Linux routes may already sit at the switch head.
+  const routed = syntheticMainBundle().replace("switch(t.type){", 'switch(t.type){/*codex-linux-other-route*/case"x":break;');
+  assert.match(applyAgentWorkspaceMainBridgePatch(routed), /switch\(t\.type\)\{\/\*codex-linux-agent-workspace-route\*\/.*\/\*codex-linux-other-route\*\//);
 
+  const head = "async handleMessage(e,t){switch(t.type){";
   for (const drift of [
-    syntheticMainBundle().replace('case"cancel-fetch":', 'case"other":'),
+    syntheticMainBundle().replace('case"show-settings":', 'case"other":'),
     syntheticMainBundle().replace("chunkedMessageSender;", ""),
-    syntheticMainBundle().replace('case"fetch":', 'case"fetch":log(t);'),
-    syntheticMainBundle() + 'class Other{fetchWrapper;globalState;chunkedMessageSender;async handleMessage(e,t){switch(t.type){case"fetch":await this.fetchWrapper.handleRequest(e,t);break;case"cancel-fetch":}}}',
+    syntheticMainBundle().replace("appServerConnectionRegistry;", ""),
+    syntheticMainBundle().replace(head, "async handleMessage(e,t){switch(t.kind){"),
+    syntheticMainBundle().replace(head, "async handleMessage(e,t){switch(e.mode){}switch(t.type){"),
+    syntheticMainBundle().replace(head, `${head}case"${REQUEST_TYPE}":break;`),
+    syntheticMainBundle() + 'class Other{chunkedMessageSender;appServerConnectionRegistry;globalState;async handleMessage(e,t){switch(t.type){case"ready":case"show-settings":case"view-focused":}}}',
   ]) {
     const { value, warnings } = captureWarns(() => applyAgentWorkspaceMainBridgePatch(drift));
     assert.equal(value, drift);
-    assert.match(warnings.join("\n"), /Could not find the main-process fetch message route/);
+    assert.match(warnings.join("\n"), /Could not find the main-process view-message route/);
+  }
+
+  // A moved or duplicated route is stale, not silently accepted.
+  const route = patched.slice(patched.indexOf("/*codex-linux-agent-workspace-route*/"), patched.indexOf('case"log-message":'));
+  for (const stale of [
+    patched.replace(route, "").replace('case"view-focused":break;', `case"view-focused":break;}switch(t.type){${route}`),
+    patched.replace(route, `${route}${route.replace("/*codex-linux-agent-workspace-route*/", "")}`),
+  ]) {
+    const { value, warnings } = captureWarns(() => applyAgentWorkspaceMainBridgePatch(stale));
+    assert.equal(value, stale);
+    assert.match(warnings.join("\n"), /Found incomplete or stale agent workspace main bridge/);
   }
 });
 
 test("main bridge route composes with other Linux routes and handler helpers in either order", async () => {
-  // start-minimized-to-tray shape: a marked route directly before the forward.
-  const trayRoute = '/*codex-linux-start-minimized-to-tray-route*/if("vscode://codex/codex-linux-start-minimized-to-tray"===t?.url){this.chunkedMessageSender.sendInlineMessageForView(e,{type:"fetch-response",responseType:"success",requestId:t.requestId,status:200,bodyJsonString:"{}"});break}';
-  const addTrayRoute = (source) => source.includes(trayRoute) ? source
-    : source.replace("await this.fetchWrapper.handleRequest(e,t);", `${trayRoute}await this.fetchWrapper.handleRequest(e,t);`);
   // account-switcher shape: a helper declaring its own class inside a handler
   // method, so the nearest "class " keyword no longer names the handler.
   const helper = "this.codexLinuxFixtureHelper??=(function(){class SwitcherError extends Error{}return SwitcherError})();";
   const addHelper = (source) => source.includes(helper) ? source
     : source.replace("async handleMessage(e,t){", `async handleMessage(e,t){${helper}`);
-  const others = (source) => addHelper(addTrayRoute(source));
+  // The start-minimized startup patch needs its full startup contract; only
+  // its view-message route is composed here, through a marked case.
+  const trayRoute = '/*codex-linux-start-minimized-to-tray-route*/case"codex-linux-start-minimized-to-tray-request":this.chunkedMessageSender.sendInlineMessageForView(e,{type:"codex-linux-start-minimized-to-tray-response",responseType:"success",requestId:t.requestId,bodyJsonString:"{}"});break;';
+  const addTray = (source) => source.includes(trayRoute) ? source : source.replace("switch(t.type){", `switch(t.type){${trayRoute}`);
+  const others = (source) => addHelper(addTray(source));
   for (const order of [[applyAgentWorkspaceMainBridgePatch, others], [others, applyAgentWorkspaceMainBridgePatch]]) {
     const apply = (source) => order.reduce((current, patch) => {
       const { value, warnings } = captureWarns(() => patch(current));
@@ -627,10 +632,10 @@ test("main bridge route composes with other Linux routes and handler helpers in 
     assert.doesNotThrow(() => new vm.Script(patched));
     const responses = [];
     const { ViewMessageHandler } = loadMainBundle(patched, { require, process: { platform: "linux", env: {} } });
-    const host = new ViewMessageHandler({ handleRequest: async () => assert.fail("forwarded") }, { get: () => "/opt/agent-workspace-linux" },
+    const host = new ViewMessageHandler({ get: () => "/opt/agent-workspace-linux" },
       { sendInlineMessageForView: (webContents, message) => responses.push(message) });
-    await host.handleMessage({ id: 1 }, { type: "fetch", requestId: "aw", url: `/${GLOBAL_STATE_GET_METHOD}`, body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }) });
-    await host.handleMessage({ id: 1 }, { type: "fetch", requestId: "tray", url: "vscode://codex/codex-linux-start-minimized-to-tray", body: "{}" });
+    await host.handleMessage({ id: 1 }, { type: REQUEST_TYPE, requestId: "aw", method: GLOBAL_STATE_GET_METHOD, body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }) });
+    await host.handleMessage({ id: 1 }, { type: "codex-linux-start-minimized-to-tray-request", requestId: "tray", body: "{}" });
     assert.deepEqual(responses.map(({ requestId, responseType }) => [requestId, responseType]), [["aw", "success"], ["tray", "success"]]);
   }
 });
@@ -713,7 +718,7 @@ test("main bridge patch adds an allowlisted linux-agent-workspace handler", () =
 
   const { value, warnings } = captureWarns(() => applyAgentWorkspaceMainBridgePatch("real bundle"));
   assert.equal(value, "real bundle");
-  assert.match(warnings.join("\n"), /Could not find the main-process fetch message route/);
+  assert.match(warnings.join("\n"), /Could not find the main-process view-message route/);
 });
 
 test("main bridge limits global-state access to agent workspace settings", async () => {
@@ -1203,6 +1208,64 @@ test("manual startup argv parser preserves explicit argv tokens", () => {
   assert.deepEqual(Array.from(context.__commandArgv('printf \"\" \"a b\"')), ["printf", "", "a b"]);
   assert.throws(() => context.__startupAppFromManual('"" --flag'), /program is required/);
   assert.throws(() => context.__commandArgv('firefox "unterminated'), /unterminated quote/);
+});
+
+function settingsClientHarness({ bridge = true } = {}) {
+  const listeners = [];
+  const sent = [];
+  const window = {
+    addEventListener: (type, listener) => { if (type === "message") listeners.push(listener); },
+    electronBridge: bridge ? { sendMessageFromView: async (payload) => { sent.push(payload); } } : undefined,
+  };
+  const context = vm.createContext({ window, Date: { now: () => 42 }, Promise, JSON, Error, Map });
+  context.globalThis = context;
+  vm.runInContext(buildSettingsVmSource(), context);
+  const deliver = (data) => listeners.forEach((listener) => listener({ data }));
+  return { post: context.codexLinuxAgentWorkspacePost, create: context.createAgentWorkspacesSettings, sent, listeners, deliver, window };
+}
+
+test("settings page client round-trips its own view messages through the patched main handler", async () => {
+  const values = new Map([[SETTINGS_COMMAND_KEY, "/opt/agent-workspace-linux"]]);
+  const { host } = buildBridgeHarness({ globalState: values });
+  const client = settingsClientHarness();
+  // Inline view messages reach the page as window message events.
+  host.chunkedMessageSender = { sendInlineMessageForView: (_webContents, message) => client.deliver(message) };
+  const pending = client.post(GLOBAL_STATE_GET_METHOD, { params: { key: SETTINGS_COMMAND_KEY } });
+  assert.equal(client.sent.length, 1);
+  const [payload] = client.sent;
+  assert.deepEqual({ ...payload, requestId: null }, {
+    type: REQUEST_TYPE, requestId: null, method: GLOBAL_STATE_GET_METHOD, body: JSON.stringify({ key: SETTINGS_COMMAND_KEY }),
+  });
+  client.deliver({ type: RESPONSE_TYPE, requestId: "other", responseType: "success", bodyJsonString: "1" });
+  client.deliver({ type: "fetch-response", requestId: payload.requestId, responseType: "success", bodyJsonString: "1" });
+  await host.handleMessage({ id: 1 }, payload);
+  assert.deepEqual({ ...(await pending) }, { value: "/opt/agent-workspace-linux" });
+
+  const rejected = client.post(GLOBAL_STATE_GET_METHOD, { params: { key: "other-feature-key" } });
+  await host.handleMessage({ id: 1 }, client.sent[1]);
+  await assert.rejects(rejected, /Unsupported global-state key/);
+  assert.equal(client.listeners.length, 1);
+
+  // Without an injected post function the page uses this client.
+  const settings = client.create({ React: { createElement: () => null } });
+  assert.equal(typeof settings, "function");
+});
+
+test("settings page client fails closed without a bridge, on send errors and on abort", async () => {
+  await assert.rejects(settingsClientHarness({ bridge: false }).post("linux-agent-workspace", { params: {} }), /bridge is unavailable/);
+
+  const failing = settingsClientHarness();
+  failing.window.electronBridge.sendMessageFromView = async () => { throw new Error("ipc closed"); };
+  await assert.rejects(failing.post("linux-agent-workspace", { params: {} }), /ipc closed/);
+
+  const client = settingsClientHarness();
+  const controller = new AbortController();
+  const pending = client.post("linux-agent-workspace", { params: { action: "status" }, signal: controller.signal });
+  controller.abort(new Error("left the page"));
+  await assert.rejects(pending, /left the page/);
+  client.deliver({ type: RESPONSE_TYPE, requestId: client.sent[0].requestId, responseType: "success", bodyJsonString: "{}" });
+  await assert.rejects(client.post("linux-agent-workspace", { params: {}, signal: controller.signal }), /left the page/);
+  assert.equal(client.sent.length, 1);
 });
 
 test("generated agent workspace settings module is valid ESM syntax", () => {
@@ -2264,33 +2327,16 @@ test("settings search dispatches every navigation section after Agent Workspaces
   }
 });
 
-test("shared transport and catalog chunk retains both patches on repeated builds", (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-shared-chunk-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const { assetsDir } = writeSyntheticExtractedApp(root);
-  const name = "async/24191.7b05d5cf83.js";
-  fs.writeFileSync(path.join(assetsDir, "async/91641.b7e1e9981c.js"), rspackChunk(91641, routeModule()));
-  fs.writeFileSync(path.join(assetsDir, name), rspackChunk(24191, codexRequestModule(), catalogItemsModule()));
-  for (let pass = 0; pass < 2; pass++) {
-    const result = patchAgentWorkspaceSettingsAssets(root);
-    assert.equal(result.matched, true);
-    const chunk = readAsset(assetsDir, name);
-    assert.ok(chunk.includes('t.startsWith("/linux-agent-workspace")'));
-    assert.ok(chunk.includes('{slug:"agent-workspaces"}'));
-    if (pass === 1) assert.equal(result.changed, 0);
-  }
-});
-
 test("settings asset patches add every rspack settings contract to each module copy", async (t) => {
   const tempApp = fs.mkdtempSync(path.join(os.tmpdir(), "codex-agent-workspace-settings-"));
   t.after(() => fs.rmSync(tempApp, { recursive: true, force: true }));
   const { assetsDir } = writeSyntheticExtractedApp(tempApp);
   const before = Object.fromEntries(Object.keys(SETTINGS_CHUNKS).map((name) => [name, readAsset(assetsDir, name)]));
 
-  assert.deepEqual(patchAgentWorkspaceSettingsAssets(tempApp), { matched: true, changed: 12 });
+  assert.deepEqual(patchAgentWorkspaceSettingsAssets(tempApp), { matched: true, changed: 11 });
   const after = Object.fromEntries(Object.keys(SETTINGS_CHUNKS).map((name) => [name, readAsset(assetsDir, name)]));
   assert.equal(after["727403.97d7d53b0c.js"], before["727403.97d7d53b0c.js"]);
-  assert.notEqual(after["async/24191.7b05d5cf83.js"], before["async/24191.7b05d5cf83.js"]);
+  assert.equal(after["async/24191.7b05d5cf83.js"], before["async/24191.7b05d5cf83.js"]);
   for (const name of Object.keys(SETTINGS_CHUNKS)) {
     const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { encoding: "utf8", input: after[name] });
     assert.equal(check.status, 0, `${name}: ${check.stderr}`);
@@ -2301,7 +2347,8 @@ test("settings asset patches add every rspack settings contract to each module c
     assert.match(after[name], label, name);
   }
   for (const name of ["async/107421.74436fcebb.js", "async/124801.fe71f64eb7.js"]) {
-    assert.match(after[name], /case"browser-use":case"local-environments":case"agent-workspaces":case"environments":case"mcp-settings":\{let e;return/, name);
+    assert.ok(after[name].includes('let g={"usage-code-review":'), name);
+    assert.ok(!after[name].includes('"agent-workspaces":{id:"settings.section.'), name);
   }
   for (const name of ["async/836862.3979df4eb9.js", "async/839193.c984fb13f2.js"]) {
     assert.match(after[name], /"local-environments","agent-workspaces","worktrees","environments"/);
@@ -2324,28 +2371,26 @@ test("settings asset patches add every rspack settings contract to each module c
   assert.equal(svg.height, 20);
   assert.equal(svg.children[0].d, "M1 1L2 2");
   assert.ok(after["async/91641.b7e1e9981c.js"].includes(
-    '"agent-workspaces":(0,i.e)(async()=>{let[{createAgentWorkspacesSettings:codexLinuxCreate}]=await Promise.all([import("../agent-workspaces-linux.js"),n.e(24191)]);' +
-      'return codexLinuxCreate({React:n("Vlts"),post:(codexLinuxMethod,{params:codexLinuxParams,signal:codexLinuxSignal,responsePriority:codexLinuxPriority}={})=>n("GDNt")._n.getInstance().post("/"+codexLinuxMethod,JSON.stringify(codexLinuxParams??{}),void 0,codexLinuxSignal,codexLinuxPriority).then(({body})=>body)})}),"general-settings":l,',
+    '"agent-workspaces":(0,i.e)(async()=>{let{createAgentWorkspacesSettings:codexLinuxCreate}=await import("../agent-workspaces-linux.js");' +
+      'return codexLinuxCreate({React:n("Vlts")})}),"general-settings":l,',
   ));
-  assert.match(after["async/24191.7b05d5cf83.js"], /"\/codex\/dictation-stream-connect-info"!==t&&!t\.startsWith\("\/linux-agent-workspace"\)/);
 
-  // The section title renders the patched navigation label through the
-  // module's own JSX runtime, exactly like local environments.
+  // The unpatched section title falls back to the patched navigation label,
+  // exactly like local environments.
   const jsx = (type, props) => ({ type, props });
   const labels = loadChunkModule(after["async/124801.fe71f64eb7.js"], "Y6nA", { PzR1: { zR: (entries) => entries } }).A;
-  const titles = loadChunkModule(after["async/124801.fe71f64eb7.js"], "QyE3", {
-    ABep: { jsx }, QosV: { c: () => [] }, Y6nA: { A: (slug) => labels[slug] },
-  }).A;
-  const title = titles({ slug: SETTINGS_SLUG });
-  assert.equal(title.props.slug, SETTINGS_SLUG);
-  assert.deepEqual(title.type(title.props), jsx("label", { label: {
+  const title = loadChunkModule(after["async/124801.fe71f64eb7.js"], "QyE3", {
+    ABep: { jsx }, Y6nA: { A: (slug) => labels[slug] },
+  }).A({ slug: SETTINGS_SLUG });
+  assert.deepEqual({ ...title.props }, {
     id: "settings.nav.agent-workspaces",
     defaultMessage: "Agent Workspaces",
     description: "Title for Agent Workspaces settings section",
-  } }));
-  assert.equal(loadChunkModule(before["async/124801.fe71f64eb7.js"], "QyE3", {
-    ABep: { jsx }, QosV: { c: () => [] }, Y6nA: { A: (slug) => labels[slug] },
-  }).A({ slug: SETTINGS_SLUG }), null);
+  });
+  const unpatchedLabels = loadChunkModule(before["async/124801.fe71f64eb7.js"], "Y6nA", { PzR1: { zR: (entries) => entries } }).A;
+  assert.deepEqual({ ...loadChunkModule(before["async/124801.fe71f64eb7.js"], "QyE3", {
+    ABep: { jsx }, Y6nA: { A: (slug) => unpatchedLabels[slug] },
+  }).A({ slug: SETTINGS_SLUG }).props }, {});
 
   // Visibility and host policy behave as for local environments.
   const visibility = loadChunkModule(after["async/61039.1021918763.js"], "Noba");
@@ -2355,22 +2400,15 @@ test("settings asset patches add every rspack settings contract to each module c
   assert.equal(visibility.policy[SETTINGS_SLUG], "codexLocal");
   assert.equal(loadChunkModule(before["async/61039.1021918763.js"], "Noba").selectedHost(false, { slug: SETTINGS_SLUG }).visible, false);
 
-  // The route loader passes the webview React and request function to the asset.
-  const posted = [];
+  // The route loader passes the webview React to the asset, which then uses
+  // its own view-message client.
   const React = { createElement: () => null };
   const imported = [];
-  const loadedChunks = [];
-  class RequestClient {
-    static instance = new RequestClient();
-    static getInstance() { return this.instance; }
-    post(...args) { posted.push(args); return Promise.resolve({ body: { ok: true } }); }
-  }
   const routes = loadChunkModule(
     after["async/91641.b7e1e9981c.js"].replace('import("../agent-workspaces-linux.js")', '__import("../agent-workspaces-linux.js")'),
     "n74t",
-    { v4LA: { e: (loader) => loader }, Vlts: React, GDNt: { _n: RequestClient } },
+    { v4LA: { e: (loader) => loader }, Vlts: React },
     {
-      __loadedChunks: loadedChunks,
       __import: async (specifier) => {
         imported.push(specifier);
         return { createAgentWorkspacesSettings: (dependencies) => ({ dependencies }) };
@@ -2379,11 +2417,7 @@ test("settings asset patches add every rspack settings contract to each module c
   ).Fu;
   const component = await routes[SETTINGS_SLUG]();
   assert.deepEqual(imported, ["../agent-workspaces-linux.js"]);
-  assert.deepEqual(loadedChunks, [24191]);
-  assert.equal(component.dependencies.React, React);
-  assert.deepEqual(await component.dependencies.post("linux-agent-workspace", { params: {} }), { ok: true });
-  assert.equal(posted.length, 1);
-  assert.deepEqual(posted[0].slice(0, 3), ["/linux-agent-workspace", "{}", undefined]);
+  assert.deepEqual(component.dependencies, { React });
   assert.ok(Object.keys(routes).indexOf(SETTINGS_SLUG) < Object.keys(routes).indexOf("general-settings"));
 
   assert.equal(readAsset(assetsDir, SETTINGS_ASSET), buildAgentWorkspaceSettingsSource());
@@ -2396,7 +2430,7 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
   const drifts = [
     ["async/61039.1021918763.js", (s) => s.replace(preload, '"hooks-settings","gateways","storage"'), /settings preload allowlist/],
     ["async/61039.1021918763.js", (s) => s.replace('"archived-chats"]', `"archived-chats",${preload}]`), /settings preload allowlist/],
-    ["async/124801.fe71f64eb7.js", (s) => s.replace("(e=(0,l.jsx)(o,{slug:n})", '(e=(0,l.jsx)(o,{slug:"account"})'), /settings section title group/],
+    ["async/124801.fe71f64eb7.js", (s) => s.replace("g[r]??(0,o.A)(r)", "g[r]"), /settings section title fallback/],
     ["async/91641.b7e1e9981c.js", (s) => s.replace(".GeneralSettings)", ".GeneralPreferences)"), /semantic owners \(route=0\)/],
     ["async/107421.74436fcebb.js", (s) => s.replace("};\n//#", `,${routeModule("Dup1")}};\n//#`), /semantic owners \(route=2\)/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"worktrees"]'), /settings navigation group/],
@@ -2409,7 +2443,6 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     ["async/61039.1021918763.js", (s) => s.replace(
       FIXTURE_ENVIRONMENTS_ICON, 'eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
     ), /settings icon descriptor/],
-    ["async/24191.7b05d5cf83.js", (s) => s.replace('subscribe("fetch-response"', 'subscribe("fetch-result"'), /webview fetch transport/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"local-environments","agent-workspaces","worktrees"]'), /navigation is partially patched/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>load()'), /settings search registry/],
@@ -2490,7 +2523,7 @@ test("agent-workspace feature participates in ASAR patching and reports", () => 
   });
 });
 
-test("signed official app exposes one main fetch route and every settings contract", {
+test("signed official app exposes one main view-message route and every settings contract", {
   skip: process.env.CODEX_SIGNED_EXTRACTED_APP ? false : "CODEX_SIGNED_EXTRACTED_APP is not set",
 }, () => {
   const appDir = process.env.CODEX_SIGNED_EXTRACTED_APP;
@@ -2500,11 +2533,16 @@ test("signed official app exposes one main fetch route and every settings contra
     return captureWarns(() => applyAgentWorkspaceMainBridgePatch(source)).value !== source;
   });
   assert.equal(routed.length, 1);
-  const { patches, request } = collectAgentWorkspaceSettingsPatches(appDir);
-  assert.equal(typeof request.moduleId, "string");
+  const [name] = routed;
+  const patched = applyAgentWorkspaceMainBridgePatch(fs.readFileSync(path.join(buildDir, name), "utf8"));
+  assert.match(patched, /async handleMessage\(([\w$]+),([\w$]+)\)\{switch\(\2\.type\)\{\/\*codex-linux-agent-workspace-route\*\/case"codex-linux-agent-workspace-request":/);
+  assert.doesNotThrow(() => new vm.Script(patched, { filename: name }));
+  assert.equal(captureWarns(() => applyAgentWorkspaceMainBridgePatch(patched)).value, patched);
+  const { patches } = collectAgentWorkspaceSettingsPatches(appDir);
   assert.ok(patches.length >= 9);
-  const route = patches.map(({ patchedSource }) => patchedSource).find((source) => source.includes("createAgentWorkspacesSettings"));
-  assert.match(route, new RegExp(`\\.e\\(${request.chunkId}\\)`));
+  const routes = patches.map(({ patchedSource }) => patchedSource).filter((source) => source.includes("createAgentWorkspacesSettings"));
+  assert.equal(routes.length, 1);
+  assert.match(routes[0], /"agent-workspaces":[\w$.(),]+\(async\(\)=>\{let\{createAgentWorkspacesSettings:codexLinuxCreate\}=await import\("\.\.\/agent-workspaces-linux\.js"\);return codexLinuxCreate\(\{React:[\w$]+\("[^"]+"\)\}\)\}\),/);
   const searchPatches = patches.filter(({ currentSource }) =>
     currentSource.includes('"parental-controls-settings-search-module"'),
   );

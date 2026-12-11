@@ -115,10 +115,14 @@ function analyzeCompiledCopilotReasoningEffortUiContract(source) {
   const modelExpression =
     `${JS_IDENT}\\?\\.find\\(${JS_IDENT}=>\\{let\\{model:${JS_IDENT}\\}=${JS_IDENT};` +
     `return ${JS_IDENT}\\.model===${JS_IDENT}\\}\\)\\?\\.disabledReason!=null`;
+  // The composer reads the auth method once (`nA=nu?.authMethod`) and the
+  // effort gate compares it directly (`t_="copilot"===nA||...`).
   const cleanMatches = findAllMatches(source, new RegExp(
-    `(?<disabled>${JS_IDENT})=(?<host>${JS_IDENT})\\?\\.authMethod==="copilot"\\|\\|` +
+    `(?<disabled>${JS_IDENT})="copilot"===(?<auth>${JS_IDENT})\\|\\|` +
       `(?<modelExpression>${modelExpression})`,
-  ));
+  )).filter((match) => new RegExp(
+    `(?:[,;]|let )${escapeRegExp(match.groups.auth)}=${JS_IDENT}\\?\\.authMethod[,;]`,
+  ).test(source.slice(Math.max(0, match.index - 10_000), match.index)));
   const patchedMatches = findAllMatches(source, new RegExp(
     `(?<disabled>${JS_IDENT})=/\\*${COMPILED_UI_MARKER}\\*/(?<modelExpression>${modelExpression})`,
   ));

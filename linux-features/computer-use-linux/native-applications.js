@@ -3,7 +3,7 @@
 const MARKER = "/* linux-native-applications */";
 // The desktop-services factory owns one inline native metadata provider and
 // publishes that same binding to the fetch handler.
-const FACTORY = /(?<binding>[A-Za-z_$][\w$]*)=function\(\)\{(?<patched>\/\* linux-native-applications \*\/if\("linux"===process\.platform\)return codexLinuxNativeApplications\(\);)?(?<original>if\("darwin"===process\.platform\|\|"win32"===process\.platform\)return\{getByBundleId:async (?<id>[\w$]+)=>await [\w$]+\(\k<id>\)\?\?await (?:\(0,[\w$.]+\)|[\w$.]+)\(\k<id>\),list:[\w$.]+,getIcon:async\(\{appPath:(?<app>[\w$]+),size:(?<size>[\w$]+)\}\)=>"medium"===\k<size>\?\{iconSmall:null,iconMedium:await [\w$]+\(\k<app>\)\}:\{iconSmall:await [\w$]+\(\k<app>\)\}\})\}\(\)/g;
+const FACTORY = /(?<binding>[A-Za-z_$][\w$]*)=function\(\)\{(?<patched>\/\* linux-native-applications \*\/if\("linux"===process\.platform\)return codexLinuxNativeApplications\(\);)?(?<original>if\("darwin"===process\.platform\|\|"win32"===process\.platform\)return\{getByBundleId:async (?<id>[\w$]+)=>await (?:\(0,[\w$.]+\)|[\w$.]+)\(\k<id>\)\?\?await (?:\(0,[\w$.]+\)|[\w$.]+)\(\k<id>\),list:[\w$.]+,getIcon:async\(\{appPath:(?<app>[\w$]+),size:(?<size>[\w$]+)\}\)=>"medium"===\k<size>\?\{iconSmall:null,iconMedium:await [\w$]+\(\k<app>\)\}:\{iconSmall:await [\w$]+\(\k<app>\)\}\})\}\(\)/g;
 // Chunk files are CommonJS modules, so the injected runtime uses Node's require.
 const DEPENDENCIES = {
   childProcessVar: "codexLinuxNativeApplicationsChildProcess",

@@ -78,13 +78,15 @@ using the same JavaScript patch for X11 and Wayland. Desktop-shell behavior
 still needs session-specific runtime verification. The preferences are saved
 in the active app profile's global state under
 `codex-linux-start-minimized-to-tray` and
-`codex-linux-start-minimized-to-tray-only-on-boot`. The official main process
-no longer serves generic `vscode://codex/` webview requests, so the feature
-answers one owned request URL in the upstream view-message handler, before its
-fetch forwarding, and accepts only these two keys. The settings rows are
-declared inside the rspack module that owns the native General menu-bar row,
-reuse its row, switch, locale and platform bindings, and send their requests
-through the upstream view-message bridge. The row labels and descriptions are
+`codex-linux-start-minimized-to-tray-only-on-boot`. Webview HTTP requests
+now go through the official per-window HTTP fetch service, which serves only
+network and dictation requests, so the feature owns one private view message
+(`codex-linux-start-minimized-to-tray-request`): a marked case at the head of
+the upstream view-message handler's message switch answers it with an inline
+`codex-linux-start-minimized-to-tray-response` message and accepts only these
+two keys. The settings rows are declared inside the rspack module that owns
+the native General menu-bar row, reuse its row, switch, locale and platform
+bindings, and send their requests through the upstream view-message bridge. The row labels and descriptions are
 added to every locale catalog named by the webview's locale loader.
 They are shared with other launches using that profile;
 `community-profile-isolation` gives the Community app a separate profile.

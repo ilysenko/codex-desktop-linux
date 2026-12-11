@@ -48,11 +48,17 @@ function recipe(id, pattern, replacement, assetNeedles, validate = () => true) {
   };
 }
 
+// The item classifier first drops hidden event types (a shared set that
+// includes "reasoning") and then promotes the shared standalone set:
+// `c:function(e,{dynamicToolCallRenderer:t,...}={}){if((0,o.QY)(e))return null;
+// if((0,o.Lp)(e))return u(e,"standalone");switch(e.type){...`. Reasoning is
+// promoted ahead of the hidden-type check while the setting is on.
 const standalone = recipe(
   "standalone",
-  String.raw`(?<prefix>case"worktree-init":return (?<wrap>${ident})\((?<item>${ident}),"standalone"\);case"reasoning":)(?:if\(${enabledPattern}\)return \k<wrap>\(\k<item>,"standalone"\);${escape(marker("standalone"))})?(?<suffix>case"[\w-]+":)`,
-  ({ prefix, wrap, item, suffix }) => `${prefix}if(${enabled})return ${wrap}(${item},"standalone");${marker("standalone")}${suffix}`,
-  ['case"worktree-init":return ', '"standalone");case"reasoning":'],
+  String.raw`(?<prefix>function\((?<item>${ident}),\{dynamicToolCallRenderer:${ident},includeGeneratedImages:${ident}=!1,mcpServerStatuses:${ident}\}=\{\}\)\{)(?:if\(${enabledPattern}&&"reasoning"===\k<item>\.type\)return (?<patchedWrap>${ident})\(\k<item>,"standalone"\);${escape(marker("standalone"))})?(?<suffix>if\(\(0,${ident}\.${ident}\)\(\k<item>\)\)return null;if\(\(0,${ident}\.${ident}\)\(\k<item>\)\)return (?<wrap>${ident})\(\k<item>,"standalone"\);switch\(\k<item>\.type\)\{)`,
+  ({ prefix, item, wrap, suffix }) => `${prefix}if(${enabled}&&"reasoning"===${item}.type)return ${wrap}(${item},"standalone");${marker("standalone")}${suffix}`,
+  ["dynamicToolCallRenderer:", 'return null;if((0,', '"standalone");switch('],
+  ({ patchedWrap, wrap }) => patchedWrap == null || patchedWrap === wrap,
 );
 
 const persistent = recipe(

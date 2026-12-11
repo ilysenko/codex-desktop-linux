@@ -62,7 +62,7 @@ function appPageFixture() {
 function featureSyncFixture() {
   return [
     'function sync(){let u=(0,ed.Zj)("2425897452"),m=(0,ed.Zj)("2716206584");',
-    't0.O1.dispatchMessage("electron-desktop-features-changed",{ambientSuggestions:u&&"enabled"===m.status,appshotsEnabled:m})}',
+    '(0,nI.r)(t0.appServices?.desktopApplication?.setFeatures({ambientSuggestions:u&&"enabled"===m.status,appshotsEnabled:m}))}',
   ].join("");
 }
 

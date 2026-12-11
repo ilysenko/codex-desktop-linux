@@ -129,14 +129,13 @@ cleanup, by design.
 
 Raises the official app's hard-coded UI font-size maximum from 16 px. The same
 upstream limit feeds both the numeric input and the persisted-setting schema.
-That registry is compiled into two rspack async webview chunks (one as a limits
-object, one as module-local constants) and into seven main-process bundles
-under `.vite/build` (the `early-bootstrap.js` entry, two `app-server-host`
-chunks, and the chat-search, runtime-probe, sqlite-writer and thread-catalog
+That registry is compiled into one rspack async webview chunk (as a limits
+object) and into four main-process bundles under `.vite/build` (the
+`early-bootstrap.js` entry and the chat-search, runtime-probe and sqlite-writer
 workers), each as module-local constants bound to the
 `sansFontSize`/`codeFontSize` schemas. Chunk names identify nothing, so every
 main-process and webview script, including `webview/assets/async/`, is scanned
-by content. The patch requires and updates all nine copies atomically instead
+by content. The patch requires and updates all five copies atomically instead
 of bypassing only the visible control. Code font sizing is unchanged.
 
 This tweak is independently disabled by default. Its default extended maximum

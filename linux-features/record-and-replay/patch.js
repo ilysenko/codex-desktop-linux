@@ -3,7 +3,10 @@
 const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 
 const RECORD_REPLAY_PLUGIN_NAME = "record-and-replay";
-const HUD_RUNTIME_VERSION = 6;
+const HUD_RUNTIME_VERSION = 7;
+// Linux-owned view messages served by the chronicle-skysight window message route.
+const BRIDGE_REQUEST_TYPE = "codex-linux-bridge-request";
+const BRIDGE_RESPONSE_TYPE = "codex-linux-bridge-response";
 const RECORD_REPLAY_MODULE_EXPRESSIONS = Object.freeze({
   childProcessVar: 'require("node:child_process")',
   fsVar: 'require("node:fs")',
@@ -203,7 +206,7 @@ function recordReplayHelperSource({ fsVar, pathVar }) {
 }
 
 // chronicle-skysight (a required feature) owns the module-scope Linux bridge
-// handler registry and the desktop fetch route that serves it. Record & Replay
+// handler registry and the desktop window message route that serves it. Record & Replay
 // registers its handlers right after that registry declaration.
 const CHRONICLE_BRIDGE_HANDLERS_NAME = "codexLinuxChronicleBridgeHandlers";
 const CHRONICLE_BRIDGE_HANDLERS_END_MARKER = "/*codex-linux-chronicle-bridge-handlers-end*/";
@@ -269,10 +272,10 @@ function recordReplayHudRuntimeSource() {
     `if(globalThis.codexLinuxRecordReplayHudVersion===VERSION)return;`,
     `globalThis.codexLinuxRecordReplayHudVersion=VERSION;`,
     `let seq=0,pending=new Map,hud=null,timer=null,lastStatus=null,stopping=false,canceling=false,capturedTranscripts=new Set,pendingTranscripts=[],desktopSnapshotInFlight=false,lastDesktopSnapshotAt=0;`,
-    `function onMessage(e){let t=e?.data;if(!t||typeof t!=="object"||t.type!=="fetch-response")return;let n=pending.get(t.requestId);if(!n)return;pending.delete(t.requestId);clearTimeout(n.timer);if(t.responseType==="success"){let e=null;try{e=t.bodyJsonString?JSON.parse(t.bodyJsonString):null}catch{}n.resolve(e)}else n.reject(Error(t.error||"fetch failed"))}`,
+    `function onMessage(e){let t=e?.data;if(!t||typeof t!=="object"||t.type!=="${BRIDGE_RESPONSE_TYPE}")return;let n=pending.get(t.requestId);if(!n)return;pending.delete(t.requestId);clearTimeout(n.timer);if(t.responseType==="success"){let e=null;try{e=t.bodyJsonString?JSON.parse(t.bodyJsonString):null}catch{}n.resolve(e)}else n.reject(Error(t.error||"fetch failed"))}`,
     `window.addEventListener("message",onMessage);`,
-    `function dispatch(payload){let bridge=window.electronBridge,event=new CustomEvent("codex-message-from-view",{detail:payload});if(bridge?.sendMessageFromView){event.__codexForwardedViaBridge=!0;bridge.sendMessageFromView(payload).catch(()=>{})}window.dispatchEvent(event)}`,
-    `function post(method,params,timeoutMs=4000){let requestId="codex-linux-record-replay-"+ ++seq;let payload={type:"fetch",hostId:"local",requestId,method:"POST",url:"vscode://codex/"+method,body:JSON.stringify(params??{})};return new Promise((resolve,reject)=>{let timer=setTimeout(()=>{pending.delete(requestId);reject(Error("timeout"))},timeoutMs);pending.set(requestId,{resolve,reject,timer});dispatch(payload)})}`,
+    `function dispatch(payload){let bridge=window.electronBridge;if(typeof bridge?.sendMessageFromView!=="function")throw Error("Linux bridge unavailable");Promise.resolve(bridge.sendMessageFromView(payload)).catch(()=>{})}`,
+    `function post(method,params,timeoutMs=4000){let requestId="codex-linux-record-replay-"+ ++seq;let payload={type:"${BRIDGE_REQUEST_TYPE}",requestId,url:"vscode://codex/"+method,body:JSON.stringify(params??{})};return new Promise((resolve,reject)=>{let timer=setTimeout(()=>{pending.delete(requestId);reject(Error("timeout"))},timeoutMs);pending.set(requestId,{resolve,reject,timer});try{dispatch(payload)}catch(e){pending.delete(requestId);clearTimeout(timer);reject(e)}})}`,
     `function installStyle(){if(document.getElementById("codex-linux-record-replay-hud-style"))return;let s=document.createElement("style");s.id="codex-linux-record-replay-hud-style";s.textContent=".codex-linux-record-replay-hud{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:2147483002;height:42px;min-width:166px;display:none;align-items:center;gap:10px;padding:0 8px 0 12px;border-radius:14px;background:rgba(49,49,52,.94);border:1px solid rgba(255,255,255,.08);box-shadow:0 14px 34px rgba(0,0,0,.26);color:#f4f4f5;font:600 12px/1 ui-sans-serif,-apple-system,BlinkMacSystemFont,\\"Segoe UI\\",sans-serif;pointer-events:auto;-webkit-app-region:no-drag;backdrop-filter:blur(16px)}.codex-linux-record-replay-hud[data-active=\\"true\\"]{display:flex}.codex-linux-record-replay-dot{width:14px;height:14px;border-radius:999px;border:2px solid rgba(239,82,72,.62);position:relative;box-sizing:border-box}.codex-linux-record-replay-dot::after{content:\\"\\";position:absolute;inset:2px;border-radius:999px;background:#ef4444}.codex-linux-record-replay-time{min-width:29px;color:#ef4444;font-variant-numeric:tabular-nums}.codex-linux-record-replay-btn{width:28px;height:30px;display:inline-flex;align-items:center;justify-content:center;border:0;border-left:1px solid rgba(255,255,255,.08);border-radius:0;background:transparent;color:#d4d4d8;cursor:pointer}.codex-linux-record-replay-btn:hover{color:#fff;background:rgba(255,255,255,.06);border-radius:8px}.codex-linux-record-replay-btn:disabled{opacity:.6;cursor:default}.codex-linux-record-replay-btn svg{width:16px;height:16px}.codex-linux-record-replay-grip{width:18px;height:30px;display:inline-flex;align-items:center;justify-content:center;border-left:1px solid rgba(255,255,255,.08);color:#a1a1aa}.codex-linux-record-replay-grip::before{content:\\"\\";width:3px;height:18px;border-radius:999px;background:linear-gradient(to bottom,#a1a1aa 0 2px,transparent 2px 5px,#a1a1aa 5px 7px,transparent 7px 10px,#a1a1aa 10px 12px,transparent 12px 15px,#a1a1aa 15px 17px)}";document.head?.appendChild?.(s)}`,
     `function ensureHud(){if(hud&&document.contains(hud))return hud;installStyle();let root=document.createElement("div");root.id="codex-linux-record-replay-hud";root.className="codex-linux-record-replay-hud";root.setAttribute("role","status");root.setAttribute("aria-live","polite");root.innerHTML='<span class="codex-linux-record-replay-dot" aria-hidden="true"></span><span class="codex-linux-record-replay-time">0:00</span><button type="button" class="codex-linux-record-replay-btn codex-linux-record-replay-finish" title="Finish recording" aria-label="Finish Record & Replay recording"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1"></rect></svg></button><button type="button" class="codex-linux-record-replay-btn codex-linux-record-replay-discard" title="Discard recording" aria-label="Discard Record & Replay recording"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M5 6l1 15h12l1-15"></path></svg></button><span class="codex-linux-record-replay-grip" aria-hidden="true"></span>';root.querySelector(".codex-linux-record-replay-finish")?.addEventListener("click",finishRecording);root.querySelector(".codex-linux-record-replay-discard")?.addEventListener("click",discardRecording);(document.body||document.documentElement).appendChild(root);hud=root;return root}`,
     `function findComposer(){let anchors=document.querySelectorAll?.("[data-composer-attachments-row],textarea,[contenteditable='true'],[data-above-composer-portal],[data-above-composer-queue-portal]")??[];for(let i=anchors.length-1;i>=0;i--){let a=anchors[i],t=a.closest?.("form,[data-composer-overlay-floating-ui],[class*='composer']")||a.parentElement;if(t&&document.body?.contains?.(t)&&t.getBoundingClientRect)return t}return null}`,
@@ -314,10 +317,15 @@ function recordReplayTranscriptCaptureExpression(transcriptVar, actionVar) {
   return `(globalThis.codexLinuxRecordReplayCaptureTranscript?.(${transcriptVar},${actionVar})??((globalThis.codexLinuxRecordReplayPendingTranscripts??=[]).push({transcript:${transcriptVar},action:${actionVar},queuedAt:Date.now()}),!1))`;
 }
 
-function recordReplayActiveSpeechContextExpression(dispatchVar, transcriptVar) {
-  return `(()=>{let t=String(${transcriptVar}??"").trim();if(t.length>0){let n="codex-linux-record-replay-global-dictation-"+Date.now()+"-"+Math.random().toString(36).slice(2);${dispatchVar}.dispatchMessage("fetch",{hostId:"local",requestId:n,method:"POST",url:"vscode://codex/linux-record-replay-speech-context-active",body:JSON.stringify({transcript:t,source:"codex-global-dictation"})})}})()`;
+// Fire-and-forget: the global dictation window posts the transcript to the
+// active Record & Replay session through the Linux bridge view message.
+function recordReplayActiveSpeechContextExpression(transcriptVar) {
+  return `(()=>{let codexLinuxRecordReplayText=String(${transcriptVar}??"").trim();if(codexLinuxRecordReplayText.length===0)return;let codexLinuxRecordReplayBridge=globalThis.electronBridge;if(typeof codexLinuxRecordReplayBridge?.sendMessageFromView!=="function")return;try{Promise.resolve(codexLinuxRecordReplayBridge.sendMessageFromView({type:"${BRIDGE_REQUEST_TYPE}",requestId:"codex-linux-record-replay-global-dictation-"+Date.now()+"-"+Math.random().toString(36).slice(2),url:"vscode://codex/linux-record-replay-speech-context-active",body:JSON.stringify({transcript:codexLinuxRecordReplayText,source:"codex-global-dictation"})})).catch(()=>{})}catch{}})()`;
 }
 
+// Composer dictation records history through the typed global dictation app
+// service, then marks `transcript_dispatched` before the send/insert branch.
+const COMPOSER_HISTORY_NEEDLE = ".globalDictation?.recordHistory(";
 
 function recordReplayCurrentChatGptBlocks(source) {
   const id = String.raw`[A-Za-z_$][\w$]*`;
@@ -331,7 +339,7 @@ function recordReplayCurrentChatGptBlocks(source) {
     const closeBrace = findMatchingBrace(source, openBrace);
     if (closeBrace === -1) continue;
     const text = source.slice(start.index, closeBrace + 1);
-    if (countOccurrences(text, "global-dictation-record-history-item") !== 1 ||
+    if (countOccurrences(text, COMPOSER_HISTORY_NEEDLE) !== 1 ||
         countOccurrences(text, "transcript_dispatched") !== 1) continue;
     const actionMatches = [...text.matchAll(new RegExp(String.raw`else if\("send"===(?<actionContext>${id})\.action\)`, "g"))];
     if (actionMatches.length !== 1) continue;
@@ -396,7 +404,7 @@ function applyRecordReplayDictationTranscriptPatch(currentSource) {
     return currentSource;
   }
   if (state.kind === "partial" &&
-      !currentSource.includes("global-dictation-record-history-item") &&
+      !currentSource.includes(COMPOSER_HISTORY_NEEDLE) &&
       !currentSource.includes("codexLinuxRecordReplayCaptureTranscript")) {
     return currentSource;
   }
@@ -423,38 +431,54 @@ function hasRecordReplayDictationTranscriptContract(source) {
   return ["current", "patched"].includes(state.kind);
 }
 
-function recordReplayCompiledGlobalDictationPattern() {
+// Global dictation completes through the typed app service inside an
+// explicit-resource-management block on the success (non-recovery) branch,
+// then marks `transcript_dispatched` after that branch.
+const GLOBAL_DICTATION_NEEDLE = ".globalDictation?.complete({sessionId:";
+const GLOBAL_DICTATION_MARKER = "codex-linux-record-replay-global-dictation";
+
+function recordReplayGlobalDictationPattern(patched) {
   const id = String.raw`[A-Za-z_$][\w$]*`;
+  const capture = patched
+    ? String.raw`\(\(\)=>\{let codexLinuxRecordReplayText=String\((?<capturedTranscript>${id})\?\?""\)\.trim\(\);[^\n]{0,900}?\}\)\(\);`
+    : "";
   return new RegExp(
-    String.raw`(?<![\w$.])(?<dispatch>${id}(?:\.${id})*)\.dispatchMessage\("global-dictation-completed",\{sessionId:(?<session>${id})\.sessionId,text:(?<transcript>${id})\}\),(?<suffix>\k<session>\.analytics\.performance\.mark\("transcript_dispatched"\))`,
-    "",
+    String.raw`else\{(?<capture>${capture})let (?<scope>${id})=\{stack:\[\],error:void 0,hasError:!1\};try\{\(0,${id}\.${id}\)\(\k<scope>,${id}(?:\.${id})*\.globalDictation\?\.complete\(\{sessionId:(?<session>${id})\.sessionId,text:(?<transcript>${id})\}\),!1\)\}catch\((?<error>${id})\)\{\k<scope>\.error=\k<error>,\k<scope>\.hasError=!0\}finally\{\(0,${id}\.${id}\)\(\k<scope>\)\}\}\k<session>\.analytics\.performance\.mark\("transcript_dispatched"\)`,
+    "g",
   );
+}
+
+function recordReplayGlobalDictationState(source) {
+  const current = [...source.matchAll(recordReplayGlobalDictationPattern(false))];
+  const patched = [...source.matchAll(recordReplayGlobalDictationPattern(true))].filter(({ groups }) =>
+    groups.capturedTranscript === groups.transcript
+    && groups.capture === `${recordReplayActiveSpeechContextExpression(groups.transcript)};`);
+  const markerCount = countOccurrences(source, GLOBAL_DICTATION_MARKER);
+  if (current.length === 1 && patched.length === 0 && markerCount === 0) return { kind: "current", match: current[0] };
+  if (current.length === 0 && patched.length === 1 && markerCount === 1) return { kind: "patched" };
+  return { kind: "drifted" };
 }
 
 function applyRecordReplayGlobalDictationTranscriptPatch(currentSource) {
   const patchName = "Record & Replay global dictation transcript patch";
-  if (currentSource.includes("codex-linux-record-replay-global-dictation")) {
+  if (!currentSource.includes(GLOBAL_DICTATION_NEEDLE) &&
+      !currentSource.includes(GLOBAL_DICTATION_MARKER)) {
     return currentSource;
   }
-  if (!currentSource.includes("global-dictation-completed")) {
+  const state = recordReplayGlobalDictationState(currentSource);
+  if (state.kind === "patched") return currentSource;
+  if (state.kind !== "current") {
+    warn("Could not find global dictation completion point", patchName);
     return currentSource;
   }
-
-  const compiledCompletedPattern = recordReplayCompiledGlobalDictationPattern();
-  if (compiledCompletedPattern.test(currentSource)) {
-    return currentSource.replace(
-      compiledCompletedPattern,
-      (...args) => {
-        const { dispatch, session, transcript, suffix } = args.at(-1);
-        // Parenthesized: upstream dispatches from the else branch of a recovery
-        // ternary, so the extra fetch must stay inside that branch.
-        return `(${recordReplayActiveSpeechContextExpression(dispatch, transcript)},${dispatch}.dispatchMessage("global-dictation-completed",{sessionId:${session}.sessionId,text:${transcript}})),${suffix}`;
-      },
-    );
+  const { match } = state;
+  const insertAt = match.index + "else{".length;
+  const patched = `${currentSource.slice(0, insertAt)}${recordReplayActiveSpeechContextExpression(match.groups.transcript)};${currentSource.slice(insertAt)}`;
+  if (recordReplayGlobalDictationState(patched).kind !== "patched") {
+    warn("Global dictation completion point changed while patching", patchName);
+    return currentSource;
   }
-
-  warn("Could not find global dictation completion point", patchName);
-  return currentSource;
+  return patched;
 }
 
 const descriptors = [
@@ -488,8 +512,9 @@ const descriptors = [
     phase: "webview-asset",
     order: 20695,
     ciPolicy: "optional",
-    assetNeedles: ["global-dictation-record-history-item", "transcript_dispatched"],
-    assetMatch: hasRecordReplayDictationTranscriptContract,
+    // rspack duplicates the composer dictation module into more than one async
+    // chunk; every copy is patched and each copy must hold the exact contract.
+    assetNeedles: [COMPOSER_HISTORY_NEEDLE, "transcript_dispatched"],
     missingDescription: "composer dictation bundle",
     skipDescription: "Record & Replay dictation transcript patch",
     apply: applyRecordReplayDictationTranscriptPatch,
@@ -499,7 +524,7 @@ const descriptors = [
     phase: "webview-asset",
     order: 20696,
     ciPolicy: "optional",
-    assetNeedles: ["global-dictation-completed", "transcript_dispatched"],
+    assetNeedles: [GLOBAL_DICTATION_NEEDLE, "transcript_dispatched"],
     missingDescription: "global dictation bundle",
     skipDescription: "Record & Replay global dictation transcript patch",
     apply: applyRecordReplayGlobalDictationTranscriptPatch,
@@ -507,6 +532,10 @@ const descriptors = [
 ];
 
 module.exports = {
+  BRIDGE_REQUEST_TYPE,
+  BRIDGE_RESPONSE_TYPE,
+  COMPOSER_HISTORY_NEEDLE,
+  GLOBAL_DICTATION_NEEDLE,
   RECORD_REPLAY_PLUGIN_NAME,
   HUD_RUNTIME_VERSION,
   applyRecordReplayDictationTranscriptPatch,
@@ -515,6 +544,9 @@ module.exports = {
   applyRecordReplayHudPatch,
   applyRecordReplayMainBridgePatch,
   descriptors,
+  hasRecordReplayDictationTranscriptContract,
+  recordReplayDictationTranscriptState,
+  recordReplayGlobalDictationState,
   recordReplayBridgeSource,
   recordReplayHudRuntimeSource,
   recordReplayHelperSource,
