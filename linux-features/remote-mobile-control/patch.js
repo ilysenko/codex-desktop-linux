@@ -1197,11 +1197,12 @@ function applyLinuxRemoteMobileReasoningSummaryPatch(source) {
   const [logIndex] = logIndexes;
   const functionStart = source.lastIndexOf("async function ", logIndex);
   const turnStartPrefix = functionStart === -1 ? "" : source.slice(functionStart, logIndex);
+  // The turn start resolves the summary only when the request leaves it
+  // unset: model configuration, then the runtime override, then the thread
+  // settings or the "none" default.
   const currentSummaryPattern =
-    /(?<prefix>let |,)(?<summary>[A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\?\.summary\?\?"none";(?<latestSettings>[A-Za-z_$][\w$]*)\?\.summary!==void 0&&\(\k<summary>=\k<latestSettings>\.summary\),null!=(?<runtime>[A-Za-z_$][\w$]*)\.reasoningSummaryOverride&&\(\k<summary>=\k<runtime>\.reasoningSummaryOverride\),\k<summary>=null==(?<modelConfig>[A-Za-z_$][\w$]*)\?null:\k<modelConfig>\.model_reasoning_summary\?\?\k<summary>,void 0!==(?<request>[A-Za-z_$][\w$]*)\.summary&&\(\k<summary>=\k<request>\.summary\);/u;
-  const summaryMatches = [
-    ...turnStartPrefix.matchAll(new RegExp(currentSummaryPattern.source, "gu")),
-  ];
+    /(?<summary>[A-Za-z_$][\w$]*)=(?<request>[A-Za-z_$][\w$]*)\.summary;if\(void 0===\k<summary>\)\{let\{summary:(?<fallback>[A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\.summary\?\?"none"\}=[A-Za-z_$][\w$]*;\k<summary>=null==(?<modelConfig>[A-Za-z_$][\w$]*)\?null:\k<modelConfig>\.model_reasoning_summary\?\?[A-Za-z_$][\w$]*\.reasoningSummaryOverride\?\?\k<fallback>\}/gu;
+  const summaryMatches = [...turnStartPrefix.matchAll(currentSummaryPattern)];
   if (summaryMatches.length === 0) {
     console.warn(
       "WARN: Could not find reasoning-summary turn-start resolver - skipping Linux remote mobile summary patch",
@@ -1217,129 +1218,57 @@ function applyLinuxRemoteMobileReasoningSummaryPatch(source) {
 
   const [summaryMatch] = summaryMatches;
   const { request: requestVar, summary: summaryVar } = summaryMatch.groups;
-  const modernResolverHeader =
+  // The turn-start operation receives its options object from the caller
+  // that also owns `turnStarts`; the Linux host flag rides along with it.
+  const resolverHeader =
     /async function\(\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),capabilities:/gu;
-  const modernPatchedResolverHeader =
+  const patchedResolverHeader =
     /async function\(\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),codexLinuxRemoteMobileHost:(?<mobile>[A-Za-z_$][\w$]*),capabilities:/gu;
-  const modernCaller =
+  const caller =
     /(?<prefix>[A-Za-z_$][\w$]*=\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:[A-Za-z_$][\w$]*,)(?=turnStarts:)/gu;
-  const modernPatchedCaller =
+  const patchedCaller =
     /(?<prefix>[A-Za-z_$][\w$]*=\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:[A-Za-z_$][\w$]*,)codexLinuxRemoteMobileHost:"local"===\k<manager>\.getHostId\(\)&&"durable"===\k<manager>\.getConversation\(\k<conversation>\)\?\.mode,(?=turnStarts:)/gu;
-  const modernHeaders = [...turnStartPrefix.matchAll(modernResolverHeader)];
-  const modernPatchedHeaders = [...turnStartPrefix.matchAll(modernPatchedResolverHeader)];
-  const modernCallers = [...source.matchAll(modernCaller)];
-  const modernPatchedCallers = [...source.matchAll(modernPatchedCaller)];
-  if (modernHeaders.length + modernPatchedHeaders.length > 0 || modernCallers.length + modernPatchedCallers.length > 0) {
-    const absoluteMatchStart = functionStart + summaryMatch.index;
-    const absoluteMatchEnd = absoluteMatchStart + summaryMatch[0].length;
-    const modernSuffix =
-      `/*${REMOTE_MOBILE_REASONING_SUMMARY_MARKER}*/` +
-      `navigator.userAgent.includes("Linux")&&codexLinuxRemoteMobileHost&&void 0===${requestVar}.summary&&(${summaryVar}="none");`;
-    const resolverIsPatched = source.startsWith(modernSuffix, absoluteMatchEnd);
-    if (
-      resolverIsPatched && modernHeaders.length === 0 && modernPatchedHeaders.length === 1 &&
-      modernCallers.length === 0 && modernPatchedCallers.length === 1
-    ) {
-      return source;
-    }
-    if (
-      resolverIsPatched || modernHeaders.length !== 1 || modernPatchedHeaders.length !== 0 ||
-      modernCallers.length !== 1 || modernPatchedCallers.length !== 0 ||
-      source.includes(REMOTE_MOBILE_REASONING_SUMMARY_MARKER)
-    ) {
-      console.warn(
-        "WARN: Found ambiguous or incomplete reasoning-summary resolver/caller contract - skipping Linux remote mobile summary patch",
-      );
-      return source;
-    }
-    const header = modernHeaders[0];
-    const caller = modernCallers[0];
-    const headerReplacement = header[0].replace(
-      `operation:${header.groups.operation},capabilities:`,
-      `operation:${header.groups.operation},codexLinuxRemoteMobileHost:codexLinuxRemoteMobileHost,capabilities:`,
-    );
-    const callerReplacement =
-      `${caller.groups.prefix}codexLinuxRemoteMobileHost:"local"===${caller.groups.manager}.getHostId()&&` +
-      `"durable"===${caller.groups.manager}.getConversation(${caller.groups.conversation})?.mode,`;
-    const edits = [
-      { index: absoluteMatchEnd, length: 0, replacement: modernSuffix },
-      { index: functionStart + header.index, length: header[0].length, replacement: headerReplacement },
-      { index: caller.index, length: caller[0].length, replacement: callerReplacement },
-    ].sort((left, right) => right.index - left.index);
-    return edits.reduce(
-      (patched, edit) => patched.slice(0, edit.index) + edit.replacement + patched.slice(edit.index + edit.length),
-      source,
-    );
-  }
-  const functionHeader = turnStartPrefix.match(/async function ([A-Za-z_$][\w$]*)\(([A-Za-z_$][\w$]*)[,)]/u);
-  const helperName = functionHeader?.[1];
-  if (helperName == null) {
-    console.warn(
-      "WARN: Could not find reasoning-summary turn-start helper - skipping Linux remote mobile summary patch",
-    );
-    return source;
-  }
-  const callerPrefix =
-    `(?<prefix>${escapeRegExp(helperName)}\\((?<manager>[A-Za-z_$][\\w$]*),` +
-      `[A-Za-z_$][\\w$]*,[A-Za-z_$][\\w$]*,[A-Za-z_$][\\w$]*,[A-Za-z_$][\\w$]*,` +
-      `(?<conversation>[A-Za-z_$][\\w$]*),\\{)`;
-  const callerContract =
-    `(?=canUseProjectlessWorkspace:!(?<classifier>\\(0,[A-Za-z_$][\\w$]*\\.[A-Za-z_$][\\w$]*\\))\\(\\k<manager>\\.getHostId\\(\\)\\),[\\s\\S]{0,1000}?` +
-    `reasoningSummaryOverride:!0===\\k<manager>\\.getDefaultFeatureOverride\\("concurrent_reasoning_summaries"\\)\\|\\|[A-Za-z_$][\\w$]*\\?"detailed":null)`;
-  const pristineCallerMatches = [...source.matchAll(new RegExp(callerPrefix + callerContract, "gu"))];
-  const patchedCallerPattern = new RegExp(
-    callerPrefix +
-      `codexLinuxRemoteMobileHost:(?<patchedClassifier>\\(0,[A-Za-z_$][\\w$]*\\.[A-Za-z_$][\\w$]*\\))\\(\\k<manager>\\.getHostId\\(\\)\\)&&` +
-      `"durable"===\\k<conversation>\\.mode,` +
-      `(?=canUseProjectlessWorkspace:!\\k<patchedClassifier>\\(\\k<manager>\\.getHostId\\(\\)\\),[\\s\\S]{0,1000}?` +
-      `reasoningSummaryOverride:!0===\\k<manager>\\.getDefaultFeatureOverride\\("concurrent_reasoning_summaries"\\)\\|\\|[A-Za-z_$][\\w$]*\\?"detailed":null)`,
-    "gu",
-  );
-  const patchedCallerMatches = [...source.matchAll(patchedCallerPattern)];
-
-  const patchedResolverSuffix =
+  const headers = [...turnStartPrefix.matchAll(resolverHeader)];
+  const patchedHeaders = [...turnStartPrefix.matchAll(patchedResolverHeader)];
+  const callers = [...source.matchAll(caller)];
+  const patchedCallers = [...source.matchAll(patchedCaller)];
+  const absoluteMatchEnd = functionStart + summaryMatch.index + summaryMatch[0].length;
+  const suffix =
     `/*${REMOTE_MOBILE_REASONING_SUMMARY_MARKER}*/` +
-    `navigator.userAgent.includes("Linux")&&${summaryMatch.groups.runtime}.codexLinuxRemoteMobileHost&&void 0===${requestVar}.summary&&(${summaryVar}="none");`;
-  const absoluteMatchStart = functionStart + summaryMatch.index;
-  const absoluteMatchEnd = absoluteMatchStart + summaryMatch[0].length;
-  const resolverIsPatched = source.startsWith(patchedResolverSuffix, absoluteMatchEnd);
+    `navigator.userAgent.includes("Linux")&&codexLinuxRemoteMobileHost&&void 0===${requestVar}.summary&&(${summaryVar}="none");`;
+  const resolverIsPatched = source.startsWith(suffix, absoluteMatchEnd);
   const markerCount = source.split(REMOTE_MOBILE_REASONING_SUMMARY_MARKER).length - 1;
-  const completePristinePair =
-    !resolverIsPatched &&
-    markerCount === 0 &&
-    pristineCallerMatches.length === 1 &&
-    patchedCallerMatches.length === 0;
-  const completePatchedPair =
-    resolverIsPatched &&
-    markerCount === 1 &&
-    pristineCallerMatches.length === 0 &&
-    patchedCallerMatches.length === 1;
-
-  if (completePatchedPair) {
+  if (
+    resolverIsPatched && markerCount === 1 && headers.length === 0 && patchedHeaders.length === 1 &&
+    callers.length === 0 && patchedCallers.length === 1
+  ) {
     return source;
   }
-  if (!completePristinePair) {
+  if (
+    resolverIsPatched || markerCount !== 0 || headers.length !== 1 || patchedHeaders.length !== 0 ||
+    callers.length !== 1 || patchedCallers.length !== 0
+  ) {
     console.warn(
       "WARN: Found ambiguous or incomplete reasoning-summary resolver/caller contract - skipping Linux remote mobile summary patch",
     );
     return source;
   }
-
-  const replacement =
-    `${summaryMatch[0]}/*${REMOTE_MOBILE_REASONING_SUMMARY_MARKER}*/` +
-    `navigator.userAgent.includes("Linux")&&${summaryMatch.groups.runtime}.codexLinuxRemoteMobileHost&&void 0===${requestVar}.summary&&(${summaryVar}="none");`;
-  const [currentCallerMatch] = pristineCallerMatches;
+  const [header] = headers;
+  const [callerMatch] = callers;
+  const headerReplacement = header[0].replace(
+    `operation:${header.groups.operation},capabilities:`,
+    `operation:${header.groups.operation},codexLinuxRemoteMobileHost:codexLinuxRemoteMobileHost,capabilities:`,
+  );
   const callerReplacement =
-    `${currentCallerMatch.groups.prefix}codexLinuxRemoteMobileHost:` +
-    `${currentCallerMatch.groups.classifier}(${currentCallerMatch.groups.manager}.getHostId())&&` +
-    `"durable"===${currentCallerMatch.groups.conversation}.mode,`;
+    `${callerMatch.groups.prefix}codexLinuxRemoteMobileHost:"local"===${callerMatch.groups.manager}.getHostId()&&` +
+    `"durable"===${callerMatch.groups.manager}.getConversation(${callerMatch.groups.conversation})?.mode,`;
   const edits = [
-    { index: absoluteMatchStart, length: summaryMatch[0].length, replacement },
-    { index: currentCallerMatch.index, length: currentCallerMatch[0].length, replacement: callerReplacement },
+    { index: absoluteMatchEnd, length: 0, replacement: suffix },
+    { index: functionStart + header.index, length: header[0].length, replacement: headerReplacement },
+    { index: callerMatch.index, length: callerMatch[0].length, replacement: callerReplacement },
   ].sort((left, right) => right.index - left.index);
   return edits.reduce(
-    (patched, edit) =>
-      `${patched.slice(0, edit.index)}${edit.replacement}${patched.slice(edit.index + edit.length)}`,
+    (patched, edit) => patched.slice(0, edit.index) + edit.replacement + patched.slice(edit.index + edit.length),
     source,
   );
 }
@@ -1441,7 +1370,7 @@ module.exports = [
   {
     id: "linux-remote-mobile-reasoning-summary-none",
     phase: "webview-asset",
-    assetNeedles: ["Reasoning summary turn-start config resolved", "reasoningSummaryOverride", "canUseProjectlessWorkspace:"],
+    assetNeedles: ["Reasoning summary turn-start config resolved", "reasoningSummaryOverride", "turnStarts:"],
     order: 20_149,
     ciPolicy: "optional",
     missingDescription: "turn-start reasoning summary resolver",

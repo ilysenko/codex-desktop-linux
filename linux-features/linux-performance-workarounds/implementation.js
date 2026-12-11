@@ -14,7 +14,7 @@ const CSS_HASH = "[A-Za-z0-9_-]+";
 const SIDEBAR_STYLE =
   '{animationName:"none",animationTimeline:"auto","--bottom-fade":"calc(var(--spacing) * 10)"}';
 
-const SIDEBAR_ASSET_NEEDLES = [".sidebarScroll,className:", "revealCanceledByScroll", "[contain:layout_paint]"];
+const SIDEBAR_ASSET_NEEDLES = [".sidebarScroll,className:", "skipRepeatReveal", "[contain:layout_paint]"];
 const TAB_ASSET_NEEDLES = [".render({disabled:", "animateLayout:", "animatePosition:"];
 const MARKDOWN_STYLESHEET_NEEDLES = ["[data-markdown-animated]", ".FadeListDecoration-", ".ImageEnter-"];
 const WEBVIEW_STYLESHEET_DIRECTORIES = ["", "async"];
@@ -166,15 +166,15 @@ function sidebarContainers(source) {
     if (props?.index == null) continue;
     const className = tail.slice(0, props.index + 1);
     if (!className.includes("contain-pane-overscroll") || !className.includes("[contain:layout_paint]") ||
-        !className.includes(".threadScroller") || !className.includes(".headerFadeMask") ||
-        !className.includes(".withoutFooterFade")) continue;
+        !className.includes(".threadScroller") || !className.includes(".footerFadeMask") ||
+        !className.includes(".headerFadeMask") || !className.includes(".withoutFooterFade")) continue;
     const open = anchor.index + props.index + props[0].lastIndexOf("{");
     const close = findMatchingBrace(source, open);
     if (close === -1) continue;
     const handler = source.slice(open, close + 1);
     if (!/if\([A-Za-z_$][\w$]*\.current!==[A-Za-z_$][\w$]*\.currentTarget\)return;/u.test(handler) ||
         !/let\{scrollTop:[A-Za-z_$][\w$]*\}=[A-Za-z_$][\w$]*\.currentTarget;/u.test(handler) ||
-        !/\.revealCanceledByScroll=!0/u.test(handler)) continue;
+        !/\.skipRepeatReveal=!0/u.test(handler)) continue;
     const style = props[1] ?? null;
     containers.push({ classNameEnd: anchor.index + props.index + 1, style, styleComplete: style == null || style === SIDEBAR_STYLE });
   }

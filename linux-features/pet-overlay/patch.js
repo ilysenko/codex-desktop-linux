@@ -4,12 +4,14 @@ const VALID_GRAVITIES = new Set(["bottom-right", "bottom-left", "top-right", "to
 const DESCRIPTOR_ID = "pet-overlay-main";
 const AVATAR_OVERLAY_APPEARANCE = 'appearance:"avatarOverlay"';
 const WAYLAND_WINDOW = "process.platform===`linux`&&require(`electron`).app.commandLine.getSwitchValue(`ozone-platform`)===`wayland`";
-const UPSTREAM_NATIVE_DRAW_CONSTRAINT = 'constrainNativeDrawWindowToDisplay:"win32"===process.platform';
+// Upstream constrains every non-macOS native draw window to its display.
+const UPSTREAM_NATIVE_DRAW_CONSTRAINT = 'constrainNativeDrawWindowToDisplay:"darwin"!==process.platform';
 const PET_LAYOUT_RECEIVER = "codexPetOverlayLayoutController";
-const NATIVE_DRAW_CONSTRAINT = `${UPSTREAM_NATIVE_DRAW_CONSTRAINT}||${WAYLAND_WINDOW}&&!${PET_LAYOUT_RECEIVER}.codexPetOverlayIsNativeKWin()`;
+// Native KWin placement owns its draw bounds, so it keeps the unconstrained canvas.
+const NATIVE_DRAW_CONSTRAINT = `${UPSTREAM_NATIVE_DRAW_CONSTRAINT}&&!${PET_LAYOUT_RECEIVER}.codexPetOverlayIsNativeKWin()`;
 const KWIN_COORDINATE_CONSUMERS = [
   "updateCssPetControlsProximityTracking",
-  "sendComputerUseCursorLocationToRenderer", "isOverlayWindowPointerDragActive",
+  "cursorPointInWindow", "isOverlayWindowPointerDragActive",
   "publishRemoteHostedPIPContentHost", "snapQuickChatToPosition",
 ];
 
@@ -1174,8 +1176,9 @@ function patchCompositorDragLifecycle(source) {
   ) {
     return patched;
   }
+  // The pointer sample is now declared before the window in the same statement.
   const windowMatch = endMethod.text.match(
-    /let ([A-Za-z_$][\w$]*)=(?:this\.window|this\.getWindowForRenderer\([^)]*\));/u,
+    /let (?:[A-Za-z_$][\w$]*,)*([A-Za-z_$][\w$]*)=(?:this\.window|this\.getWindowForRenderer\([^)]*\));/u,
   );
   const eventArg = firstMethodArgument(endMethod.match[0], "endDrag", 1);
   const nativeBoundsMatch = endMethod.text.match(
@@ -1353,7 +1356,7 @@ function patchNativeDrawBounds(source) {
   }
   const call = method == null ? null : inlineLayoutCall(method.text);
   const constraints = call == null ? [] : [
-    ...call.options.matchAll(/constrainNativeDrawWindowToDisplay:(?:"win32"===[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*==="win32")/gu),
+    ...call.options.matchAll(/constrainNativeDrawWindowToDisplay:(?:"darwin"!==[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?!=="darwin")(?=,)/gu),
   ];
   const constraint = constraints.length === 1 ? constraints[0] : null;
   if (call == null || constraint == null) {
@@ -1435,27 +1438,32 @@ function patchKWinKeyboardFocus(source) {
     `return this.codexPetOverlayKWinKeyboard(${window},${enabled},()=>{` + text.slice(prefix, -1) + "})}");
 }
 
+// The Mini page calls the avatar overlay app service. Its startDrag method
+// forwards the renderer payload rest object, so the gesture id reaches
+// manager.startDrag without an extra main-process edit.
+const GESTURE_START_FORWARD = /startDrag\(\{usesOrbPhysics:(?<orb>[A-Za-z_$][\w$]*),\.\.\.(?<event>[A-Za-z_$][\w$]*)\}\)\{this\.(?<manager>[A-Za-z_$][\w$]*)\.startDrag\(this\.(?<origin>[A-Za-z_$][\w$]*)\.id,\k<event>,\k<orb>\)\}/gu;
+
+function hasGestureStartForward(source, manager, origin) {
+  const forwards = [...source.matchAll(GESTURE_START_FORWARD)];
+  return forwards.length === 1 && (manager == null ||
+    forwards[0].groups.manager === manager && forwards[0].groups.origin === origin);
+}
+
 function patchKWinGestureService(source) {
   if (source.includes("codexPetOverlayCompleteDrag(e,t,n=null){")) return source;
   const ident = "[A-Za-z_$][\\w$]*";
   const api = new RegExp(`completeQuickChatFocus\\((?<a>${ident}),(?<b>${ident})\\)\\{return this\\.(?<manager>${ident})\\.completeQuickChatFocus\\(this\\.(?<origin>${ident})\\.id,\\k<a>,\\k<b>\\)\\}`, "gu");
-  const apis = [...source.matchAll(api)], routes = [...source.matchAll(/case"avatar-overlay-drag-start":\{/gu)];
+  const apis = [...source.matchAll(api)];
   const method = findAvatarOverlayMethod(source, /(?<![\w$.])sendLayoutToRenderer\([^{}]*\)\{/);
   const serialize = new RegExp(`let (${ident})=(${ident})\\(this\\.layout\\),`, "gu");
-  if (apis.length !== 1 || routes.length !== 1 || !method || [...method.text.matchAll(serialize)].length !== 1) return source;
-  const open = source.indexOf("{", routes[0].index), end = findMatchingBrace(source, open);
-  const route = source.slice(open, end + 1);
-  const calls = [...route.matchAll(new RegExp(`(?<manager>${ident})\\.startDrag\\((?<sender>${ident})\\.id,(?<event>${ident}),(?<message>${ident})\\.usesOrbPhysics\\);return`, "gu"))];
-  if (calls.length !== 1) return source;
+  if (apis.length !== 1 || !method || [...method.text.matchAll(serialize)].length !== 1) return source;
+  const { manager, origin } = apis[0].groups;
+  if (!hasGestureStartForward(source, manager, origin)) return source;
   const text = method.text.replace(serialize,
     "let $1={...$2(this.layout),codexPetOverlayNativeDrag:this.codexPetOverlayIsNativeKWin()&&!this.codexPetOverlayShouldLockPosition()},");
-  let patched = replaceMethodText(source, method, text);
-  const { manager, origin } = apis[0].groups;
-  patched = patched.replace(apis[0][0], apis[0][0] +
+  const patched = replaceMethodText(source, method, text);
+  return patched.replace(apis[0][0], apis[0][0] +
     `codexPetOverlayCompleteDrag(e,t,n=null){return this.${manager}.codexPetOverlayCompleteRendererDrag(this.${origin}.id,e,t,n)}`);
-  const call = calls[0];
-  return patched.replace(route, route.replace(call[0],
-    `${call.groups.event}.codexPetOverlayGestureId=${call.groups.message}.codexPetOverlayGestureId;${call[0]}`));
 }
 
 function patchApplyLayout(source) {
@@ -1600,7 +1608,7 @@ function hasCompletePetOverlayPatch(source, localMascotDragExpected) {
   const show = findAvatarOverlayMethod(source, /(?<![\w$.])showWindow\([^{}]*\)\{/);
   const requiredMarkers = [
     source.includes("codexPetOverlayCompleteDrag(e,t,n=null){"),
-    /\.codexPetOverlayGestureId=[A-Za-z_$][\w$]*\.codexPetOverlayGestureId/.test(source),
+    hasGestureStartForward(source),
     findAvatarOverlayMethod(source, /(?<![\w$.])sendLayoutToRenderer\([^{}]*\)\{/)?.text.includes("codexPetOverlayNativeDrag:"),
     ...["setPointerRegions", "sendLayoutToRenderer"].map(name => findAvatarOverlayMethod(source,
       new RegExp(`(?<![\\w$.])${name}\\([^{}]*\\)\\{`))?.text.includes("this.codexPetOverlayKWinProximity()")),
@@ -1753,9 +1761,10 @@ function rendererStatementEnd(source, from) {
   return -1;
 }
 
-// The rspack Mini page reaches its host dispatcher and app services through
-// imported member chains (for example `G.O1.dispatchMessage` and
-// `tW.appServices.avatarOverlay`), so those captures accept member chains.
+// The rspack Mini page reaches the avatar overlay app service through an
+// imported member chain (for example `(0,eD.r)(ex.appServices?.avatarOverlay?.startDrag(...))`
+// and `ex.appServices.avatarOverlay?.setQuickChatStashed(null)`), so those captures
+// accept member chains.
 function applyPetOverlayGestureRendererPatch(source) {
   if (source.includes("function codexPetOverlayConfirmRendererDrag(")) return source;
   const ident = "[A-Za-z_$][\\w$]*";
@@ -1769,13 +1778,14 @@ function applyPetOverlayGestureRendererPatch(source) {
   const finals = [...source.matchAll(prefix)].map(match => {
     const open = source.indexOf("{", match.index), end = findMatchingBrace(source, open);
     return { match, body: end === -1 ? "" : source.slice(match.index, end + 1) };
-  }).filter(entry => entry.body.includes('"avatar-overlay-drag-end"') && entry.body.includes("beganOnQuickChatBar"));
+  }).filter(entry => entry.body.includes("avatarOverlay?.endDrag(") && entry.body.includes("beganOnQuickChatBar"));
   if (finals.length !== 1) throw Error("Pet overlay gesture finalizer was not found uniquely");
   const { match, body } = finals[0], { event, released, gesture, ref } = match.groups;
   const service = one(new RegExp(`(?<api>${member})\\.avatarOverlay\\?\\.setQuickChatStashed\\(null\\)`, "gu"), "gesture service").groups.api;
   const layout = one(new RegExp(`let\\{isGlobalRealtimeVoicePresentation:${ident},isVisible:${ident},layout:${ident},[^{};]+\\}=(?<message>${ident});`, "gu"), "gesture layout");
   const start = one(new RegExp(`(?<![\\w$.])${escapeRendererRegExp(ref)}\\.current=\\{beganOnQuickChatBar:`, "gu"), "gesture start");
-  const dispatch = one(new RegExp(`(?<dispatcher>${member})\\.dispatchMessage\\("avatar-overlay-drag-start",\\{`, "gu"), "gesture dispatch");
+  // Drag calls are fire-and-forget service calls wrapped by one imported helper.
+  const dispatch = one(new RegExp(`(?<call>\\(0,${ident}(?:\\.${ident})*\\)\\(${ident}(?:\\??\\.${ident})*\\?\\.avatarOverlay\\?\\.)startDrag\\(\\{`, "gu"), "gesture dispatch");
   const finish = one(new RegExp(`let\\{hasMoved:(?<moved>${ident}),releaseSample:(?<sample>${ident}),velocity:${ident}\\}=`, "gu"), "gesture result", body);
   const finishEnd = rendererStatementEnd(body, finish.index + finish[0].length);
   if (finishEnd === -1) throw Error("Pet overlay gesture result statement was not found");
@@ -1785,7 +1795,7 @@ function applyPetOverlayGestureRendererPatch(source) {
   let finalizer = match[0].replace("=(", "=async(") + body.slice(match[0].length, finish.index) +
     finishStatement + confirm + body.slice(finishEnd + 1);
   for (const kind of ["move", "end", "release"]) {
-    const call = one(new RegExp(`(?<![\\w$.])${escapeRendererRegExp(dispatch.groups.dispatcher)}\\.dispatchMessage\\("avatar-overlay-drag-${kind}",`, "gu"), `gesture ${kind}`, finalizer);
+    const call = one(new RegExp(`(?<![\\w$.])${escapeRendererRegExp(dispatch.groups.call)}${kind}Drag\\(`, "gu"), `gesture ${kind}`, finalizer);
     finalizer = finalizer.slice(0, call.index) + `${gesture}.codexPetOverlayGestureId==null&&` + finalizer.slice(call.index);
   }
   const edits = [
@@ -1841,7 +1851,7 @@ function applyPetOverlayRendererPatch(source) {
 
 // The rspack webview loads the Mini page from a numbered async chunk; select
 // it by the strings its patched contracts own.
-const RENDERER_GESTURE_NEEDLES = ['"avatar-overlay-drag-end"', "beganOnQuickChatBar", ".setQuickChatStashed(null)"];
+const RENDERER_GESTURE_NEEDLES = ["avatarOverlay?.endDrag(", "beganOnQuickChatBar", ".setQuickChatStashed(null)"];
 const RENDERER_FOCUS_NEEDLES = [".completeQuickChatFocus(", "layoutRevision:null"];
 
 const descriptors = [

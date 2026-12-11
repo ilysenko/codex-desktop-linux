@@ -284,16 +284,14 @@ function createUiFontSizeExtractedApp() {
   const webviewDir = path.join(extractedDir, "webview", "assets");
   fs.mkdirSync(buildDir, { recursive: true });
   fs.mkdirSync(path.join(webviewDir, "async"), { recursive: true });
-  // Official 26.1204 layout: five main-process bundles and two webview
-  // chunks each carry their own copy of the settings registry.
+  // Official 26.1209 layout: four main-process bundles and one webview
+  // chunk each carry their own copy of the settings registry.
   const targets = [
-    path.join(buildDir, "app-server-host-512-0123456789abcdef.js"),
-    path.join(buildDir, "app-server-host-817-0123456789abcdef.js"),
     path.join(buildDir, "chat-search-worker.js"),
     path.join(buildDir, "early-bootstrap.js"),
     path.join(buildDir, "runtime-probe-worker.js"),
-    path.join(webviewDir, "async", "181185.6a5b33b6ba.js"),
-    path.join(webviewDir, "async", "456265.96fe78aa79.js"),
+    path.join(buildDir, "sqlite-writer.js"),
+    path.join(webviewDir, "async", "186717.4b8bf4397b.js"),
   ];
   assert.equal(targets.length, EXPECTED_FONT_SIZE_BUNDLE_COUNT);
   for (const [index, target] of targets.entries()) {
@@ -302,7 +300,7 @@ function createUiFontSizeExtractedApp() {
       index < EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT ? uiFontSizeMainProcessFixture() : uiFontSizeBundleFixture(),
     );
   }
-  fs.writeFileSync(path.join(buildDir, "early-bootstrap-916-0123456789abcdef.js"), "console.log('chunk');");
+  fs.writeFileSync(path.join(buildDir, "early-bootstrap-868-0123456789abcdef.js"), "console.log('chunk');");
   fs.writeFileSync(path.join(buildDir, "unrelated.js"), "console.log('unrelated');");
   fs.writeFileSync(path.join(webviewDir, "782259.0123456789.js"), "console.log('entry');");
   fs.writeFileSync(path.join(webviewDir, "async", "24191.7b05d5cf83.js"), "console.log('unrelated');");
@@ -545,8 +543,10 @@ test("sidebar project descriptor needles select one signed official chunk", {
   const candidates = findWebviewAssetsContaining(root, descriptor.assetNeedles);
   const labels = findWebviewAssetsContaining(root, PROJECT_NAME_LABEL_MARKERS);
   assert.equal(candidates.length, 1);
-  assert.equal(labels.length, 1);
-  assert.notEqual(labels[0], candidates[0]);
+  // 26.1209 ships two marquee implementations; the injected selector matches
+  // either, but neither lives in the app-action registry chunk.
+  assert.ok(labels.length >= 1);
+  assert.equal(labels.includes(candidates[0]), false);
   const source = fs.readFileSync(path.join(root, "webview", "assets", candidates[0]), "utf8");
   assert.equal(descriptor.assetMatch(source), true);
   const patched = descriptor.apply(source, {});

@@ -89,7 +89,8 @@ function replyContract(source) {
   if (requireName == null) return null;
   // React Compiler now receives one props object and destructures the reply
   // contract inside the component. Select the unique enclosing function by
-  // that semantic destructure, never by its minified name.
+  // that semantic destructure (now led by the reply turn), never by its
+  // minified name.
   const owners = [];
   const declarations = source.slice(module.bodyStart, fallback.index).matchAll(new RegExp(
     `function ${IDENT}\\((?<props>${IDENT})\\)\\{`, "g",
@@ -102,7 +103,7 @@ function replyContract(source) {
     const ownerSource = source.slice(start, end + 1);
     const props = escapeRegExp(declaration.groups.props);
     const destructure = ownerSource.match(new RegExp(
-      `\\{experiment:${IDENT},assistantMessageId:${IDENT},reference:(${IDENT}),source:${IDENT},` +
+      `\\{turn:${IDENT},experiment:${IDENT},assistantMessageId:${IDENT},reference:(${IDENT}),source:${IDENT},` +
         `onAutoSafeUrls:${IDENT},dilComponents:${IDENT},loadPublicComponents:${IDENT},surface:${IDENT}\\}=${props}`,
     ));
     if (destructure != null && RESPONSE_NEEDLES.every((needle) => ownerSource.includes(needle))) {

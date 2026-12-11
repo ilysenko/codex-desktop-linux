@@ -432,16 +432,17 @@ test("identity uses the current desktop user_id authority ahead of chatgpt_user_
 
 // rspack/SWC webview chunk: module factories keyed by hashed ids, imports as
 // module-scope `var x=n("id")` bindings, double-quoted strings. The sidebar
-// branch reuses the menu-item module alias for the pet callback.
-const UI_MODULE = 'Ab12(e,t,n){n.d(t,{Profile:()=>Profile});var UI=n("jsx"),Menu=n("menu"),Bus=n("bus"),Text=n("text");' +
+// branch reuses the menu-item module alias for the pet callback, which reaches
+// the desktop host through the typed app services module.
+const UI_MODULE = 'Ab12(e,t,n){n.d(t,{Profile:()=>Profile});var UI=n("jsx"),Menu=n("menu"),Services=n("services"),Text=n("text");' +
   'function SettingsRow(e){let t,n;return t=(0,UI.jsx)(Text.A,{id:"codex.profileDropdown.settingsPage",defaultMessage:"Settings"}),' +
   'n=(0,UI.jsx)(Menu.tJ,{leftIconAsset:asset.T,...e,children:t}),n}' +
   'function Profile(props){let settings,group,{sidebarFooter:footer,onClose:close}=props,fmt=intl();' +
   'fmt.formatMessage({id:"codex.profileDropdown.copyUserIdForEmail",defaultMessage:"Copy user ID for {email}"},{email:"a"});' +
   'settings=(0,UI.jsx)(SettingsRow,{keyboardShortcut:shortcut,onClick:settingsClick});' +
-  'group=(0,UI.jsxs)(UI.Fragment,{children:[divider,identity,null,settings]});' +
-  'if(null!=footer){let Menu=petEnabled?()=>{close(),Bus.O1.dispatchMessage("avatar-overlay-open",{open:!overlayOpen})}:void 0;' +
-  'return(0,UI.jsx)(Layout,{accountIcon:icon,accountSwitcher:switcher,additionalItems:items,onCloseMenu:close,onTogglePet:Menu})}' +
+  'group=(0,UI.jsxs)(UI.Fragment,{children:[divider,identity,settings]});' +
+  'if(null!=footer){let Menu=petEnabled?()=>{close(),Services.appServices?.avatarOverlay?.toggle({open:!overlayOpen})}:void 0;' +
+  'return(0,UI.jsx)(Layout,{embeddedMenu:embedded,accountIcon:icon,accountSwitcher:switcher,additionalItems:items,onCloseMenu:close,onTogglePet:Menu})}' +
   'return(0,UI.jsxs)("div",{children:[group,workspace,analytics,more]})}}';
 const UI_CHUNK = `export const __rspack_esm_id=1;export const __rspack_esm_ids=[1];export const __webpack_modules__={Zz99(e,t,n){n.d(t,{other:()=>1})},${UI_MODULE}};`;
 
@@ -460,7 +461,7 @@ function loadProfile(source, context, imports) {
 }
 
 test("semantic contracts preserve renamed symbols, reject partial drift, and route the Polish menu action", async () => {
-  const main = 'async function handle(view,message){switch(message.type){case"mcp-request":{log().debug("app_server.bridge_received",{safe:{messageType:"mcp-request",requestId:String(message.request.id),method:message.request.method,originWebcontentsId:view.id,originHostId:message.hostId}});this.sendAppServerResponseToView();this.appServerConnectionRegistry.getAllHostIds();break}}}async function config(options){return[...(0,helpers.computeConfig)(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
+  const main = 'class AppServerService{connections;window;constructor(c,w){this.connections=c,this.window=w}replayState(){for(let t of this.connections.getAllHostIds());}async request(e){let{hostId:t,request:r,retainResponse:i}=e,n=gate(t)?local.send(r):{type:"request",request:r};if("response"===n.type)return reply(e,n.response);let s=()=>this.connections.getConnection(t).handleClientRequest(this.window,n.request,{});return s()}}async function config(options){return[...(0,helpers.computeConfig)(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
   for (const [source, apply, drift] of [[main, applyMain, "secretAuthStorageConfigOverrides"], [UI_CHUNK, applyUi, "accountSwitcher"]]) {
     const patched = apply(source);
     assert.notEqual(patched, source);
@@ -482,20 +483,22 @@ test("semantic contracts preserve renamed symbols, reject partial drift, and rou
   assert.equal(applyMain(retiredConfig), retiredConfig);
   const invalid = {
     unboundMenuModule: UI_CHUNK.replace('Menu=n("menu"),', ""),
-    unboundBus: UI_CHUNK.replace(',Bus=n("bus")', ""),
+    unboundServices: UI_CHUNK.replace(',Services=n("services")', ""),
     // Sites split across module factories cannot share the injected helper.
     splitModules: UI_CHUNK.replace('fmt.formatMessage({id:"codex.profileDropdown.copyUserIdForEmail"', 'fmt.x}},Cd34(e,t,n){fmt.formatMessage({id:"codex.profileDropdown.copyUserIdForEmail"').replace("other:()=>1})}", "other:()=>1})}"),
-    retiredTemplateLiterals: UI_CHUNK.replace('"avatar-overlay-open"', "`avatar-overlay-open`"),
-    retiredPetToggle: UI_CHUNK.replace('"avatar-overlay-open",{open:!overlayOpen}', '"avatar-overlay-open",{}'),
+    retiredPetToggle: UI_CHUNK.replace("toggle({open:!overlayOpen})", "toggle({})"),
+    retiredMessageBus: UI_CHUNK.replace("Services.appServices?.avatarOverlay?.toggle({open:!overlayOpen})", 'Bus.O1.dispatchMessage("avatar-overlay-open",{open:!overlayOpen})'),
+    retiredNullSettingsGroup: UI_CHUNK.replace("children:[divider,identity,settings]", "children:[divider,identity,null,settings]"),
+    retiredLayoutWithoutEmbeddedMenu: UI_CHUNK.replace("embeddedMenu:embedded,", ""),
     retiredInlineSettingsRow: UI_CHUNK.replace("...e,children:t", "keyboardShortcut:shortcut,onClick:settingsClick,children:t"),
   };
   for (const [name, source] of Object.entries(invalid)) assert.equal(applyUi(source), source, name);
-  const renamed = UI_CHUNK.replace(/\bMenu\b/g, "RenamedMenu").replaceAll(".tJ", ".zQ").replace(/\bBus\b/g, "Wire").replaceAll(".O1", ".k9");
-  assert.match(applyUi(renamed), /\(0,UI\.jsx\)\(RenamedMenu\.zQ,\{onClick:\(\)=>\{close\(\);Wire\.k9\.dispatchMessage\("mcp-request"/);
+  const renamed = UI_CHUNK.replace(/\bMenu\b/g, "RenamedMenu").replaceAll(".tJ", ".zQ").replace(/\bServices\b/g, "Wire");
+  assert.match(applyUi(renamed), /\(0,UI\.jsx\)\(RenamedMenu\.zQ,\{onClick:\(\)=>\{close\(\);let server=Wire\.appServices\?\.appServer;/);
   const patched = applyUi(UI_CHUNK);
   assert.equal(patched.match(/method:"community\/accountSwitcher"/g).length, 1);
   assert.match(patched, /additionalItems:codexLinuxAccountSwitcherItems\(items,close,fmt\),/);
-  assert.match(patched, /children:\[divider,identity,null,settings,codexLinuxAccountSwitcherRow\(close,fmt\)\]/);
+  assert.match(patched, /children:\[divider,identity,settings,codexLinuxAccountSwitcherRow\(close,fmt\)\]/);
 });
 
 test("rendering either profile layout cannot invoke a shadowing pet callback", () => {
@@ -503,17 +506,21 @@ test("rendering either profile layout cannot invoke a shadowing pet callback", (
   assert.notEqual(patched, UI_CHUNK);
   for (const sidebarFooter of [null, {}]) for (const petEnabled of [true, false]) {
     const sent = [], rows = [];
-    let closed = 0, petClick;
+    let closed = 0, petClick, disposed = 0;
     const jsx = (type, props) => ({ type, props });
     const MenuItem = props => { rows.push(props); return null; };
     const profile = loadProfile(patched, {
       petEnabled, overlayOpen: false, intl: () => ({ locale: "pl", formatMessage() {} }),
       Layout: props => { petClick = props.onTogglePet; return props.additionalItems; },
       asset: { T: null }, shortcut: null, settingsClick() {}, icon: null, switcher: null,
-      items: null, identity: null, divider: null, workspace: null, analytics: null, more: null,
+      items: null, identity: null, divider: null, workspace: null, analytics: null, more: null, embedded: null,
     }, {
       jsx: { jsx, jsxs: jsx, Fragment: "fragment" }, menu: { tJ: MenuItem },
-      bus: { O1: { dispatchMessage: (...args) => sent.push(args) } }, text: { A: () => null },
+      services: { appServices: {
+        appServer: { request: request => { sent.push(["request", request]); return Promise.resolve({ [Symbol.dispose]: () => disposed++ }); } },
+        avatarOverlay: { toggle: options => sent.push(["pet", options]) },
+      } },
+      text: { A: () => null },
     });
     const render = node => {
       if (Array.isArray(node)) return node.forEach(render);
@@ -531,16 +538,79 @@ test("rendering either profile layout cannot invoke a shadowing pet callback", (
     rows.find(row => row.children === "Przełącz konto…").onClick();
     assert.equal(closed, 1);
     assert.equal(sent.length, 1);
-    assert.equal(sent[0][0], "mcp-request");
+    assert.equal(sent[0][0], "request");
     assert.equal(sent[0][1].hostId, "local");
     assert.equal(sent[0][1].request.method, "community/accountSwitcher");
     assert.equal(sent[0][1].request.params.locale, "pl");
     if (sidebarFooter && petEnabled) {
       petClick();
       assert.equal(closed, 2);
-      assert.equal(sent[1][0], "avatar-overlay-open", "the explicit pet action must remain available");
+      assert.deepEqual([sent[1][0], sent[1][1].open], ["pet", true], "the explicit pet action must remain available");
     }
   }
+});
+
+test("rendered switch action releases the app-server reply handle", async () => {
+  const patched = applyUi(UI_CHUNK);
+  let disposed = 0, request;
+  const jsx = (type, props) => ({ type, props });
+  const rows = [];
+  // Node's vm realms lack Symbol.dispose; Electron's renderer has it natively.
+  const profile = loadProfile(patched, {
+    Symbol, petEnabled: false, overlayOpen: false, intl: () => ({ locale: "en", formatMessage() {} }),
+    Layout: props => props.additionalItems, asset: { T: null }, shortcut: null, settingsClick() {}, icon: null,
+    switcher: null, items: null, identity: null, divider: null, workspace: null, analytics: null, more: null, embedded: null,
+  }, {
+    jsx: { jsx, jsxs: jsx, Fragment: "fragment" }, menu: { tJ: props => { rows.push(props); return null; } },
+    services: { appServices: { appServer: { request: value => { request = value; return Promise.resolve({ [Symbol.dispose]: () => disposed++ }); } } } },
+    text: { A: () => null },
+  });
+  const render = node => {
+    if (Array.isArray(node)) return node.forEach(render);
+    if (!node || typeof node !== "object") return;
+    if (typeof node.type === "function") render(node.type(node.props));
+    else render(node.props.children);
+  };
+  render(profile({ sidebarFooter: null, onClose: () => {} }));
+  rows.find(row => row.children === "Switch account…").onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(request.request.method, "community/accountSwitcher");
+  assert.equal(disposed, 1);
+  // A window without the desktop app-server service fails closed silently.
+  const missing = loadProfile(patched, {
+    petEnabled: false, overlayOpen: false, intl: () => ({ locale: "en", formatMessage() {} }),
+    Layout: props => props.additionalItems, asset: { T: null }, shortcut: null, settingsClick() {}, icon: null,
+    switcher: null, items: null, identity: null, divider: null, workspace: null, analytics: null, more: null, embedded: null,
+  }, {
+    jsx: { jsx, jsxs: jsx, Fragment: "fragment" }, menu: { tJ: props => { rows.push(props); return null; } },
+    services: { appServices: undefined }, text: { A: () => null },
+  });
+  rows.length = 0;
+  render(missing({ sidebarFooter: null, onClose: () => {} }));
+  assert.doesNotThrow(() => rows.find(row => row.children === "Switch account…").onClick());
+});
+
+test("main app-server service answers the switcher method and gates other requests while busy", async () => {
+  const main = 'class AppServerService{connections;window;constructor(c,w){this.connections=c,this.window=w}replayState(){for(let t of this.connections.getAllHostIds());}async request(e){let{hostId:t,request:r,retainResponse:i}=e,n=gate(t)?local.send(r):{type:"request",request:r};if("response"===n.type)return reply(e,n.response);let s=()=>this.connections.getConnection(t).handleClientRequest(this.window,n.request,{});return s()}}async function config(options){return[...(0,helpers.computeConfig)(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
+  const forwarded = [];
+  const remote = { hostConfig: { id: "ssh", kind: "ssh" }, handleClientRequest: (_window, request) => forwarded.push(request.method) };
+  const local = { hostConfig: { id: "local", kind: "local" }, handleClientRequest: (_window, request) => forwarded.push(request.method) };
+  const connections = { getAllHostIds: () => ["local", "ssh"], getConnection: id => id === "ssh" ? remote : local };
+  const Service = vm.runInNewContext(`${applyMain(main)};AppServerService`, {
+    gate: () => false, local: {}, reply: (e, message) => ({ type: "mcp-response", hostId: e.hostId, message }),
+    require: () => { throw new Error("electron is not loaded for remote hosts"); },
+  });
+  const service = new Service(connections, { browserWindow: null, webContents: {} });
+  await service.request({ hostId: "local", request: { id: 1, method: "thread/list" } });
+  assert.deepEqual(forwarded, ["thread/list"]);
+  const refused = await service.request({ hostId: "ssh", request: { id: 2, method: "community/accountSwitcher" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(refused)), {
+    type: "mcp-response", hostId: "ssh", message: { id: 2, error: { code: -32000, message: "Account switching is unavailable." } },
+  });
+  connections.codexLinuxAccountSwitcher = { isBusy: () => true };
+  const blocked = await service.request({ hostId: "local", request: { id: 3, method: "thread/list" } });
+  assert.equal(blocked.message.error.code, -32000);
+  assert.deepEqual(forwarded, ["thread/list"]);
 });
 
 test("native account menu follows the app locale and marks the current account", async t => {
@@ -638,10 +708,10 @@ test("official main and profile dropdown chunks patch uniquely and remain valid 
       const ident = "[A-Za-z_$][\\w$]*";
       const helper = patched.match(new RegExp(
         `/\\*codexLinuxAccountSwitcherUi\\*/function codexLinuxAccountSwitcherRow\\(close,intl\\)\\{return\\(0,(${ident})\\.jsx\\)\\((${ident})\\.(${ident}),` +
-        `\\{onClick:\\(\\)=>\\{close\\(\\);(${ident})\\.(${ident})\\.dispatchMessage[\\s\\S]*?function codexLinuxAccountSwitcherItems\\(items,close,intl\\)\\{[^{}]*\\{[^{}]*\\}\\)\\}`));
+        `\\{onClick:\\(\\)=>\\{close\\(\\);let server=(${ident})\\.appServices\\?\\.appServer;[\\s\\S]*?function codexLinuxAccountSwitcherItems\\(items,close,intl\\)\\{[^{}]*\\{[^{}]*\\}\\)\\}`));
       assert.ok(helper, "injected module-scope helper");
-      const [code, jsxAlias, menuModule, menuExport, busModule, busExport] = helper;
-      for (const name of [jsxAlias, menuModule, busModule]) {
+      const [code, jsxAlias, menuModule, menuExport, servicesModule] = helper;
+      for (const name of [jsxAlias, menuModule, servicesModule]) {
         assert.match(source, new RegExp(`[,\\s]${name.replace(/\$/g, "\\$")}=[A-Za-z_$][\\w$]*\\("[^"]+"\\)`), `${name} is a module import binding`);
       }
       const sent = [], rendered = [];
@@ -650,7 +720,7 @@ test("official main and profile dropdown chunks patch uniquely and remain valid 
       const jsx = (type, props) => ({ type, props });
       const items = vm.runInNewContext(`${code};codexLinuxAccountSwitcherItems`, {
         [jsxAlias]: { jsx, jsxs: jsx, Fragment: "fragment" }, [menuModule]: { [menuExport]: component },
-        [busModule]: { [busExport]: { dispatchMessage: (...args) => sent.push(args) } },
+        [servicesModule]: { appServices: { appServer: { request: request => { sent.push(request); return Promise.resolve(null); } } } },
       });
       const element = items("existing", () => closed++, { locale: "pl" });
       assert.equal(element.props.children[0], "existing");
@@ -663,9 +733,12 @@ test("official main and profile dropdown chunks patch uniquely and remain valid 
       assert.equal(sent.length, 0);
       rendered[0].onClick();
       assert.equal(closed, 1);
-      assert.deepEqual([sent.length, sent[0][0], sent[0][1].request.method], [1, "mcp-request", "community/accountSwitcher"]);
+      assert.deepEqual([sent.length, sent[0].hostId, sent[0].request.method], [1, "local", "community/accountSwitcher"]);
     }
-    for (const invalid of [source + source, source.replaceAll("mcp-request", "retired-request").replaceAll("accountSwitcher", "retiredSwitcher")]) {
+    const drifted = kind === "main"
+      ? source.replaceAll("handleClientRequest(this.window,", "retiredRequest(this.window,")
+      : source.replaceAll(".appServices?.avatarOverlay?.toggle(", ".appServices?.retiredOverlay?.toggle(");
+    for (const invalid of [source + source, drifted]) {
       assert.equal(apply(invalid), invalid);
     }
   }

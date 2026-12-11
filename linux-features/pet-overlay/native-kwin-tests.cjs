@@ -291,8 +291,8 @@ module.exports = function register({ controllerFromPatchedSource, applyPetOverla
     const renderer = () => rendererGesture({ native: layoutMessage().codexPetOverlayNativeDrag,
       complete: (id, alt, sample) => c.codexPetOverlayCompleteRendererDrag(1, id, alt, sample),
       dispatch(type, payload) {
-        if (type === "avatar-overlay-drag-start") start(payload.codexPetOverlayGestureId);
-        else if (type === "avatar-overlay-drag-end") c.endDrag(1, payload, payload.altKey);
+        if (type === "startDrag") start(payload.codexPetOverlayGestureId);
+        else if (type === "endDrag") c.endDrag(1, payload, payload.altKey);
       } });
     return { ...k, saved, start, renderer };
   }
@@ -333,7 +333,7 @@ module.exports = function register({ controllerFromPatchedSource, applyPetOverla
     assert.deepEqual({ ...k.controller.codexPetOverlayMascotLocalPosition }, { left: 126, top: 136 });
     assert.equal(k.controller.codexPetOverlayMascotDragState, null);
     assert.equal(r.clicks.length, 0);
-    assert.deepEqual(r.messages.map(message => message.type), ["avatar-overlay-drag-start"]);
+    assert.deepEqual(r.messages.map(message => message.type), ["startDrag"]);
   });
 
   for (const alt of [false, true]) test(`stationary native click preserves snapped placement; Alt=${alt}`, async () => {

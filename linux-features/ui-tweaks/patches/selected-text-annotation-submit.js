@@ -51,8 +51,8 @@ function occurrenceCount(source, text) {
 function shortcutContract(source) {
   const { escapeRegExp, findMatchingBrace } = helpers();
   const commandAnchor = uniqueMatch(source,
-    `"focusPageBlockControls"===(?<command>${IDENT})\\|\\|` +
-      `"newPrivatePage"===\\k<command>\\|\\|"copyPageLink"===\\k<command>\\|\\|"clearAllUnreads"===\\k<command>(?![\\w$])`,
+    `\\(0,${IDENT}\\.${IDENT}\\)\\((?<command>${IDENT}),"focusPageBlockControls","newPrivatePage","copyPageLink"\\)` +
+      `\\|\\|"clearAllUnreads"===\\k<command>(?![\\w$])`,
     "app shortcut editable-scope anchor");
   const start = source.lastIndexOf("function ", commandAnchor.index);
   const header = new RegExp(`^function ${IDENT}\\(${IDENT}\\)\\{`, "u").exec(source.slice(start));

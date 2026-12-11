@@ -99,12 +99,16 @@ that holds the profile dropdown to also run the current
 bundle contract tests, or set `CODEX_SIGNED_EXTRACTED_APP` to the extracted ASAR
 root as the signed-baseline CI job does on both architectures. The webview
 chunk is found by its menu strings (`codex.profileDropdown.settingsPage`,
-`codex.profileDropdown.copyUserIdForEmail`, `avatar-overlay-open`), not by its
+`codex.profileDropdown.copyUserIdForEmail`, the pet toggle's
+`appServices?.avatarOverlay?.toggle(` call), not by its
 file name.
 Enabled feature builds fail closed on missing or
 ambiguous anchors. All profile-menu anchors must live in one rspack module
-factory, and the menu-item, JSX runtime and message-bus references must be that
-module's import bindings. The row is a module-scope function, so minified local
+factory, and the menu-item, JSX runtime and desktop app-services references must
+be that module's import bindings. The row sends `community/accountSwitcher`
+through the window's app-server service (`appServices.appServer.request`); the
+main-process patch answers that method in the per-window app-server service
+before it reaches the app server. The row is a module-scope function, so minified local
 callbacks that reuse an import alias in a nested scope cannot become components.
 The render regression opens each layout repeatedly with the pet enabled and
 disabled, checks that rendering sends no messages, and exercises the explicit

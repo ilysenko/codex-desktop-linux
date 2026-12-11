@@ -12,7 +12,7 @@ test("real renderer callbacks do not open a conversation when Wayland screen coo
   assert.equal(k.calls.length, 1);
   assert.equal(k.calls[0][0], k.messages[0].payload.codexPetOverlayGestureId);
   assert.equal(k.clicks.length, 0);
-  assert.deepEqual(k.messages.map(m => m.type), ["avatar-overlay-drag-start"]);
+  assert.deepEqual(k.messages.map(m => m.type), ["startDrag"]);
 });
 
 test("an ordinary native mascot click waits for the acknowledgement and runs once", async () => {
@@ -38,14 +38,14 @@ test("late completion of a previous gesture leaves the new renderer gesture inta
   assert.equal(k.context.rA.current, current);
   assert.notEqual(k.messages[0].payload.codexPetOverlayGestureId, current.codexPetOverlayGestureId);
   assert.equal(k.clicks.length, 0);
-  assert.deepEqual(k.messages.map(m => m.type), ["avatar-overlay-drag-start", "avatar-overlay-drag-start"]);
+  assert.deepEqual(k.messages.map(m => m.type), ["startDrag", "startDrag"]);
 });
 
 test("other compositor paths keep synchronous click and release handling", async () => {
   const k = scenario({ native: false }); k.down(); const done = k.up();
   assert.equal(k.calls.length, 0);
   assert.equal(k.clicks.length, 1);
-  assert.deepEqual(k.messages.map(m => m.type), ["avatar-overlay-drag-start", "avatar-overlay-drag-end"]);
+  assert.deepEqual(k.messages.map(m => m.type), ["startDrag", "endDrag"]);
   await done;
 });
 
@@ -55,7 +55,7 @@ test("other compositor paths retain the release-only move before ending the gest
   await k.up();
   assert.equal(k.calls.length, 0);
   assert.equal(k.clicks.length, 0);
-  assert.deepEqual(k.messages.map(m => m.type), ["avatar-overlay-drag-start", "avatar-overlay-drag-move", "avatar-overlay-drag-end"]);
+  assert.deepEqual(k.messages.map(m => m.type), ["startDrag", "moveDrag", "endDrag"]);
 });
 
 test("already moving fallback retains its end sample without adding a synthetic move", async () => {
@@ -66,16 +66,16 @@ test("already moving fallback retains its end sample without adding a synthetic 
   assert.deepEqual({ ...k.calls[0][2] }, { pointerScreenX: 230, pointerScreenY: 100,
     shouldMove: false, pointerWindowX: 204, pointerWindowY: 74 });
   assert.equal(k.clicks.length, 0);
-  assert.deepEqual(k.messages.map(m => m.type), ["avatar-overlay-drag-start"]);
+  assert.deepEqual(k.messages.map(m => m.type), ["startDrag"]);
 });
 
 test("gesture patch accepts renamed identifiers and rejects missing or ambiguous anchors", () => {
-  const renamed = fixture.replace(/\b(?:rU|eC|rA|G|tW)\b/g, id => `$${id}`);
+  const renamed = fixture.replace(/\b(?:rU|eC|rA|eD|tW)\b/g, id => `$${id}`);
   const patchedRenamed = applyPetOverlayGestureRendererPatch(renamed);
   assert.doesNotThrow(() => new vm.Script(patchedRenamed));
   assert.match(patchedRenamed, /\$tW\.appServices\.avatarOverlay,/);
-  assert.match(patchedRenamed, /s\.codexPetOverlayGestureId==null&&\$G\.O1\.dispatchMessage\("avatar-overlay-drag-end",/);
-  for (const anchor of ["beganOnQuickChatBar:", "let{hasMoved:", "avatar-overlay-drag-start", ".setQuickChatStashed(null)"])
+  assert.match(patchedRenamed, /s\.codexPetOverlayGestureId==null&&\(0,\$eD\.r\)\(\$tW\.appServices\?\.avatarOverlay\?\.endDrag\(/);
+  for (const anchor of ["beganOnQuickChatBar:", "let{hasMoved:", "avatarOverlay?.startDrag(", ".setQuickChatStashed(null)"])
     assert.throws(() => applyPetOverlayGestureRendererPatch(fixture.replaceAll(anchor, "drifted")));
   assert.throws(() => applyPetOverlayGestureRendererPatch(fixture + fixture));
 });

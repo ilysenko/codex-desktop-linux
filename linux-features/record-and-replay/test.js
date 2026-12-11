@@ -22,7 +22,10 @@ const {
   applyRecordReplayPluginGatePatch,
   applyRecordReplayMainBridgePatch,
   descriptors,
+  hasRecordReplayDictationTranscriptContract,
   recordReplayBridgeSource,
+  recordReplayDictationTranscriptState,
+  recordReplayGlobalDictationState,
   recordReplayHelperSource,
   recordReplayHudRuntimeSource,
 } = require("./patch.js");
@@ -33,8 +36,14 @@ const {
 
 const featureDir = __dirname;
 
-// Current rspack/SWC composer dictation block (double quotes, Yoda comparisons).
+// Current composer dictation block: history goes through the typed global
+// dictation app service inside an explicit-resource-management block.
 function currentComposerTranscriptFixture() {
+  return "async function send(){let p=\"Create an image of a neon cabin\",c={id:\"session-1\",setTranscript(){}},a={dictationSessionId:\"session-1\",performance:{mark(){}}},i={action:\"send\",recovery:null},s={chatgpt:null,onRecoveryChange:null,onTranscriptRetry:async()=>{},onTranscriptSend:async(t,e)=>globalThis.events.push([\"send\",t,e]),onTranscriptInsert:async(t,e)=>globalThis.events.push([\"insert\",t,e]),onTranscriptCancel:()=>globalThis.events.push([\"cancel\"])},x=null,te={current:i};if(p.length>0||null!=x){if(p.length>0&&null==c&&null==s.chatgpt){let e={stack:[],error:void 0,hasError:!1};try{(0,ru._)(e,E.appServices?.globalDictation?.recordHistory(p),!1)}catch(t){e.error=t,e.hasError=!0}finally{(0,rd._)(e)}}else c?.setTranscript(p,void 0);a.performance.mark(\"transcript_dispatched\");let e=c?.id;if(null!=i.recovery&&null!=s.onRecoveryChange){await s.onTranscriptRetry?.(p,e,x)}else if(\"send\"===i.action){let t=null==x?s.onTranscriptSend(p,e):s.onTranscriptSend(p,e,x);await t}else{let t=null==x?s.onTranscriptInsert(p,e):s.onTranscriptInsert(p,e,x);await t,te.current===i&&\"send\"===te.current.action&&await s.onTranscriptSend(\"\",e,x)}}else s.onTranscriptCancel?.()}";
+}
+
+// Retired composer dictation block that dispatched a history view message.
+function retiredDispatchComposerTranscriptFixture() {
   return "async function send(){let p=\"Create an image of a neon cabin\",c={id:\"session-1\",setTranscript(){}},a={dictationSessionId:\"session-1\",performance:{mark(){}}},i={action:\"send\",recovery:null},s={chatgpt:null,onRecoveryChange:null,onTranscriptRetry:async()=>{},onTranscriptSend:async(t,e)=>globalThis.events.push([\"send\",t,e]),onTranscriptInsert:async(t,e)=>globalThis.events.push([\"insert\",t,e]),onTranscriptCancel:()=>globalThis.events.push([\"cancel\"])},x=null,te={current:i};if(p.length>0||null!=s.chatgpt){null==c&&null==s.chatgpt?une.getInstance().dispatchMessage(\"global-dictation-record-history-item\",{text:p}):c?.setTranscript(p),a.performance.mark(\"transcript_dispatched\");let e=c?.id;if(null!=i.recovery&&null!=s.onRecoveryChange){await s.onTranscriptRetry?.(p,e,x)}else if(\"send\"===i.action){let t=null==x?s.onTranscriptSend(p,e):s.onTranscriptSend(p,e,x);await t}else{let t=null==x?s.onTranscriptInsert(p,e):s.onTranscriptInsert(p,e,x);await t,te.current===i&&\"send\"===te.current.action&&await s.onTranscriptSend(\"\",e,x)}}else s.onTranscriptCancel?.()}";
 }
 
@@ -43,30 +52,26 @@ function retiredComposerTranscriptFixture() {
   return "async function send(){let p=`Create an image of a neon cabin`,c={setTranscript(){}},a={dictationSessionId:`session-1`,performance:{mark(){}}},i={action:`send`,recovery:null},s={chatgpt:null,onRecoveryChange:null,onTranscriptRetry:async()=>{},onTranscriptSend:async(t,e)=>globalThis.events.push([`send`,t,e]),onTranscriptInsert:async(t,e)=>globalThis.events.push([`insert`,t,e]),onTranscriptCancel:()=>globalThis.events.push([`cancel`])},x=null,te={current:i};if(p.length>0||s.chatgpt!=null){c==null&&s.chatgpt==null?une.getInstance().dispatchMessage(`global-dictation-record-history-item`,{text:p}):c?.setTranscript(p),a.performance.mark(`transcript_dispatched`);let e=c==null?void 0:a.dictationSessionId;if(i.recovery!=null&&s.onRecoveryChange!=null){await s.onTranscriptRetry?.(p,e,x)}else if(i.action===`send`){let t=x==null?s.onTranscriptSend(p,e):s.onTranscriptSend(p,e,x);await t}else{let t=x==null?s.onTranscriptInsert(p,e):s.onTranscriptInsert(p,e,x);await t,te.current===i&&te.current.action===`send`&&await s.onTranscriptSend(``,e,x)}}else s.onTranscriptCancel?.()}";
 }
 
-// Current rspack/SWC global dictation success chain: the completion dispatch is
-// the else branch of a recovery ternary and the dispatcher is a member access.
+// Current global dictation success branch: completion goes through the typed
+// app service in the else branch of the recovery check, inside an
+// explicit-resource-management block, before `transcript_dispatched`.
 const CURRENT_GLOBAL_DICTATION_SOURCE =
+  "async function U(e,t,n=null){let r=Date.now(),i=await (null==n?I(e.audio):W(n,e.audio));e.analytics.performance.mark(\"final_received\");let a=await E({transcript:i,cleanupEnabled:t});if(J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),null!=e.recovery&&null!=e.onRecoveryChange)globalThis.recovered(a);else{let t={stack:[],error:void 0,hasError:!1};try{(0,Rn._)(t,L.appServices.globalDictation?.complete({sessionId:e.sessionId,text:a}),!1)}catch(e){t.error=e,t.hasError=!0}finally{(0,Ri._)(t)}}e.analytics.performance.mark(\"transcript_dispatched\")}";
+// Retired success chain that dispatched a `global-dictation-completed` view message.
+const RETIRED_DISPATCH_GLOBAL_DICTATION_SOURCE =
   "async function U(e,t,n=null){let r=Date.now(),i=await (null==n?I(e.audio):W(n,e.audio));e.analytics.performance.mark(\"final_received\");let a=await E({transcript:i,cleanupEnabled:t});J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),null!=e.recovery&&null!=e.onRecoveryChange?globalThis.recovered(a):x.O1.dispatchMessage(\"global-dictation-completed\",{sessionId:e.sessionId,text:a}),e.analytics.performance.mark(\"transcript_dispatched\")}";
 const RETIRED_GLOBAL_DICTATION_SOURCE =
   "async function U(e,t,n=null){let r=Date.now(),i=n==null?await I(e.audio):await W(n,e.audio);e.analytics.performance.mark(`final_received`);let a=await E({transcript:i,cleanupEnabled:t});J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),B.dispatchMessage(`global-dictation-completed`,{sessionId:e.sessionId,text:a}),e.analytics.performance.mark(`transcript_dispatched`)}";
 
-const GLOBAL_DICTATION_COMPLETION_CONTRACT = new RegExp(
-  String.raw`(?<![\w$.])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.dispatchMessage\("global-dictation-completed",\{sessionId:([A-Za-z_$][\w$]*)\.sessionId,text:[A-Za-z_$][\w$]*\}\),\1\.analytics\.performance\.mark\("transcript_dispatched"\)`,
-  "g",
-);
-
 function applyValidatedSignedGlobalDictationPatch(source) {
-  const completionContracts = source.match(GLOBAL_DICTATION_COMPLETION_CONTRACT) ?? [];
-  assert.equal(
-    completionContracts.length,
-    1,
-    `expected exactly one global dictation completion contract, found ${completionContracts.length}`,
-  );
+  const state = recordReplayGlobalDictationState(source);
+  assert.equal(state.kind, "current", "expected exactly one current global dictation completion contract");
   return applyRecordReplayGlobalDictationTranscriptPatch(source);
 }
 
-// Current desktop fetch wrapper: only the dictation route remains upstream.
-const FETCH_WRAPPER_FIXTURE = "class FetchWrapper{constructor(){this.options={chunkedMessageSender:{sendInlineMessageForView:(e,t)=>{(globalThis.viewMessages??=[]).push({view:e,message:t})}}}}async handleRequest(e,t){if(\"/codex/dictation-stream-connect-info\"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t);throw Error(\"HTTP requests must use the HTTP fetch service.\")}async handleDictationStreamConnectInfoRequest(e,t){try{this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:\"fetch-response\",responseType:\"success\",requestId:t.requestId,status:200,headers:{\"content-type\":\"application/json\"},bodyJsonString:\"{}\"})}catch(r){this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:\"fetch-response\",responseType:\"error\",requestId:t.requestId,status:432,error:\"failed\"})}}}var fetchWrapper=new FetchWrapper;";
+// Current desktop window message handler: the switch ignores unknown types and
+// replies reach the view through the handler's own chunked view sender.
+const VIEW_MESSAGE_HANDLER_FIXTURE = "class ViewMessageHandler{hostId;chunkedMessageSender;constructor(){this.chunkedMessageSender={sendInlineMessageForView:(e,t)=>{(globalThis.viewMessages??=[]).push({view:e,message:t})}}}async handleMessage(e,t){switch(t.type){case\"log-message\":case\"ready\":break;case\"open-vscode-command\":throw Error(`\"${t.type}\" is not implemented in Electron.`)}}sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}}var viewMessageHandler=new ViewMessageHandler;";
 
 // Previous Vite/rolldown minifier shape (template literals, `x==null`, `var X=class`).
 function retiredChronicleControllerFixture() {
@@ -81,7 +86,7 @@ function retiredChronicleControllerFixture() {
     "var appOptions={getSkysightRecorderController:()=>Cr().skysight?xe:null,artifactSessionHostLifecycle:null};",
     "var connection={enableSkysightChronicle:()=>xe.enable(),resumeChronicle:()=>xe.resume()};",
     "var Host=class{constructor(){this.options=appOptions;let i=connection;this.services={chronicle:process.platform===`darwin`&&this.options.getSkysightRecorderController!=null?new $O(i,this.options.getSkysightRecorderController,()=>Cr().skysight,()=>globalThis.applications,e=>globalThis.resolvedApplications,{list:()=>globalThis.history,listSuggestions:()=>globalThis.historySuggestions,listSummaryIntervals:e=>[e]}):void 0}}};var host=new Host;",
-    FETCH_WRAPPER_FIXTURE,
+    VIEW_MESSAGE_HANDLER_FIXTURE,
   ].join("");
 }
 
@@ -98,7 +103,7 @@ function currentChronicleControllerFixture() {
     "var appOptions={getSkysightRecorderController:()=>(0,Fl.Cr)().skysight?xe:null,artifactSessionHostLifecycle:null};",
     "var connection={enableSkysightChronicle:()=>xe.enable(),resumeChronicle:()=>xe.resume()};",
     "class Host{constructor(){this.options=appOptions;let i=connection;this.services={chronicle:\"darwin\"===process.platform&&null!=this.options.getSkysightRecorderController?new $O(i,this.options.getSkysightRecorderController,()=>(0,Fl.Cr)().skysight,()=>globalThis.applications,e=>globalThis.resolvedApplications,{list:()=>globalThis.history,listSuggestions:()=>globalThis.historySuggestions,listSummaryIntervals:e=>[e]}):void 0}}}var host=new Host;",
-    FETCH_WRAPPER_FIXTURE,
+    VIEW_MESSAGE_HANDLER_FIXTURE,
   ].join("");
 }
 
@@ -246,10 +251,14 @@ test("record-and-replay webview descriptors locate rspack chunks by content need
     assert.equal(descriptor.assetPattern, undefined, descriptor.id);
   }
   assert.deepEqual(hud.assetNeedles, ["codex-host-chunked-message-v1", "as __webpack_require__}"]);
-  assert.deepEqual(dictation.assetNeedles, ["global-dictation-record-history-item", "transcript_dispatched"]);
-  assert.deepEqual(global.assetNeedles, ["global-dictation-completed", "transcript_dispatched"]);
-  assert.equal(dictation.assetMatch(currentComposerTranscriptFixture()), true);
-  assert.equal(dictation.assetMatch(retiredComposerTranscriptFixture()), false);
+  assert.deepEqual(dictation.assetNeedles, [".globalDictation?.recordHistory(", "transcript_dispatched"]);
+  assert.deepEqual(global.assetNeedles, [".globalDictation?.complete({sessionId:", "transcript_dispatched"]);
+  // rspack duplicates the composer module into several chunks; all are patched.
+  assert.equal(dictation.assetMatch, undefined);
+  assert.equal(global.assetMatch, undefined);
+  assert.equal(hasRecordReplayDictationTranscriptContract(currentComposerTranscriptFixture()), true);
+  assert.equal(hasRecordReplayDictationTranscriptContract(retiredDispatchComposerTranscriptFixture()), false);
+  assert.equal(hasRecordReplayDictationTranscriptContract(retiredComposerTranscriptFixture()), false);
 });
 
 test("record-and-replay patches the signed rspack webview and main chunks", { skip: !process.env.CODEX_SIGNED_EXTRACTED_APP }, () => {
@@ -264,15 +273,21 @@ test("record-and-replay patches the signed rspack webview and main chunks", { sk
     return needles.every((needle) => source.includes(needle));
   });
   const dictation = descriptors.find((patch) => patch.id === "record-replay-dictation-transcript");
-  const dictationOwners = containing(dictation.assetNeedles)
-    .filter((name) => dictation.assetMatch(fs.readFileSync(path.join(assetsDir, name), "utf8"), name));
-  assert.equal(dictationOwners.length, 1, dictationOwners.join(","));
-  const dictationSource = fs.readFileSync(path.join(assetsDir, dictationOwners[0]), "utf8");
-  const dictationPatched = applyRecordReplayDictationTranscriptPatch(dictationSource);
-  assert.notEqual(dictationPatched, dictationSource);
-  assert.equal(applyRecordReplayDictationTranscriptPatch(dictationPatched), dictationPatched);
+  const dictationOwners = containing(dictation.assetNeedles);
+  assert.ok(dictationOwners.length >= 1, "composer dictation owners");
+  for (const name of dictationOwners) {
+    const dictationSource = fs.readFileSync(path.join(assetsDir, name), "utf8");
+    assert.equal(recordReplayDictationTranscriptState(dictationSource).kind, "current", name);
+    const { value: dictationPatched, warnings } = captureWarns(() =>
+      applyRecordReplayDictationTranscriptPatch(dictationSource));
+    assert.deepEqual(warnings, [], name);
+    assert.notEqual(dictationPatched, dictationSource, name);
+    assert.equal(recordReplayDictationTranscriptState(dictationPatched).kind, "patched", name);
+    assert.equal(applyRecordReplayDictationTranscriptPatch(dictationPatched), dictationPatched, name);
+  }
 
-  const globalOwners = containing(["global-dictation-completed", "transcript_dispatched"]);
+  const global = descriptors.find((patch) => patch.id === "record-replay-global-dictation-transcript");
+  const globalOwners = containing(global.assetNeedles);
   assert.equal(globalOwners.length, 1, globalOwners.join(","));
   const globalSource = fs.readFileSync(path.join(assetsDir, globalOwners[0]), "utf8");
   const { value: globalPatched, warnings: globalWarnings } = captureWarns(() =>
@@ -287,10 +302,8 @@ test("record-and-replay patches the signed rspack webview and main chunks", { sk
     globalPatched.split("vscode://codex/linux-record-replay-speech-context-active").length - 1,
     1,
   );
-  assert.match(
-    globalPatched,
-    /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.dispatchMessage\("fetch",\{hostId:"local",requestId:/u,
-  );
+  assert.equal(recordReplayGlobalDictationState(globalPatched).kind, "patched");
+  assert.match(globalPatched, /sendMessageFromView\(\{type:"codex-linux-bridge-request",requestId:/u);
 
   const runtimeEntries = containing(["codex-host-chunked-message-v1", "as __webpack_require__}"]);
   assert.ok(runtimeEntries.length >= 1);
@@ -387,7 +400,7 @@ test("record-and-replay bridge patch is idempotent and uses execFile", () => {
   );
 });
 
-test("record-and-replay bridge handlers are served through the Chronicle fetch route", async () => {
+test("record-and-replay bridge handlers are served through the Chronicle view message route", async () => {
   const patched = applyRecordReplayMainBridgePatch(applyChronicleSkysightMainBridgePatch(currentChronicleControllerFixture()));
   const calls = [];
   const context = {
@@ -415,14 +428,16 @@ test("record-and-replay bridge handlers are served through the Chronicle fetch r
       throw new Error(`unexpected require: ${id}`);
     },
   };
-  vm.runInNewContext(`${patched};globalThis.fetchWrapper=fetchWrapper;`, context);
-  await context.globalThis.fetchWrapper.handleRequest("view", {
+  vm.runInNewContext(`${patched};globalThis.viewMessageHandler=viewMessageHandler;`, context);
+  await context.globalThis.viewMessageHandler.handleMessage("view", {
+    type: "codex-linux-bridge-request",
     requestId: "speech",
     url: "vscode://codex/linux-record-replay-speech-context-active",
     body: JSON.stringify({ transcript: "hello", source: "codex-global-dictation" }),
   });
   const [{ view, message }] = context.globalThis.viewMessages;
   assert.equal(view, "view");
+  assert.equal(message.type, "codex-linux-bridge-response");
   assert.equal(message.responseType, "success");
   assert.equal(message.requestId, "speech");
   assert.equal(JSON.parse(message.bodyJsonString).ok, true);
@@ -465,13 +480,13 @@ test("record-and-replay rejects incomplete current bridge variants byte-identica
   }
 });
 
-test("record-and-replay requires the Chronicle bridge registry and fetch route", () => {
+test("record-and-replay requires the Chronicle bridge registry and view message route", () => {
   const current = applyChronicleSkysightMainBridgePatch(currentChronicleControllerFixture());
   const variants = {
     "chronicle not applied": currentChronicleControllerFixture(),
     "missing registry end marker": current.replace("/*codex-linux-chronicle-bridge-handlers-end*/", ""),
     "duplicate registry end marker": `${current}/*codex-linux-chronicle-bridge-handlers-end*/`,
-    "missing Chronicle fetch route": current.replace("/*codex-linux-chronicle-skysight-route*/", ""),
+    "missing Chronicle view message route": current.replace("/*codex-linux-chronicle-skysight-route*/", ""),
     "missing Chronicle registry": current.replace("const codexLinuxChronicleBridgeHandlers={", "const codexLinuxOtherHandlers={"),
     "missing record runner": current.replace("function codexLinuxRecordReplayRun(", "function codexLinuxRecordReplayExec("),
   };
@@ -814,6 +829,7 @@ test("record-and-replay HUD patch is idempotent and appends runtime UI", () => {
 
 test("record-and-replay rejects retired composer transcript contracts", () => {
   const sources = [
+    retiredDispatchComposerTranscriptFixture(),
     retiredComposerTranscriptFixture(),
     "function send(e,n){let i=`Create an image of a neon cabin`;i.length>0&&(j.getInstance().dispatchMessage(`global-dictation-record-history-item`,{text:i}),e===`send`?n.onTranscriptSend(i):n.onTranscriptInsert(i))}",
     "async function send(){let l=c.trim();l.length>0?(o==null?_m.getInstance().dispatchMessage(`global-dictation-record-history-item`,{text:l}):o.setTranscript(l),r.performance.mark(`transcript_dispatched`),t.action===`send`?await a.onTranscriptSend(l):(await a.onTranscriptInsert(l),U.current===t&&U.current.action===`send`&&await a.onTranscriptSend(``))):a.onTranscriptCancel?.()}",
@@ -843,7 +859,9 @@ test("record-and-replay matches and executes the current composer transcript blo
         return true;
       },
     },
-    une: { getInstance: () => ({ dispatchMessage() {} }) },
+    ru: { _: (_scope, value) => value },
+    rd: { _: () => {} },
+    E: { appServices: { globalDictation: { recordHistory: (text) => context.globalThis.events.push(["history", text]) } } },
   };
   vm.runInNewContext(`${patched};globalThis.run=send`, context);
   await context.globalThis.run();
@@ -872,27 +890,48 @@ test("record-and-replay transcript repair rejects duplicate, partial, mixed, and
   const descriptor = descriptors.find((patch) => patch.id === "record-replay-dictation-transcript");
 
   assert.ok(descriptor);
-  assert.equal(descriptor.assetMatch(current), true);
-  assert.equal(descriptor.assetMatch(patched), true);
+  assert.equal(hasRecordReplayDictationTranscriptContract(current), true);
+  assert.equal(hasRecordReplayDictationTranscriptContract(patched), true);
   for (const [name, source] of Object.entries(variants)) {
-    assert.equal(descriptor.assetMatch(source), false, name);
-    assert.equal(applyRecordReplayDictationTranscriptPatch(source), source, name);
+    assert.equal(hasRecordReplayDictationTranscriptContract(source), false, name);
+    const result = captureWarns(() => descriptor.apply(source));
+    assert.equal(result.value, source, name);
+    assert.equal(result.warnings.length, 1, name);
+    assert.match(result.warnings[0], /dictation transcript send point/, name);
   }
 });
 
-test("record-and-replay rejects the retired pre-analytics global dictation contract", () => {
-  const source =
-    "async function L(e,t,n=null){let r=await f({transcript:null==n?await y(e.audio):await R(n,e.audio),cleanupEnabled:t});U===e&&(U=null),a.dispatchMessage(\"global-dictation-completed\",{sessionId:e.sessionId,text:r})}";
-  const result = captureWarns(() => applyRecordReplayGlobalDictationTranscriptPatch(source));
-
-  assert.equal(result.value, source);
-  assert.equal(result.warnings.length, 1);
+test("record-and-replay ignores retired view-message global dictation contracts", () => {
+  const retired = [
+    "async function L(e,t,n=null){let r=await f({transcript:null==n?await y(e.audio):await R(n,e.audio),cleanupEnabled:t});U===e&&(U=null),a.dispatchMessage(\"global-dictation-completed\",{sessionId:e.sessionId,text:r})}",
+    RETIRED_GLOBAL_DICTATION_SOURCE,
+    RETIRED_DISPATCH_GLOBAL_DICTATION_SOURCE,
+  ];
+  for (const source of retired) {
+    assert.equal(recordReplayGlobalDictationState(source).kind, "drifted");
+    const result = captureWarns(() => applyRecordReplayGlobalDictationTranscriptPatch(source));
+    assert.equal(result.value, source);
+    assert.deepEqual(result.warnings, []);
+  }
 });
 
-test("record-and-replay rejects the retired template-literal global dictation chain", () => {
-  const result = captureWarns(() => applyRecordReplayGlobalDictationTranscriptPatch(RETIRED_GLOBAL_DICTATION_SOURCE));
-  assert.equal(result.value, RETIRED_GLOBAL_DICTATION_SOURCE);
-  assert.equal(result.warnings.length, 1);
+test("record-and-replay rejects drifted current global dictation contracts byte-identically", () => {
+  const patched = applyRecordReplayGlobalDictationTranscriptPatch(CURRENT_GLOBAL_DICTATION_SOURCE);
+  const variants = {
+    "renamed mark": CURRENT_GLOBAL_DICTATION_SOURCE.replace("transcript_dispatched", "transcript_saved"),
+    "mismatched session": CURRENT_GLOBAL_DICTATION_SOURCE.replace("sessionId:e.sessionId", "sessionId:o.sessionId"),
+    "missing resource scope": CURRENT_GLOBAL_DICTATION_SOURCE.replace("finally{(0,Ri._)(t)}", ""),
+    duplicate: CURRENT_GLOBAL_DICTATION_SOURCE + CURRENT_GLOBAL_DICTATION_SOURCE,
+    mixed: CURRENT_GLOBAL_DICTATION_SOURCE + patched,
+    "altered capture": patched.replace("codex-global-dictation", "codex-other-dictation"),
+  };
+  for (const [name, source] of Object.entries(variants)) {
+    assert.equal(recordReplayGlobalDictationState(source).kind, "drifted", name);
+    const result = captureWarns(() => applyRecordReplayGlobalDictationTranscriptPatch(source));
+    assert.equal(result.value, source, name);
+    assert.equal(result.warnings.length, 1, name);
+    assert.match(result.warnings[0], /global dictation completion point/, name);
+  }
 });
 
 test("record-and-replay matches the current rspack global dictation success chain", () => {
@@ -901,9 +940,12 @@ test("record-and-replay matches the current rspack global dictation success chai
 
   assert.notEqual(patched, source);
   assert.equal(applyRecordReplayGlobalDictationTranscriptPatch(patched), patched);
+  assert.equal(recordReplayGlobalDictationState(source).kind, "current");
+  assert.equal(recordReplayGlobalDictationState(patched).kind, "patched");
   assert.match(patched, /codex-linux-record-replay-global-dictation/);
-  assert.match(patched, /x\.O1\.dispatchMessage\("fetch",/);
-  assert.match(patched, /x\.O1\.dispatchMessage\("global-dictation-completed",\{sessionId:e\.sessionId,text:a\}\)\),e\.analytics/);
+  assert.match(patched, /else\{\(\(\)=>\{let codexLinuxRecordReplayText=String\(a\?\?""\)\.trim\(\);/);
+  assert.match(patched, /sendMessageFromView\(\{type:"codex-linux-bridge-request",/);
+  assert.match(patched, /\}\)\(\);let t=\{stack:\[\],error:void 0,hasError:!1\};try\{\(0,Rn\._\)\(t,L\.appServices\.globalDictation\?\.complete\(\{sessionId:e\.sessionId,text:a\}\),!1\)/);
 });
 
 test("record-and-replay signed validation rejects duplicate global dictation completion contracts", () => {
@@ -911,7 +953,7 @@ test("record-and-replay signed validation rejects duplicate global dictation com
 
   assert.throws(
     () => applyValidatedSignedGlobalDictationPatch(ambiguous),
-    /expected exactly one global dictation completion contract, found 2/,
+    /expected exactly one current global dictation completion contract/,
   );
 });
 
@@ -929,7 +971,15 @@ test("record-and-replay keeps global dictation side effects inside the success b
       I: async () => "spoken words",
       W: async () => "spoken words",
       E: async ({ transcript }) => transcript,
-      x: { O1: { dispatchMessage: (type, payload) => context.events.push([type, payload.url ?? payload.text]) } },
+      Rn: { _: (_scope, value) => value },
+      Ri: { _: () => {} },
+      L: { appServices: { globalDictation: { complete: ({ text }) => context.events.push(["global-dictation-completed", text]) } } },
+    };
+    context.globalThis.electronBridge = {
+      sendMessageFromView: (message) => {
+        context.events.push([message.type, message.url, JSON.parse(message.body).transcript]);
+        return Promise.resolve();
+      },
     };
     vm.runInNewContext(`${patched};globalThis.run=U`, context);
     await context.globalThis.run({
@@ -942,7 +992,7 @@ test("record-and-replay keeps global dictation side effects inside the success b
   };
   assert.deepEqual(await run(null), [
     ["mark", "final_received"],
-    ["fetch", "vscode://codex/linux-record-replay-speech-context-active"],
+    ["codex-linux-bridge-request", "vscode://codex/linux-record-replay-speech-context-active", "spoken words"],
     ["global-dictation-completed", "spoken words"],
     ["mark", "transcript_dispatched"],
   ]);
@@ -1067,7 +1117,7 @@ test("record-and-replay HUD drains queued dictation transcripts into active bund
               bodyJsonString: JSON.stringify(response),
               requestId: payload.requestId,
               responseType: "success",
-              type: "fetch-response",
+              type: "codex-linux-bridge-response",
             },
           });
         }, 0);

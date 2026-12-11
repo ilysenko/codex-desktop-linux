@@ -41,7 +41,7 @@ function metadataService(platform, { windows = [{ app_id: "org.editor", wm_class
   const context = {
     require: name => modules[name], Buffer,
     process: { platform, env: { HOME: "/home/test", XDG_DATA_HOME: "/xdg", XDG_DATA_DIRS: "/empty", CODEX_LINUX_COMPUTER_USE_BACKEND_SOURCE: "/backend" } },
-    catalog: native, cachedApp: async () => null, mediumIcon: async () => "official-medium", smallIcon: async () => "official-small",
+    catalog: native, cachedApps: { w8: async () => null }, mediumIcon: async () => "official-medium", smallIcon: async () => "official-small",
     exports: {},
   };
   context.globalThis = context;

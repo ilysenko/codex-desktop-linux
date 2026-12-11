@@ -95,8 +95,19 @@ function syntheticReasoningSummaryTurnStartBundle() {
   return "async function yY(e,t,n){let s=n,D=n.latestThreadSettings,ee=n.initialParams,me=!fm(e.getHostId());let Ee=e.getDefaultFeatureOverride(vJ)===!0,De=ee?.summary??`none`;D?.summary!==void 0&&(De=D.summary),Ee&&(De=`detailed`),s.summary!==void 0&&(De=s.summary);logger.info(`Reasoning summary turn-start config resolved`,{safe:{concurrentReasoningSummariesFeatureOverrideEnabled:Ee,summary:De}});return{featureOverride:Ee,summary:De}}";
 }
 
+// 26.1209 turn start: the caller that owns `turnStarts` hands its options
+// object to the turn-start operation, which resolves the summary only when the
+// request leaves it unset.
 function syntheticCurrentReasoningSummaryTurnStartBundle() {
-  return 'async function HWt(e,t,n,r,i,a,o){let s=n.request,N=a.latestThreadSettings,S=a.initialParams,C=a.configRequirements,ye=N?.summary??"none";S?.summary!==void 0&&(ye=S.summary),null!=o.reasoningSummaryOverride&&(ye=o.reasoningSummaryOverride),ye=null==C?null:C.model_reasoning_summary??ye,void 0!==s.summary&&(ye=s.summary);logger.info("Reasoning summary turn-start config resolved",{safe:{summary:ye}});return{summary:ye}}async function QWt(e,t,n,r,i,a){let b="aeon"===n.context?.threadStartKind;return await HWt(e,t,n,r,i,a,{canUseProjectlessWorkspace:!(0,gh.ZJ)(e.getHostId()),canMaterializeHostRoots:!(0,gh.ZJ)(e.getHostId())&&!0,preserveWorkspaceSandboxPolicyWithDefault:(0,gh.ZJ)(e.getHostId()),carryProjectlessRuntimeRoots:!(0,gh.ZJ)(e.getHostId()),latestUseAppServerPermissionDefault:!0,reasoningSummaryOverride:!0===e.getDefaultFeatureOverride("concurrent_reasoning_summaries")||b?"detailed":null})}';
+  return 'async function rsT(e,t){let n=e.observeRequest();try{return await async function({manager:e,conversationId:t,operation:n,capabilities:r,origin:i},h){let a=e.getConversation(t),j=a.latestThreadSettings??{},V=a.initialParams??{},e5=a.configRequirements,s={reasoningSummaryOverride:!0===e.getDefaultFeatureOverride("concurrent_reasoning_summaries")||"aeon"===n.context?.threadStartKind?"detailed":null},e8=h.summary;if(void 0===e8){let{summary:e=V.summary??"none"}=j;e8=null==e5?null:e5.model_reasoning_summary??s.reasoningSummaryOverride??e}e.logger.info("Reasoning summary turn-start config resolved",{safe:{reasoningSummaryOverride:s.reasoningSummaryOverride,summary:e8}});return{summary:e8}}(t,t.operation.request)}catch(e){throw e}}function rsK(e){let d=new Map;return(c,p)=>{let _={manager:e,conversationId:c,operation:p,turnStarts:d,capabilities:{}};return rsT(e,_)}}';
+}
+
+// 26.1204 resolved the summary unconditionally and let the request win last.
+function syntheticRetiredOrderedReasoningSummaryTurnStartBundle() {
+  return syntheticCurrentReasoningSummaryTurnStartBundle().replace(
+    'e8=h.summary;if(void 0===e8){let{summary:e=V.summary??"none"}=j;e8=null==e5?null:e5.model_reasoning_summary??s.reasoningSummaryOverride??e}',
+    'e8=V?.summary??"none";j?.summary!==void 0&&(e8=j.summary),null!=s.reasoningSummaryOverride&&(e8=s.reasoningSummaryOverride),e8=null==e5?null:e5.model_reasoning_summary??e8,void 0!==h.summary&&(e8=h.summary);',
+  );
 }
 
 test("remote mobile README assigns every descriptor to one control topology", () => {
@@ -1798,19 +1809,23 @@ test("Linux remote mobile extracted-app patch rejects missing, drifted and ambig
   }
 });
 
-test("retired reasoning-summary resolver is rejected byte-identically", () => {
-  const source = syntheticReasoningSummaryTurnStartBundle();
-  const { result, warnings } = captureWarnings(() =>
-    applyLinuxRemoteMobileReasoningSummaryPatch(source),
-  );
-  assert.equal(result, source);
-  assert.ok(warnings.some((warning) => warning.includes("turn-start resolver")));
+test("retired reasoning-summary resolvers are rejected byte-identically", () => {
+  for (const source of [
+    syntheticReasoningSummaryTurnStartBundle(),
+    syntheticRetiredOrderedReasoningSummaryTurnStartBundle(),
+  ]) {
+    const { result, warnings } = captureWarnings(() =>
+      applyLinuxRemoteMobileReasoningSummaryPatch(source),
+    );
+    assert.equal(result, source);
+    assert.ok(warnings.some((warning) => warning.includes("turn-start resolver")));
+  }
 });
 
 test("reasoning-summary resolver without model configuration is rejected byte-identically", () => {
   const source = syntheticCurrentReasoningSummaryTurnStartBundle().replace(
-    "ye=null==C?null:C.model_reasoning_summary??ye,",
-    "",
+    "e8=null==e5?null:e5.model_reasoning_summary??s.reasoningSummaryOverride??e",
+    "e8=s.reasoningSummaryOverride??e",
   );
   const { result, warnings } = captureWarnings(() =>
     applyLinuxRemoteMobileReasoningSummaryPatch(source),
@@ -1819,19 +1834,21 @@ test("reasoning-summary resolver without model configuration is rejected byte-id
   assert.ok(warnings.some((warning) => warning.includes("turn-start resolver")));
 });
 
-test("reasoning-summary caller without the current Aeon override is rejected byte-identically", () => {
-  const source = syntheticCurrentReasoningSummaryTurnStartBundle().replace(
-    '||b?"detailed"',
-    '?"detailed"',
-  );
-  const { result, warnings } = captureWarnings(() => applyLinuxRemoteMobileReasoningSummaryPatch(source));
-  assert.equal(result, source);
-  assert.ok(warnings.some((warning) => warning.includes("incomplete reasoning-summary")));
+test("reasoning-summary owner without the turn-start caller or header is rejected byte-identically", () => {
+  const owner = syntheticCurrentReasoningSummaryTurnStartBundle();
+  for (const source of [
+    owner.replace("turnStarts:d,", ""),
+    owner.replace("operation:n,capabilities:r,", "operation:n,origin2:r,"),
+  ]) {
+    const { result, warnings } = captureWarnings(() => applyLinuxRemoteMobileReasoningSummaryPatch(source));
+    assert.equal(result, source);
+    assert.ok(warnings.some((warning) => warning.includes("incomplete reasoning-summary")));
+  }
 });
 
 test("duplicate reasoning-summary owner pairs are rejected byte-identically", () => {
   const owner = syntheticCurrentReasoningSummaryTurnStartBundle();
-  const source = owner + owner.replaceAll("HWt", "AWt").replaceAll("QWt", "BWt");
+  const source = owner + owner.replaceAll("rsT", "rsA").replaceAll("rsK", "rsB");
   const { result, warnings } = captureWarnings(() =>
     applyLinuxRemoteMobileReasoningSummaryPatch(source),
   );
@@ -1842,7 +1859,7 @@ test("duplicate reasoning-summary owner pairs are rejected byte-identically", ()
 test("mixed pristine and patched reasoning-summary owner pairs are rejected byte-identically", () => {
   const owner = syntheticCurrentReasoningSummaryTurnStartBundle();
   const patchedOwner = applyLinuxRemoteMobileReasoningSummaryPatch(owner);
-  const pristineOwner = owner.replaceAll("HWt", "AWt").replaceAll("QWt", "BWt");
+  const pristineOwner = owner.replaceAll("rsT", "rsA").replaceAll("rsK", "rsB");
   const source = patchedOwner + pristineOwner;
   const { result, warnings } = captureWarnings(() =>
     applyLinuxRemoteMobileReasoningSummaryPatch(source),
@@ -1857,15 +1874,17 @@ test("partial reasoning-summary owner pairs are rejected byte-identically", () =
   );
   const partialSources = [
     patched.replace(
-      'codexLinuxRemoteMobileHost:(0,gh.ZJ)(e.getHostId())&&"durable"===a.mode,',
+      'codexLinuxRemoteMobileHost:"local"===e.getHostId()&&"durable"===e.getConversation(c)?.mode,',
       "",
     ),
+    patched.replace("codexLinuxRemoteMobileHost:codexLinuxRemoteMobileHost,", ""),
     patched.replace(
-      '/*codexLinuxRemoteMobileReasoningSummaryNone*/navigator.userAgent.includes("Linux")&&o.codexLinuxRemoteMobileHost&&void 0===s.summary&&(ye="none");',
+      '/*codexLinuxRemoteMobileReasoningSummaryNone*/navigator.userAgent.includes("Linux")&&codexLinuxRemoteMobileHost&&void 0===h.summary&&(e8="none");',
       "",
     ),
   ];
   for (const source of partialSources) {
+    assert.notEqual(source, patched);
     const { result, warnings } = captureWarnings(() =>
       applyLinuxRemoteMobileReasoningSummaryPatch(source),
     );
@@ -1876,8 +1895,8 @@ test("partial reasoning-summary owner pairs are rejected byte-identically", () =
 
 test("a reasoning-summary resolver with ambiguous callers is rejected byte-identically", () => {
   const owner = syntheticCurrentReasoningSummaryTurnStartBundle();
-  const callerStart = owner.indexOf("async function QWt");
-  const duplicateCaller = owner.slice(callerStart).replace("QWt", "RWt");
+  const callerStart = owner.indexOf("function rsK");
+  const duplicateCaller = owner.slice(callerStart).replace("rsK", "rsR");
   const source = owner + duplicateCaller;
   const { result, warnings } = captureWarnings(() =>
     applyLinuxRemoteMobileReasoningSummaryPatch(source),
@@ -1886,39 +1905,44 @@ test("a reasoning-summary resolver with ambiguous callers is rejected byte-ident
   assert.ok(warnings.some((warning) => warning.includes("ambiguous or incomplete")));
 });
 
+function loadReasoningSummaryTurnStart(patched, userAgent = "X11; Linux x86_64") {
+  const context = { module: { exports: {} }, navigator: { userAgent } };
+  vm.runInNewContext(`${patched};module.exports=rsK;`, context);
+  return { context, makeStarter: context.module.exports };
+}
+
+function reasoningSummaryManager(hostId, conversation, rollout = true) {
+  return {
+    getConversation: () => conversation,
+    getDefaultFeatureOverride: () => rollout,
+    getHostId: () => hostId,
+    logger: { info() {} },
+    observeRequest: () => ({}),
+  };
+}
+
 test("current reasoning-summary owner keeps durable mobile summaries off and preserves explicit summaries", async () => {
   const source = syntheticCurrentReasoningSummaryTurnStartBundle();
   const patched = applyLinuxRemoteMobileReasoningSummaryPatch(source);
   assert.notEqual(patched, source);
   assert.match(patched, /codexLinuxRemoteMobileReasoningSummaryNone/);
-  assert.match(patched, /codexLinuxRemoteMobileHost:\(0,gh\.ZJ\)\(e\.getHostId\(\)\)&&"durable"===a\.mode/);
+  assert.match(patched, /codexLinuxRemoteMobileHost:"local"===e\.getHostId\(\)&&"durable"===e\.getConversation\(c\)\?\.mode,turnStarts:/);
   assert.equal(applyLinuxRemoteMobileReasoningSummaryPatch(patched), patched);
 
-  const context = {
-    gh: { ZJ: (hostId) => hostId === "local" },
-    logger: { info() {} },
-    module: { exports: {} },
-    navigator: { userAgent: "X11; Linux x86_64" },
+  const { makeStarter } = loadReasoningSummaryTurnStart(patched);
+  const startTurn = (hostId, request, mode) => {
+    const manager = reasoningSummaryManager(hostId, {
+      configRequirements: { model_reasoning_summary: "model" },
+      initialParams: { summary: "auto" },
+      latestThreadSettings: { summary: "auto" },
+      mode,
+    });
+    return makeStarter(manager)("thread-1", { request });
   };
-  vm.runInNewContext(`${patched};module.exports=QWt;`, context);
-  const startTurn = context.module.exports;
-  const args = (request, mode) => [null, { request }, null, null, {
-    configRequirements: { model_reasoning_summary: "model" },
-    initialParams: { summary: "auto" },
-    latestThreadSettings: { summary: "auto" },
-    mode,
-  }];
-  const manager = (hostId) => ({
-    getDefaultFeatureOverride: () => true,
-    getHostId: () => hostId,
-  });
-  assert.equal((await startTurn(manager("local"), ...args({}, "durable"))).summary, "none");
-  assert.equal((await startTurn(manager("local"), ...args({}, "default"))).summary, "model");
-  assert.equal((await startTurn(manager("remote-ssh:dev"), ...args({}, "durable"))).summary, "model");
-  assert.equal(
-    (await startTurn(manager("local"), ...args({ summary: "concise" }, "durable"))).summary,
-    "concise",
-  );
+  assert.equal((await startTurn("local", {}, "durable")).summary, "none");
+  assert.equal((await startTurn("local", {}, "default")).summary, "model");
+  assert.equal((await startTurn("remote-ssh:dev", {}, "durable")).summary, "model");
+  assert.equal((await startTurn("local", { summary: "concise" }, "durable")).summary, "concise");
 });
 
 test("Aeon summaries keep their upstream override outside local Linux durable turns", async () => {
@@ -1926,13 +1950,7 @@ test("Aeon summaries keep their upstream override outside local Linux durable tu
   const patched = applyLinuxRemoteMobileReasoningSummaryPatch(source);
   assert.notEqual(patched, source);
   assert.equal(applyLinuxRemoteMobileReasoningSummaryPatch(patched), patched);
-  const context = {
-    gh: { ZJ: (hostId) => hostId === "local" },
-    logger: { info() {} },
-    module: { exports: {} },
-    navigator: { userAgent: "Linux" },
-  };
-  vm.runInNewContext(`${patched};module.exports=QWt;`, context);
+  const { context, makeStarter } = loadReasoningSummaryTurnStart(patched);
   for (const userAgent of ["Linux", "Macintosh"]) {
     context.navigator.userAgent = userAgent;
     for (const host of ["local", "remote-ssh:dev", "durable"]) {
@@ -1940,16 +1958,15 @@ test("Aeon summaries keep their upstream override outside local Linux durable tu
         for (const aeon of [true, false]) {
           for (const explicit of [undefined, "concise", "none"]) {
             for (const rollout of [true, false]) {
-              const result = await context.module.exports(
-                { getHostId: () => host, getDefaultFeatureOverride: () => rollout },
-                null,
-                {
-                  request: { summary: explicit },
-                  context: { threadStartKind: aeon ? "aeon" : "regular" },
-                },
-                null, null,
+              const manager = reasoningSummaryManager(
+                host,
                 { mode, configRequirements: {}, initialParams: { summary: "auto" } },
+                rollout,
               );
+              const result = await makeStarter(manager)("thread-1", {
+                request: { summary: explicit },
+                context: { threadStartKind: aeon ? "aeon" : "regular" },
+              });
               const localDurable = userAgent === "Linux" && host === "local" && mode === "durable";
               const inherited = aeon || rollout ? "detailed" : "auto";
               const expected = explicit ?? (localDurable ? "none" : inherited);

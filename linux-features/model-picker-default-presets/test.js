@@ -117,14 +117,14 @@ function defaultOptionBuilderModule(name = "o") {
     `function ${name}(e,{isTppConversation:t=!1,includeSyntheticDefault:n=!1,paidModelFallbackEnabled:r=!1}){`,
     "let i=e?.versionOptions?.find(({slugs:t,options:n})=>t.includes(e.defaultModelSlug)&&n.length>0)?.options??e?.options??[],",
     "s=e?.sliderSettings?.length?e.sliderSettings:d(i,t);",
-    "return{defaultOption:n||r?{...c(e,i,s),isDefault:!0}:void 0,",
+    "return{defaultOption:n||r?c(e,i,s):void 0,",
     "versionOptions:e?.versionOptions?.map(n=>({...r?c(e,n.options,s):l(e,n.options,{isTppConversation:t}),version:n}))??[]}}",
     "function l(e,t,{isTppConversation:n=!1}={}){",
     "let r=e?.sliderSettings?.filter(({modelSlug:e})=>t.some(({slug:t})=>t===e))??[];",
     "return c(e,t,[...d(t,n),...r])}",
     "function d(e,t){return e.flatMap(({slug:e,thinkingEffort:n})=>t&&null==n?[]:[{modelSlug:e,thinkingEffort:n??null}])}",
     "function c(e,t,n){let r=n.flatMap(({modelSlug:n,thinkingEffort:r})=>t.find(e=>e.slug===n&&(e.thinkingEffort??null)===r)??[]);",
-    "return{isDefault:!1,options:[...t,...r],powerSettings:n}}",
+    "return{options:[...t,...r],powerSettings:n}}",
     `n.d(t,{nX:()=>${name}})`,
   ].join("");
 }
@@ -198,12 +198,12 @@ function localComposerFixture(name = "LocalComposer") {
 function existingChatStateFixture(stateName = "q8a") {
   return [
     `function ${stateName}(e,t,n,memo=[]){`,
-    'let C={c:()=>memo},slot=(0,C.c)(2),store=e,host={authMethod:t??"chatgpt"},isChatGptAuth=host?.authMethod==="chatgpt",',
+    'let C={c:()=>memo},slot=(0,C.c)(2),store=e,host={authMethod:t??"chatgpt"},H={tn:e=>e},authMethod=(0,H.tn)(host)?.authMethod??null,isChatGptAuth="chatgpt"===authMethod,',
     'target=n??["conversation","thread"],',
     'error=Error("No conversation available for next-turn model update"),',
     'write=async(e,t)=>{if(e.model==="reject")throw error;return e.model!=="fail"},',
     'immediate=function(e,t){return store.set(I.pendingAtom,target,e),write(e,t).finally(()=>{store.get(I.pendingAtom,target)===e&&store.set(I.pendingAtom,target,null)})},',
-    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=!1,x={model:t,reasoningEffort:n,serviceTier:r?.threadSettings?.serviceTier,persistAsDefault:persisted},result=r?.threadSettings!=null?immediate(x,r.threadSettings).catch(()=>!1):(0,I.enqueueSelection)(store,target,x,()=>write(x));await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
+    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=!1,x={model:t,reasoningEffort:n,onThreadModelApplied:r?.onThreadModelApplied,serviceTier:r?.threadSettings?.serviceTier,persistAsDefault:persisted},result=r?.threadSettings!=null?immediate(x,r.threadSettings).catch(()=>!1):(0,I.enqueueSelection)(store,target,x,()=>write(x));await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
     'return{modelSettings:null,async setModelAndReasoningEffortForNextTurn(e,t){return immediate({model:e,reasoningEffort:t})},',
     "setModelAndReasoningEffort:de,error}}",
     "function Next(){}",
@@ -533,7 +533,7 @@ test("upstream Default-selection compatibility audit fails closed on missing and
       "s=e?.sliderSettings?.length?e.sliderSettings:d(i,t)",
       "s=[...d(i,t),...e?.sliderSettings??[]]",
     ),
-    module.replace("{...c(e,i,s),isDefault:!0}", "{...c(e,i,d(i,t)),isDefault:!0}"),
+    module.replace("?c(e,i,s):void 0", "?c(e,i,d(i,t)):void 0"),
     module.replace("powerSettings:n}}", "powerSettings:r}}"),
   ]) {
     const source = defaultOptionBuilderFixture(drifted);
@@ -1082,7 +1082,7 @@ test("queued writes retain only successful preset selections and clear the activ
   const presets = context([{ model: "gpt-5.6-sol", effort: "medium", default: true }]);
   const source = [
     'let active="active",pending="pending",out={},F={define:(_key,fn)=>fn,context:null},R={d:(into,_unused,api)=>Object.assign(into,api)};',
-    'let dispatch=(0,F.define)(F.context,(_,{scope:v})=>{return async function queued(job){let r,i;let u=!1;try{u=await job.write()}catch{}r=v,i=job,r.get(active,i.target)===i.selection&&(r.set(active,i.target,null),r.get(pending,i.target)===i.selection&&r.set(pending,i.target,null)),job.resolve(u)}});',
+    'let dispatch=(0,F.define)(F.context,(_,{scope:v})=>{return async function queued(job){let r,i;let u=!1;try{u=await job.write()}catch{}r=v,i=job,r.get(active,i.target)===i.selection&&(r.resolve(active,i.target).set(null),r.get(pending,i.target)===i.selection&&r.resolve(pending,i.target).set(null)),job.resolve(u)}});',
     'R.d(out,{},{pendingAtom:pending,enqueueSelection:function(s,t,n,w){return new Promise(k=>{s.get(dispatch,JSON.stringify(t))({resolve:k,selection:n,target:t,write:w})})}});',
   ].join("");
   assert.ok(descriptor.assetNeedles.every((needle) => source.includes(needle)));
@@ -1100,7 +1100,7 @@ test("queued writes retain only successful preset selections and clear the activ
     const selection = { codexLinuxKeepOptimisticSelection: keep };
     const next = { newer: true };
     const state = new Map([["active", selection], ["pending", replaced ? next : selection]]);
-    const scope = { get: (atom) => state.get(atom), set: (atom, _target, value) => state.set(atom, value) };
+    const scope = { get: (atom) => state.get(atom), resolve: (atom) => ({ set: (value) => state.set(atom, value) }) };
     let written;
     await queued(null, { scope })({ selection, target: "test", write, resolve: (value) => { written = value; } });
     assert.equal(written, succeeded);
@@ -1113,7 +1113,8 @@ test("queued writes retain only successful preset selections and clear the activ
     'get(atom,target){return typeof atom==="function"?job=>{',
     'this.set("active",job.target,job.selection);this.set("pending",job.target,job.selection);',
     'atom(null,{scope:this})(job)}:states.get(atom+":"+target)},',
-    'set(atom,target,value){states.set(atom+":"+target,value)}};',
+    'set(atom,target,value){states.set(atom+":"+target,value)},',
+    'resolve(atom,target){return{set:value=>this.set(atom,target,value)}}};',
     'return {connector,pick:q8a(connector)}})()',
   ].join(""), { I: null });
   const result = await scopeWithQueue.pick.setModelAndReasoningEffort("gpt-5.6-sol", "medium");
@@ -1126,12 +1127,12 @@ test("queued writes retain only successful preset selections and clear the activ
   for (const drifted of [
     source + source,
     source.replace("pendingAtom:pending", "pendingAtom:active"),
-    source.replace("r.get(active", "r.get(pending").replace("r.set(active", "r.set(pending"),
+    source.replace("r.get(active", "r.get(pending").replace("r.resolve(active", "r.resolve(pending"),
     source.replace("write:w}", "write:n}"),
     source.replace("s.get(dispatch,", "s.get(other,"),
     source.replace("R.d(out", "unrelated();R.d(out"),
     source.replace("r=v,i=job", "r=foreign,i=job"),
-    source.replace("r.set(pending", "r.set(other"),
+    source.replace("r.resolve(pending", "r.resolve(other"),
     source + marker,
     patched + marker,
     patched.replace("codexLinuxKeepOptimisticSelection!==", "codexLinuxKeepOptimisticSelection==="),
@@ -1153,6 +1154,8 @@ test("existing-chat patch fails closed on drift, duplicate, and partial states",
     existingChatStateFixture().replace("(0,I.enqueueSelection)", "(0,J.enqueueSelection)"),
     existingChatStateFixture().replace("(0,I.enqueueSelection)", "(0,I.pendingAtom)"),
     existingChatStateFixture().replace("()=>write(x)", "()=>other(x)"),
+    existingChatStateFixture().replace("authMethod=(0,H.tn)(host)?.authMethod??null,", "authMethod=host.authMethod,"),
+    existingChatStateFixture().replace("onThreadModelApplied:r?.onThreadModelApplied,", ""),
     existingChatStateFixture().replace("slot[0]!==store", "slot[2]!==store"),
     existingChatStateFixture().replace("slot[0]=store", "slot[0]=host"),
     `${EXISTING_CHAT_OPTIMISTIC_MARKER};${existingChatStateFixture()}`,

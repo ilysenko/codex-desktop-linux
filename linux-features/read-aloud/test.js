@@ -24,9 +24,11 @@ const {
 const { createPatchReport } = require("../../scripts/lib/patch-report.js");
 const { requireName } = require("../../scripts/patches/lib/minified-js.js");
 
-// Current official desktop fetch wrapper shape (26.1029 rspack main chunk):
-// only the dictation route is served from the view-message "fetch" entry.
-const MAIN_FIXTURE = 'class Ra{options;constructor(e){this.options=e}async handleRequest(e,t){if("/codex/dictation-stream-connect-info"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t);throw Error("HTTP requests must use the HTTP fetch service.")}async handleDictationStreamConnectInfoRequest(e,t){try{this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:"fetch-response",responseType:"success",requestId:t.requestId,status:200,bodyJsonString:"{}"})}catch(r){this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:"fetch-response",responseType:"error",requestId:t.requestId,status:432,error:"failed"})}}}';
+// Current official desktop fetch wrapper shape (26.1209 rspack main chunk):
+// the per-window HTTP fetch service calls `fetchHttp`, whose first statement
+// serves the dictation route inline with a `{response}` or error envelope.
+const MAIN_FIXTURE = 'class Ra{options;constructor(e){this.options=e}createHttpFetchService(e,t){return{fetch:(e,r,i,n)=>this.fetchHttp(e,r,i,n,t())}}async fetchHttp(e,t,r,i,n){if(t.url===tg.ZxX)return this.getDictationStreamConnectInfo(e,t,r);throw Error("HTTP requests must use the desktop network.")}async getDictationStreamConnectInfo(e,t,r){try{if(r.throwIfAborted(),"POST"!==t.method)throw Error("Dictation connection setup requires POST.");return{response:Response.json({websocketUrl:"wss://example.invalid/"})}}catch(t){return{type:"fetch-response",responseType:"error",requestId:e,status:r.aborted?499:432,error:t instanceof Error?t.message:"Failed to prepare dictation stream connection."}}}}';
+const MAIN_GLOBALS = "const tg={ZxX:\"/codex/dictation-stream-connect-info\"};";
 
 function twice(fn, source) {
   const patched = fn(source);
@@ -108,8 +110,7 @@ test("main bundle patch adds a Linux read aloud handler", () => {
   ].join("");
   const patched = twice(applyMainBundlePatch, source);
   assert.equal(patched.split("/*codex-linux-read-aloud-route*/").length - 1, 1);
-  assert.match(patched, /async handleRequest\(e,t\)\{\/\*codex-linux-read-aloud-route\*\/if\("vscode:\/\/codex\/linux-read-aloud"===t\?\.url\)return void await codexLinuxReadAloudFetch\(t,/);
-  assert.match(patched, /this\.options\.chunkedMessageSender\.sendInlineMessageForView\(e,codexLinuxReadAloudMessage\)/);
+  assert.match(patched, /async fetchHttp\(e,t,r,i,n\)\{\/\*codex-linux-read-aloud-route\*\/if\("vscode:\/\/codex\/linux-read-aloud"===t\?\.url\)return codexLinuxReadAloudFetch\(e,t,r\);if\(t\.url===tg\.ZxX\)/);
   assert.doesNotMatch(patched, /"get-global-state"|"set-global-state"/);
   assert.match(patched, /function codexLinuxReadAloudSpeak\(input,options=\{\}\)/);
   assert.match(patched, /options\?\.requireEnabled!==!1/);
@@ -147,62 +148,60 @@ test("main bundle patch adds a Linux read aloud handler", () => {
   assert.doesNotThrow(() => new Function("require", "process", patched));
 });
 
-test("main route answers read aloud webview fetches through the inline view sender", async () => {
+test("main route answers read aloud requests from the per-window HTTP fetch service", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-read-aloud-route-"));
   try {
     const patched = twice(applyMainBundlePatch, MAIN_FIXTURE);
-    const Ra = new Function("require", "process", `${patched};return Ra;`)(require, {
+    const Ra = new Function("require", "process", `${MAIN_GLOBALS}${patched};return Ra;`)(require, {
       platform: "linux",
       env: { HOME: root, XDG_CONFIG_HOME: path.join(root, "config") },
     });
-    const sent = [];
-    const wrapper = new Ra({
-      chunkedMessageSender: { sendInlineMessageForView: (webContents, message) => sent.push({ webContents, message }) },
-    });
-    const view = { id: 7 };
-    const request = (requestId, body) => wrapper.handleRequest(view, {
-      type: "fetch",
-      hostId: "local",
-      requestId,
-      method: "POST",
+    const service = new Ra({}).createHttpFetchService({}, () => null);
+    const signal = new AbortController().signal;
+    const request = (requestId, body, method = "POST") => service.fetch(requestId, {
       url: "vscode://codex/linux-read-aloud",
-      body: JSON.stringify(body),
-    });
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }, signal);
+    const json = async (reply) => {
+      assert.ok("response" in reply, JSON.stringify(reply));
+      assert.equal(reply.response.status, 200);
+      assert.match(reply.response.headers.get("content-type"), /application\/json/);
+      return reply.response.json();
+    };
 
-    await request("r1", { action: "get-setting", key: "codex-linux-read-aloud-enabled" });
-    await request("r2", { action: "set-setting", key: "codex-linux-read-aloud-enabled", value: true });
-    await request("r3", { action: "set-setting", key: "codex-linux-read-aloud-kokoro-speed", value: 9 });
-    await request("r4", { action: "get-setting", key: "codex-linux-read-aloud-kokoro-speed" });
-    await request("r5", { action: "set-setting", key: "codex-linux-read-aloud-kokoro-model", value: "/tmp/x" });
-    await wrapper.handleRequest(view, { requestId: "r6", url: "vscode://codex/linux-read-aloud", body: "{" });
-
-    assert.deepEqual(sent.map(({ webContents }) => webContents), Array(6).fill(view));
-    const responses = sent.map(({ message }) => message);
-    assert.deepEqual(responses.map(({ requestId, responseType, type }) => [type, requestId, responseType]), [
-      ["fetch-response", "r1", "success"],
-      ["fetch-response", "r2", "success"],
-      ["fetch-response", "r3", "success"],
-      ["fetch-response", "r4", "success"],
-      ["fetch-response", "r5", "error"],
-      ["fetch-response", "r6", "error"],
+    assert.deepEqual(await json(await request("r1", { action: "get-setting", key: "codex-linux-read-aloud-enabled" })), { value: false });
+    assert.deepEqual(await json(await request("r2", { action: "set-setting", key: "codex-linux-read-aloud-enabled", value: true })), { success: true, value: true });
+    assert.deepEqual(await json(await request("r3", { action: "set-setting", key: "codex-linux-read-aloud-kokoro-speed", value: 9 })), { success: true, value: 1.4 });
+    assert.deepEqual(await json(await request("r4", { action: "get-setting", key: "codex-linux-read-aloud-kokoro-speed" })), { value: 1.4 });
+    const errors = [
+      await request("r5", { action: "set-setting", key: "codex-linux-read-aloud-kokoro-model", value: "/tmp/x" }),
+      await request("r6", "{"),
+      await request("r7", { action: "config" }, "GET"),
+    ];
+    assert.deepEqual(errors.map(({ type, responseType, requestId, status }) => [type, responseType, requestId, status]), [
+      ["fetch-response", "error", "r5", 500],
+      ["fetch-response", "error", "r6", 500],
+      ["fetch-response", "error", "r7", 500],
     ]);
-    assert.deepEqual(JSON.parse(responses[0].bodyJsonString), { value: false });
-    assert.deepEqual(JSON.parse(responses[1].bodyJsonString), { success: true, value: true });
-    assert.deepEqual(JSON.parse(responses[2].bodyJsonString), { success: true, value: 1.4 });
-    assert.deepEqual(JSON.parse(responses[3].bodyJsonString), { value: 1.4 });
-    assert.match(responses[4].error, /Unsupported read aloud setting/);
-    assert.match(responses[5].error, /Invalid read aloud request/);
+    assert.match(errors[0].error, /Unsupported read aloud setting/);
+    assert.match(errors[1].error, /Invalid read aloud request/);
+    assert.match(errors[2].error, /require POST/);
+    const aborted = new AbortController();
+    aborted.abort();
+    const cancelled = await service.fetch("r8", { url: "vscode://codex/linux-read-aloud", method: "POST", body: "{}" }, aborted.signal);
+    assert.deepEqual([cancelled.responseType, cancelled.status], ["error", 499]);
     assert.deepEqual(
       JSON.parse(fs.readFileSync(path.join(root, "config", "codex-desktop", "settings.json"), "utf8")),
       { "codex-linux-read-aloud-enabled": true, "codex-linux-read-aloud-kokoro-speed": 1.4 },
     );
 
-    sent.length = 0;
-    await wrapper.handleRequest(view, { requestId: "d1", url: "/codex/dictation-stream-connect-info" });
-    assert.deepEqual(sent.map(({ message }) => [message.requestId, message.responseType]), [["d1", "success"]]);
+    const dictation = await service.fetch("d1", { url: "/codex/dictation-stream-connect-info", method: "POST" }, signal);
+    assert.deepEqual(await dictation.response.json(), { websocketUrl: "wss://example.invalid/" });
     await assert.rejects(
-      wrapper.handleRequest(view, { requestId: "x1", url: "https://example.invalid/" }),
-      /HTTP requests must use the HTTP fetch service/,
+      service.fetch("x1", { url: "https://example.invalid/", method: "GET" }, signal),
+      /HTTP requests must use the desktop network/,
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -210,13 +209,12 @@ test("main route answers read aloud webview fetches through the inline view send
 });
 
 test("main route fails closed on missing, duplicate or drifted fetch entries", () => {
-  const missing = MAIN_FIXTURE.replace('"/codex/dictation-stream-connect-info"', '"/codex/other"');
+  const missing = MAIN_FIXTURE.replace("return this.getDictationStreamConnectInfo(e,t,r);", "return this.other(e,t,r);");
   const duplicate = `${MAIN_FIXTURE}${MAIN_FIXTURE.replace("class Ra", "class Rb")}`;
-  const noInlineSender = MAIN_FIXTURE.replaceAll(
-    "this.options.chunkedMessageSender.sendInlineMessageForView(",
-    "this.options.chunkedMessageSender.sendMessageForView(",
-  );
-  for (const source of [missing, duplicate, noInlineSender]) {
+  const noResponseObject = MAIN_FIXTURE.replace("{response:Response.json(", "{body:Response.json(");
+  const noErrorEnvelope = MAIN_FIXTURE.replace('{type:"fetch-response",responseType:"error",', '{type:"failure",');
+  const retiredViewFetch = 'class Ra{async handleRequest(e,t){if("/codex/dictation-stream-connect-info"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t)}}';
+  for (const source of [missing, duplicate, noResponseObject, noErrorEnvelope, retiredViewFetch]) {
     const { result, warnings } = captureWarnings(() => applyMainBundlePatch(source));
     assert.equal(result, source);
     assert.match(warnings.join("\n"), /unique desktop fetch request entry/);
@@ -229,14 +227,19 @@ test("main route fails closed on missing, duplicate or drifted fetch entries", (
 });
 
 test("main route composes with other Linux fetch routes in the same request entry", () => {
-  const foreignRoute = "/*codex-linux-chronicle-skysight-route*/if(codexLinuxChronicleFetchHandler(t?.url))return void await codexLinuxChronicleFetch(t,m=>m);";
-  const routed = MAIN_FIXTURE.replace("async handleRequest(e,t){", `async handleRequest(e,t){${foreignRoute}`);
+  const foreignRoute = '/*codex-linux-start-minimized-to-tray-route*/if("vscode://codex/codex-linux-start-minimized-to-tray"===t?.url)return codexLinuxTrayFetch(e,t,r);';
+  const routed = MAIN_FIXTURE.replace("async fetchHttp(e,t,r,i,n){", `async fetchHttp(e,t,r,i,n){${foreignRoute}`);
   const patched = applyMainBundlePatch(routed);
   assert.notEqual(patched, routed);
   assert.equal(applyMainBundlePatch(patched), patched);
-  assert.ok(patched.includes(`async handleRequest(e,t){/*codex-linux-read-aloud-route*/`));
-  assert.ok(patched.includes(`${foreignRoute}if("/codex/dictation-stream-connect-info"===t.url)`));
-  const unknownPrefix = MAIN_FIXTURE.replace("async handleRequest(e,t){", "async handleRequest(e,t){otherCode();");
+  assert.ok(patched.includes(`async fetchHttp(e,t,r,i,n){/*codex-linux-read-aloud-route*/`));
+  assert.ok(patched.includes(`${foreignRoute}if(t.url===tg.ZxX)`));
+  // Either application order keeps both routes and the official dictation route.
+  const readAloudFirst = applyMainBundlePatch(MAIN_FIXTURE);
+  const trayAfter = readAloudFirst.replace("async fetchHttp(e,t,r,i,n){", `async fetchHttp(e,t,r,i,n){${foreignRoute}`);
+  assert.equal(applyMainBundlePatch(trayAfter), trayAfter);
+  assert.ok(trayAfter.includes(`${foreignRoute}/*codex-linux-read-aloud-route*/`));
+  const unknownPrefix = MAIN_FIXTURE.replace("async fetchHttp(e,t,r,i,n){", "async fetchHttp(e,t,r,i,n){otherCode();");
   const { result, warnings } = captureWarnings(() => applyMainBundlePatch(unknownPrefix));
   assert.equal(result, unknownPrefix);
   assert.match(warnings.join("\n"), /unique desktop fetch request entry/);
@@ -306,7 +309,9 @@ test("main bundle helper preserves the official Electron binding across patch re
 test("webview runtime appends only once", () => {
   const patched = twice(applyIndexRuntimePatch, "console.log(`index`);");
   assert.match(patched, /codexLinuxReadAloudClick/);
-  assert.match(patched, /vscode:\/\/codex\/"\+method/);
+  assert.match(patched, /url:"vscode:\/\/codex\/"\+method,method:"POST"/);
+  assert.match(patched, /globalThis\.codexLinuxReadAloudServices\)\?\.appServices\?\.httpFetch/);
+  assert.doesNotMatch(patched, /type:"fetch"|"fetch-response"/);
   assert.match(patched, /function getSetting\(key\)\{return post\(\{action:"get-setting",key\}\)/);
   assert.match(patched, /function setSetting\(key,value\)\{return post\(\{action:"set-setting",key,value\}\)/);
   assert.match(patched, /globalThis\.codexLinuxReadAloudMountSettings=mountSettings/);
@@ -314,7 +319,7 @@ test("webview runtime appends only once", () => {
   assert.match(patched, /codex-message-from-view/);
   assert.match(patched, /__codexForwardedViaBridge/);
   assert.match(patched, /Starting voice/);
-  assert.match(patched, /kokoro-explicit-v6/);
+  assert.match(patched, /kokoro-explicit-v7/);
   assert.match(patched, /codexLinuxConversationIsSpeaking/);
   assert.match(patched, /codexLinuxConversationStopSpeaking/);
   assert.match(patched, /speechSynthesis\?\.cancel/);
@@ -322,7 +327,7 @@ test("webview runtime appends only once", () => {
   assert.match(patched, /codexLinuxReadAloudSetup/);
   assert.match(patched, /action:"setup",mode/);
   assert.match(patched, /9e5/);
-  assert.match(applyIndexRuntimePatch("globalThis.codexLinuxReadAloudClick=()=>{};"), /kokoro-explicit-v6/);
+  assert.match(applyIndexRuntimePatch("globalThis.codexLinuxReadAloudClick=()=>{};"), /kokoro-explicit-v7/);
   assert.doesNotMatch(patched, /SpeechSynthesisUtterance/);
   assert.doesNotMatch(patched, /browser speech/);
   assert.doesNotMatch(patched, /no-voices/);
@@ -1224,8 +1229,8 @@ test("main handler downloads setup files atomically", async () => {
 // Current primary thread shape: one assistant render call whose turn-specific
 // props come from a spread ternary chosen between source-turn and live-turn.
 function assistantRenderFixture({ jsxVar = "s", component = "eA.F" } = {}) {
-  const propsTernary = "n=c?{assistantCopyText:a??void 0,sourceTurnId:T}:{assistantCopyText:w,initialReplySnapshot:H,readerActivation:Z,showShimmer:we,isTurnInProgress:eu,turnId:T,isReadOnly:ro,getVisualizeTurnTriggerType:m,additionalActions:ce,persistentAdditionalActions:de}";
-  const renderCall = `(0,${jsxVar}.jsx)(${component},{...n,item:o,alwaysShowActions:ge,responseUpdateTurnId:U,savedContentResponseId:E,autoReviewStats:L,hookStats:R,completedThreadGoal:te,after:A,conversationId:p,cwd:b,hostId:x,reportEntityType:S,markdownMediaCacheKey:e,projectlessOutputDirectory:Ee,outputFileLinks:O,forceCodeBlockWordWrap:Ye,hasArtifacts:De,onAddResponseTextAnnotation:i,onNavigateResponseTextAnnotation:qe,onFileLinkOpen:I,onFork:ie,renderCodeBlocksAsWritingBlocks:Ye,renderAnswerReply:Y,showActionRow:_e,showTimestampHeader:r,trailingActions:fe,renderUsedSkillsDetails:re})`;
+  const propsTernary = "n=c?{assistantCopyText:a??void 0,sourceTurnId:T}:{assistantCopyText:w,initialReplySnapshot:H,readerActivation:Z,isTurnInProgress:eu,turnId:T,isReadOnly:ro,getVisualizeTurnTriggerType:m,additionalActions:ce,persistentAdditionalActions:de}";
+  const renderCall = `(0,${jsxVar}.jsx)(${component},{...n,item:o,alwaysShowActions:ge,responseUpdateTurnId:U,savedContentResponseId:E,autoReviewStats:L,hookStats:R,completedThreadGoal:te,after:A,conversationId:p,cwd:b,hostId:x,reportEntityType:S,markdownMediaCacheKey:e,projectlessOutputDirectory:Ee,outputFileLinks:O,forceCodeBlockWordWrap:Ye,hasArtifacts:De,onAddResponseTextAnnotation:i,onNavigateResponseTextAnnotation:qe,onFileLinkOpen:I,onFork:ie,renderCodeBlocksAsWritingBlocks:Ye,renderAnswerReply:Y,showActionRow:_e,trailingActions:fe,renderUsedSkillsDetails:re})`;
   const prefix = "export const __rspack_esm_id=366297;export const __rspack_esm_ids=[366297];const partition={collapsibleUnits:[],persistentUnits:[]}";
   return {
     prefix,
@@ -1346,7 +1351,7 @@ test("assistant render patch rejects drifted turn props without modifying the as
     missingTernary: fixture.source.replace(`let ${fixture.propsTernary};`, ""),
     duplicateTernary: `${fixture.source};let ${fixture.propsTernary}`,
     otherSpread: fixture.source.replace("{...n,item:o", "{...r,item:o"),
-    missingLiveProp: fixture.source.replace(",showShimmer:we", ""),
+    missingLiveProp: fixture.source.replace(",isTurnInProgress:eu", ""),
     missingSharedProp: fixture.source.replace(",onFork:ie", ""),
     distantTernary: fixture.source.replace(";let d=void 0;", `;let d="${"x".repeat(5000)}";`),
   };
@@ -1395,8 +1400,10 @@ test("assistant runtime descriptor targets the current assistant render chunk by
   assert.equal(descriptor.assetMatch("const unrelated=true"), false);
 });
 
+// Current rspack runtime entry: the chunked host-message module, the module
+// exporting the desktop app services, and the exported require binding.
 function runtimeEntryFixture(id = 348410) {
-  return `var e,a,c,u={Gav4(e,a,c){let f="codex-host-chunked-message-v1"}};import*as k from"./782259.9dd29a0a62.js";p.C(k);var O=p.O(void 0,["782259"],()=>p("R2r9"));p.O(O);export{v as __webpack_require__};\n//# sourceMappingURL=${id}.09aab3f377.js.map`;
+  return `var e,a,c,u={Gav4(e,a,c){let f="codex-host-chunked-message-v1"},GaA7(e,a,c){let d,f;c.r(a),c.d(a,{appHost:()=>d,appServices:()=>f},{setAppServices:function(e){f=e}})}};import*as k from"./782259.9dd29a0a62.js";p.C(k);var O=p.O(void 0,["782259"],()=>p("R2r9"));p.O(O);export{v as __webpack_require__};\n//# sourceMappingURL=${id}.09aab3f377.js.map`;
 }
 
 test("webview runtime descriptor targets rspack runtime entries by content", () => {
@@ -1405,12 +1412,21 @@ test("webview runtime descriptor targets rspack runtime entries by content", () 
   assert.equal(descriptor.pattern, undefined);
   assert.deepEqual(descriptor.assetNeedles, ["codex-host-chunked-message-v1", "as __webpack_require__}"]);
   const patched = twice(applyRuntimeEntryPatch, runtimeEntryFixture());
-  assert.equal(patched.split("kokoro-explicit-v6").length - 1, 1);
+  assert.equal(patched.split("kokoro-explicit-v7").length - 1, 1);
   assert.ok(patched.startsWith(runtimeEntryFixture()));
+  assert.match(patched, /function httpFetch\(\)\{try\{return\(v\("GaA7"\)\)\?\.appServices\?\.httpFetch\?\?null\}catch\{return null\}\}/);
   const unrelated = 'export const __rspack_esm_id=1;let f="codex-host-chunked-message-v1"';
-  const { result, warnings } = captureWarnings(() => applyRuntimeEntryPatch(unrelated));
-  assert.equal(result, unrelated);
-  assert.match(warnings.join("\n"), /rspack webview runtime entry contract/);
+  const fixture = runtimeEntryFixture();
+  for (const source of [
+    unrelated,
+    fixture.replace("appServices:()=>f", "services:()=>f"),
+    fixture.replace("GaA7(e,a,c){", "GaA7(e,a,c){let x;c.d(a,{appServices:()=>x})},GaA8(e,a,c){"),
+    fixture.replace("export{v as __webpack_require__};", ""),
+  ]) {
+    const { result, warnings } = captureWarnings(() => applyRuntimeEntryPatch(source));
+    assert.equal(result, source);
+    assert.match(warnings.join("\n"), /rspack webview runtime entry contract/);
+  }
 });
 
 test("webview runtime descriptor patches every rspack runtime entry once", () => {
@@ -1430,7 +1446,7 @@ test("webview runtime descriptor patches every rspack runtime entry once", () =>
     applyWebviewAssetPatchDescriptors(root, descriptors, {}, firstReport);
     applyWebviewAssetPatchDescriptors(root, descriptors, {}, secondReport);
     for (const name of entries) {
-      assert.equal(fs.readFileSync(path.join(assetsDir, name), "utf8").split("kokoro-explicit-v6").length - 1, 1);
+      assert.equal(fs.readFileSync(path.join(assetsDir, name), "utf8").split("kokoro-explicit-v7").length - 1, 1);
     }
     assert.doesNotMatch(fs.readFileSync(path.join(assetsDir, "async", "24191.7b05d5cf83.js"), "utf8"), /kokoro/);
     assert.equal(firstReport.patches[0].status, "applied");
@@ -1676,30 +1692,41 @@ function fakeDocument() {
   };
 }
 
+// Fake per-window desktop HTTP fetch service: answers like the patched main
+// route (`{response}` on success, a fetch-response error envelope on failure)
+// and counts released reply handles.
+function fakeHttpFetch(host) {
+  const requests = [];
+  const released = { count: 0 };
+  const cancelled = [];
+  const disposable = (value) => Object.assign(value, { [Symbol.dispose]: () => { released.count += 1; } });
+  const service = {
+    fetch(requestId, request) {
+      assert.equal(request.url, "vscode://codex/linux-read-aloud");
+      assert.equal(request.method, "POST");
+      const body = JSON.parse(request.body);
+      requests.push(body);
+      return disposable(Promise.resolve()
+        .then(() => host(body))
+        .then(
+          (value) => disposable({ response: Response.json(value ?? null) }),
+          (error) => disposable({ type: "fetch-response", responseType: "error", requestId, status: 500, error: error.message }),
+        ));
+    },
+    cancel: async (requestId) => { cancelled.push(requestId); },
+  };
+  return { service, requests, released, cancelled };
+}
+
 function createSettingsRuntime(host) {
   const { FakeElement, document } = fakeDocument();
   const listeners = {};
-  const requests = [];
+  const http = fakeHttpFetch(host);
+  const requests = http.requests;
   const window = {
     addEventListener: (type, listener) => (listeners[type] ??= []).push(listener),
     dispatchEvent() {},
-    electronBridge: {
-      sendMessageFromView: async (payload) => {
-        if (payload.type !== "fetch") return;
-        assert.equal(payload.url, "vscode://codex/linux-read-aloud");
-        const body = JSON.parse(payload.body);
-        requests.push(body);
-        Promise.resolve()
-          .then(() => host(body))
-          .then(
-            (value) => ({ type: "fetch-response", responseType: "success", requestId: payload.requestId, status: 200, bodyJsonString: JSON.stringify(value) }),
-            (error) => ({ type: "fetch-response", responseType: "error", requestId: payload.requestId, status: 500, error: error.message }),
-          )
-          .then((data) => {
-            for (const listener of listeners.message ?? []) listener({ data });
-          });
-      },
-    },
+    electronBridge: { sendMessageFromView: async () => {} },
   };
   class CustomEvent {
     constructor(type, options) {
@@ -1707,7 +1734,7 @@ function createSettingsRuntime(host) {
       this.detail = options?.detail;
     }
   }
-  const globals = {};
+  const globals = { codexLinuxReadAloudServices: { appServices: { httpFetch: http.service } } };
   new Function("window", "document", "globalThis", "CustomEvent", "setTimeout", "clearTimeout", applyIndexRuntimePatch(""))(
     window, document, globals, CustomEvent, () => 0, () => {},
   );
@@ -1716,6 +1743,7 @@ function createSettingsRuntime(host) {
   assert.equal(globals.codexLinuxReadAloudMountSettings(root), undefined);
   return {
     controller,
+    http,
     requests,
     toggle: root.find((node) => node.attributes.role === "switch"),
     range: root.find((node) => node.attributes.type === "range"),
@@ -1738,6 +1766,46 @@ function settingsHost({ enabled = false, speed = 1.05, failRead = null } = {}) {
   };
   return { host, writes };
 }
+
+function loadHostRuntime(services, timers = { setTimeout: () => 0, clearTimeout() {} }) {
+  const globals = { codexLinuxReadAloudServices: services };
+  const window = { addEventListener() {}, dispatchEvent() {}, electronBridge: { sendMessageFromView: async () => {} } };
+  class CustomEvent {}
+  new Function("window", "document", "globalThis", "CustomEvent", "setTimeout", "clearTimeout", applyIndexRuntimePatch(""))(
+    window, fakeDocument().document, globals, CustomEvent, timers.setTimeout, timers.clearTimeout,
+  );
+  return globals;
+}
+
+test("runtime host requests use the desktop HTTP fetch service and release reply handles", async () => {
+  const http = fakeHttpFetch((body) => {
+    if (body.key === "codex-linux-read-aloud-kokoro-model") throw new Error("Unsupported read aloud setting");
+    return { value: true };
+  });
+  const runtime = loadHostRuntime({ appServices: { httpFetch: http.service } });
+  assert.equal(await runtime.codexLinuxReadAloudGetSetting("codex-linux-read-aloud-enabled"), true);
+  await assert.rejects(runtime.codexLinuxReadAloudGetSetting("codex-linux-read-aloud-kokoro-model"), /Unsupported read aloud setting/);
+  await settlePromises();
+  assert.deepEqual(http.requests, [
+    { action: "get-setting", key: "codex-linux-read-aloud-enabled" },
+    { action: "get-setting", key: "codex-linux-read-aloud-kokoro-model" },
+  ]);
+  // Each request releases its reply and its call handle.
+  assert.equal(http.released.count, 4);
+
+  const missing = loadHostRuntime(undefined);
+  await assert.rejects(missing.codexLinuxReadAloudGetSetting("codex-linux-read-aloud-enabled"), /HTTP fetch service is unavailable/);
+
+  let fire;
+  const pending = { fetch: () => new Promise(() => {}), cancel: async (requestId) => cancelled.push(requestId) };
+  const cancelled = [];
+  const stalled = loadHostRuntime({ appServices: { httpFetch: pending } }, { setTimeout: (callback) => { fire = callback; return 1; }, clearTimeout() {} });
+  const request = stalled.codexLinuxReadAloudGetSetting("codex-linux-read-aloud-enabled");
+  fire();
+  await assert.rejects(request, /timeout/);
+  assert.equal(cancelled.length, 1);
+  assert.match(cancelled[0], /^codex-linux-read-aloud-/);
+});
 
 test("runtime settings section loads stored values and writes explicit settings", async () => {
   const { host, writes } = settingsHost({ enabled: false, speed: 1.2 });

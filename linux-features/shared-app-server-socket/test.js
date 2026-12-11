@@ -1921,6 +1921,21 @@ test("descriptor preserves the signed bundle's Sentry prologue and rejects unrec
   }
 });
 
+test("descriptor reads Rspack module ids minified to exponent literals", (t) => {
+  // The signed 26.1209 host table contains ids such as 43e3 between ordinary ids.
+  const current = syntheticCurrentBundle()
+    .replace("var n=r(4);", "var n=r(4e3);")
+    .replace("4(e,t){t.Cn=", "4e3(e,t){t.Cn=");
+  assert.notEqual(current, syntheticCurrentBundle());
+  const [{ apply }] = descriptors;
+  const { root, buildDir } = writeHostBundles(t, { "host.js": current });
+  assert.deepEqual(apply(root), { changed: true });
+  const patched = fs.readFileSync(path.join(buildDir, "host.js"), "utf8");
+  assert.match(patched, /class CodexLinuxSharedAppServerSocketTransport/);
+  assert.doesNotThrow(() => new vm.Script(patched));
+  assert.deepEqual(apply(root), { changed: false });
+});
+
 test("descriptor rejects method-local, shadowed, and reassigned transport bindings", (t) => {
   const current = syntheticCurrentBundle();
   const adapterMovedIntoMethod = current.replace(

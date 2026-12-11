@@ -9,13 +9,12 @@ const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 const { loadLinuxFeaturePatchDescriptors, stageEnabledLinuxFeatureInstall } = require("../../scripts/lib/linux-features.js");
 const {
-  SETTINGS_KEY, BOOT_ONLY_SETTINGS_KEY, ROUTE_URL, applyMainPatch, applySettingsPatch, settingComponent,
+  SETTINGS_KEY, BOOT_ONLY_SETTINGS_KEY, REQUEST_TYPE, RESPONSE_TYPE, applyMainPatch, applySettingsPatch, settingComponent,
   settingsPostSource, codexLinuxStartMinimizedRoute,
   codexLinuxStartMinimizedTrayReady, codexLinuxStartMinimizedAutostart,
   LABEL_IDS, LABEL_TRANSLATIONS, DESCRIPTION_IDS, DESCRIPTION_TRANSLATIONS,
 } = require("./patch.js");
 const { applyAgentWorkspaceMainBridgePatch } = require("../agent-workspace/patch.js");
-const { applyMainBundlePatch: applyReadAloudMainBundlePatch } = require("../read-aloud/patch.js");
 
 // Current signed stable rspack startup and view-message contracts, with
 // Electron services supplied by the harness. This exercises the actual patched
@@ -23,8 +22,7 @@ const { applyMainBundlePatch: applyReadAloudMainBundlePatch } = require("../read
 const windowModeFixture = 'class MessageHandler{' + "setPrimaryWindowMode(e,t){let r=ea.BrowserWindow.fromWebContents(e);if(!r||r.isDestroyed())return;let n=this.windowManager.getPrimaryWindow();if(!n||n.isDestroyed()||n.id!==r.id)return;if(!this.shouldShowPrimaryWindow()&&!r.isVisible())return void r.once(\"show\",()=>this.setPrimaryWindowMode(e,t));let i=\"onboarding\"!==t.mode?null:\"v2\"===t.onboardingVariant?{width:1090,height:760}:{width:560,height:560};if(ra()(this.primaryWindowMode,t)){null!=i&&this.showPrimaryWindow(r);return}if(this.primaryWindowMode=t,null!=i){null==this.primaryWindowRestoreBounds&&(this.primaryWindowRestoreBounds={bounds:r.getNormalBounds(),wasMaximized:r.isMaximized(),wasFullScreen:r.isFullScreen()}),r.isFullScreen()&&r.setFullScreen(!1),r.isMaximized()&&r.unmaximize(),r.setResizable(!0);let e=ea.screen.getDisplayMatching(r.getNormalBounds()).workAreaSize,t=\"win32\"===process.platform?{width:Math.max(0,r.getBounds().width-r.getContentBounds().width),height:Math.max(0,r.getBounds().height-r.getContentBounds().height)}:{width:0,height:0},n={width:e.width-t.width,height:e.height-t.height},s={width:Math.min(i.width,n.width),height:Math.min(i.height,n.height)},a=\"win32\"===process.platform,o=a&&(s.width>=.9*n.width||s.height>=.9*n.height),l=this.windowManager.getPrimaryMinimumSize();r.setMaximizable(a),r.setFullScreenable(!1),r.setMinimumSize(Math.min(l.width,s.width),Math.min(l.height,s.height)),r.setSize(s.width,s.height),o||r.center(),this.showPrimaryWindow(r),o&&r.maximize();return}if(r.setResizable(!0),r.setMaximizable(!0),r.setFullScreenable(!0),this.primaryWindowRestoreBounds){let{bounds:e,wasMaximized:t,wasFullScreen:n}=this.primaryWindowRestoreBounds;this.primaryWindowRestoreBounds=null;let i=this.windowManager.getPrimaryMinimumSize();r.setMinimumSize(i.width,i.height);let s={...e,width:Math.max(e.width,i.width),height:Math.max(e.height,i.height)};r.isMaximized()&&r.unmaximize(),r.setBounds(s),t&&r.maximize(),n&&r.setFullScreen(!0)}this.windowManager.syncPrimaryMinimumSize(),this.showPrimaryWindow(r)}showPrimaryWindow(e){e.isVisible()||(e.show(),e.focus())}" + '}';
 
 function startupFixture() {
-  return windowModeFixture + `class FetchWrapper{options;constructor(e){this.options=e}async handleRequest(e,t){if("/codex/dictation-stream-connect-info"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t);throw Error("HTTP requests must use the HTTP fetch service.")}async handleDictationStreamConnectInfoRequest(e,t){this.options.chunkedMessageSender.sendInlineMessageForView(e,{type:"fetch-response",responseType:"success",requestId:t.requestId,status:200,headers:{"content-type":"application/json"},bodyJsonString:"{}"})}cancelRequest(){}}
-class ViewMessageHandler{hostId;windowManager;chunkedMessageSender;fetchWrapper;globalState;constructor(e,t,r){this.fetchWrapper=e,this.globalState=t,this.chunkedMessageSender=r}async handleMessage(e,t){switch(t.type){case"mcp-response":break;case"fetch":await this.fetchWrapper.handleRequest(e,t);break;case"cancel-fetch":this.fetchWrapper.cancelRequest(e,t);break;case"show-diff":break}}}
+  return windowModeFixture + `class ViewMessageHandler{hostId;windowManager;readyViews;chunkedMessageSender;appServerConnectionRegistry;globalState;constructor(e,t){this.globalState=e,this.chunkedMessageSender=t}async handleMessage(e,t){switch(t.type){case"log-message":case"ready":case"show-settings":case"view-focused":break;case"mcp-request":throw Error(\`"\${t.type}" is not implemented in Electron.\`)}}sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}}
 function eR7(){return eR5&&eR2?.isReady()===!0}
 async function startup($={isBackgroundLaunch:false}){let ek=(0,m.P)(),V=await (0,m.O)({moduleDir:__dirname}),unused=0;let quitting=!1;
 let options={canHideLastWindowToTray:eR7,isRemoteHostedPIPEnabled:noop,shouldShowPrimaryWindow:()=>!$.isBackgroundLaunch};
@@ -36,29 +34,25 @@ return {interactive,activate:()=>tu.activate(),shouldShow:options.shouldShowPrim
 }
 
 function viewMessageHarness(patched, values = new Map()) {
-  const { FetchWrapper, ViewMessageHandler } = new Function("require", "process",
-    `${patched};return{FetchWrapper,ViewMessageHandler};`)(require, { platform: "linux", env: {} });
-  const responses = [], forwarded = [];
+  const { ViewMessageHandler } = new Function("require", "process",
+    `${patched};return{ViewMessageHandler};`)(require, { platform: "linux", env: {} });
+  const responses = [];
   const sender = { sendInlineMessageForView: (webContents, message) => responses.push({ webContents, message }) };
-  const wrapper = new FetchWrapper({ chunkedMessageSender: sender });
-  const handleRequest = wrapper.handleRequest.bind(wrapper);
-  wrapper.handleRequest = async (webContents, request) => { forwarded.push(request.url); return handleRequest(webContents, request); };
   const globalState = { get: key => values.get(key), set: (key, value) => values.set(key, value) };
-  const handler = new ViewMessageHandler(wrapper, globalState, sender);
+  const handler = new ViewMessageHandler(globalState, sender);
   let serial = 0;
-  const request = async (body, url = ROUTE_URL) => {
+  const request = async (body, type = REQUEST_TYPE) => {
     const requestId = `request-${++serial}`, webContents = { id: serial };
-    await handler.handleMessage(webContents, { type: "fetch", requestId, method: "POST", url,
-      body: typeof body === "string" ? body : JSON.stringify(body) });
+    await handler.handleMessage(webContents, { type, requestId, body: typeof body === "string" ? body : JSON.stringify(body) });
     const response = responses.find(entry => entry.message.requestId === requestId);
-    assert.equal(response?.webContents, webContents);
+    if (response == null) return null;
+    assert.equal(response.webContents, webContents);
     return JSON.parse(JSON.stringify(response.message));
   };
-  return { request, values, forwarded };
+  return { request, values, responses };
 }
 
-const success = body => ({ type: "fetch-response", responseType: "success", status: 200,
-  headers: { "content-type": "application/json" }, bodyJsonString: JSON.stringify(body) });
+const success = body => ({ type: RESPONSE_TYPE, responseType: "success", bodyJsonString: JSON.stringify(body) });
 
 test("main patch answers only the owned preference route in the view-message handler", async () => {
   const patched = applyMainPatch(startupFixture());
@@ -77,15 +71,16 @@ test("main patch answers only the owned preference route in the view-message han
     ["{", /Invalid start minimized to tray request/],
   ]) {
     const response = await harness.request(body);
+    assert.equal(response.type, RESPONSE_TYPE);
     assert.equal(response.responseType, "error");
-    assert.equal(response.status, 500);
     assert.match(response.error, error);
   }
   assert.equal(harness.values.has("setting"), false);
-  assert.deepEqual(harness.forwarded, []);
-  const dictation = await harness.request({}, "/codex/dictation-stream-connect-info");
-  assert.equal(dictation.responseType, "success");
-  assert.deepEqual(harness.forwarded, ["/codex/dictation-stream-connect-info"]);
+  // Upstream view messages keep their own handling and get no route answer.
+  const answered = harness.responses.length;
+  assert.equal(await harness.request({ action: "get", key: SETTINGS_KEY }, "view-focused"), null);
+  await assert.rejects(harness.request({ action: "get", key: SETTINGS_KEY }, "mcp-request"), /not implemented in Electron/);
+  assert.equal(harness.responses.length, answered);
 });
 
 function permutations(items) {
@@ -94,16 +89,16 @@ function permutations(items) {
 }
 
 // account-switcher shape: a helper declaring its own class is injected into a
-// view-message handler method ahead of the "fetch" case, so the nearest
+// view-message handler method ahead of the message switch, so the nearest
 // "class " keyword no longer names the handler.
 function injectHandlerHelperClass(source) {
   const helper = "this.codexLinuxFixtureHelper??=(function(){class SwitcherError extends Error{}return SwitcherError})();";
   return source.includes(helper) ? source : source.replace("async handleMessage(e,t){", `async handleMessage(e,t){${helper}`);
 }
 
-test("the preference route composes with other Linux fetch routes and handler helpers in every patch order", async () => {
-  const patches = [applyMainPatch, applyReadAloudMainBundlePatch, applyAgentWorkspaceMainBridgePatch, injectHandlerHelperClass];
-  for (const order of permutations([0, 1, 2, 3])) {
+test("the preference route composes with other Linux view-message routes and handler helpers in every patch order", async () => {
+  const patches = [applyMainPatch, applyAgentWorkspaceMainBridgePatch, injectHandlerHelperClass];
+  for (const order of permutations([0, 1, 2])) {
     const apply = source => order.reduce((current, index) => {
       const result = captureWarnings(() => patches[index](current));
       assert.deepEqual(result.warnings, [], `${order.join()}: ${index}`);
@@ -111,7 +106,7 @@ test("the preference route composes with other Linux fetch routes and handler he
     }, source);
     const patched = apply(startupFixture());
     assert.equal(apply(patched), patched, order.join());
-    for (const marker of ["/*codex-linux-start-minimized-to-tray-route*/", "/*codex-linux-read-aloud-route*/", "/*codex-linux-agent-workspace-route*/"]) {
+    for (const marker of ["/*codex-linux-start-minimized-to-tray-route*/", "/*codex-linux-agent-workspace-route*/"]) {
       assert.equal(patched.split(marker).length, 2, `${order.join()}: ${marker}`);
     }
     const harness = viewMessageHarness(patched);
@@ -120,18 +115,20 @@ test("the preference route composes with other Linux fetch routes and handler he
   }
 });
 
-test("main patch fails closed when the fetch route owner is missing, duplicated or unrecognized", () => {
+test("main patch fails closed when the view-message route owner is missing, duplicated or unrecognized", () => {
   const source = startupFixture();
-  const forward = 'case"fetch":await this.fetchWrapper.handleRequest(e,t);break;case"cancel-fetch":';
+  const head = 'async handleMessage(e,t){switch(t.type){';
   for (const drift of [
-    source.replace(forward, 'case"fetch":await this.fetchWrapper.handleRequest(e,t);break;case"other":'),
-    source + `class OtherHandler{fetchWrapper;globalState;chunkedMessageSender;handle(e,t){switch(t.type){${forward}}}}`,
-    source.replace("fetchWrapper;globalState;", "fetchWrapper;"),
-    source.replace(forward, 'case"fetch":log(t);await this.fetchWrapper.handleRequest(e,t);break;case"cancel-fetch":'),
+    source.replace('case"show-settings":', 'case"other":'),
+    source + `class OtherHandler{chunkedMessageSender;appServerConnectionRegistry;globalState;async handleMessage(e,t){switch(t.type){case"ready":case"show-settings":case"view-focused":}}}`,
+    source.replace("appServerConnectionRegistry;globalState;", "globalState;"),
+    source.replace(head, 'async handleMessage(e,t){switch(t.kind){'),
+    source.replace(head, 'async handleMessage(e,t){switch(e.mode){}switch(t.type){'),
+    source.replace(head, `${head}case"${REQUEST_TYPE}":break;`),
   ]) {
     const result = captureWarnings(() => applyMainPatch(drift));
     assert.equal(result.value, drift);
-    assert.deepEqual(result.warnings, ["WARN: Start minimized to tray fetch route owner missing or ambiguous"]);
+    assert.deepEqual(result.warnings, ["WARN: Start minimized to tray view-message route owner missing or ambiguous"]);
   }
 });
 
@@ -727,9 +724,10 @@ test("the settings client posts through the view bridge and resolves only its ow
   assert.equal(harness.dispatched[0].type, "codex-message-from-view");
   assert.equal(harness.dispatched[0].__codexForwardedViaBridge, true);
   const [payload] = harness.sent;
-  assert.deepEqual({ ...payload, requestId: null }, { type: "fetch", requestId: null, method: "POST", url: ROUTE_URL,
+  assert.deepEqual({ ...payload, requestId: null }, { type: REQUEST_TYPE, requestId: null,
     body: JSON.stringify({ action: "set", key: SETTINGS_KEY, value: true }) });
-  harness.deliver({ type: "fetch-response", responseType: "success", requestId: "other", bodyJsonString: "{}" });
+  harness.deliver({ type: RESPONSE_TYPE, responseType: "success", requestId: "other", bodyJsonString: "{}" });
+  harness.deliver({ type: "fetch-response", responseType: "success", requestId: payload.requestId, bodyJsonString: "{}" });
   codexLinuxStartMinimizedRoute(payload, { get: key => values.get(key), set: (key, value) => values.set(key, value) }, harness.deliver);
   assert.deepEqual(await pending, { success: true });
   assert.equal(values.get(SETTINGS_KEY), true);
@@ -749,7 +747,7 @@ test("the settings client times out and forgets an unanswered request", async ()
   assert.equal(scheduled.length, 1);
   scheduled[0]();
   await assert.rejects(pending, /Timed out/);
-  harness.deliver({ type: "fetch-response", responseType: "success", requestId: harness.sent[0].requestId, bodyJsonString: "{}" });
+  harness.deliver({ type: RESPONSE_TYPE, responseType: "success", requestId: harness.sent[0].requestId, bodyJsonString: "{}" });
 });
 
 function componentHarness(post, bootOnly = false, platform = "linux", messages = {}) {
@@ -926,7 +924,7 @@ test(
     const buildDir = path.join(process.env.CODEX_SIGNED_EXTRACTED_APP, ".vite", "build");
     const descriptor = (feature, id) => require(`../${feature}/patch.js`).descriptors.find(entry => entry.id === id);
     // account-switcher injects helpers declaring their own classes into the
-    // view-message handler; Chronicle and Read aloud route inside the fetch wrapper.
+    // view-message handler; Chronicle and Read aloud patch the same chunk.
     const patches = [
       descriptor("account-switcher", "account-switcher-main"),
       descriptor("agent-workspace", "main-bridge"),
@@ -934,11 +932,10 @@ test(
       descriptor("read-aloud", "main-handler"),
       descriptor("start-minimized-to-tray", "startup"),
     ];
-    const markers = ["start-minimized-to-tray", "agent-workspace", "chronicle-skysight", "read-aloud"]
-      .map(id => `/*codex-linux-${id}-route*/`);
+    const markers = ["start-minimized-to-tray", "agent-workspace"].map(id => `/*codex-linux-${id}-route*/`);
     const owners = fs.readdirSync(buildDir).filter(name => /^early-bootstrap(?:-\d+-[0-9a-f]{16})?\.js$/.test(name))
       .map(name => ({ name, source: fs.readFileSync(path.join(buildDir, name), "utf8") }))
-      .filter(({ source }) => source.includes('case"fetch":await this.fetchWrapper.handleRequest('));
+      .filter(({ source }) => source.includes("createHttpFetchService("));
     assert.equal(owners.length, 1);
     const [{ name, source }] = owners;
     for (const order of [patches, [...patches].reverse()]) {

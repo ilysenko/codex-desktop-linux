@@ -77,7 +77,7 @@ function currentAvatarOverlayBundleFixture() {
     "setElementSize(e,{elementSizeRevision:t,isTrayVisible:n,mascot:r,nativeCompositionEnabled:a,tray:o}){let i=this.window;i==null||i.isDestroyed()||i.webContents.id!==e||(this.cancelMomentum(),this.layoutMode=n==null?`native`:`legacy`,this.mascotSize=r,this.traySize=o,this.applyLatestElementSizes(i),this.stageWindowForNativePresentation(i),this.showWindowIfReady(i))}",
     "applyLatestElementSizes(e){this.anchor={...this.anchor,width:this.mascotSize.width,height:this.mascotSize.height},this.applyLayout(e)}",
     "async createWindow(e){let t=await this.windowManager.createWindow({title:a.app.getName(),width:zB.width,height:zB.height,appearance:\"avatarOverlay\",supportsWindowTiling:!1,focusable:!1,show:!1,initialRoute:rV});return this.window=t,this.compositionHost.setOverlayWindow(t),this.rendererReady=this.windowManager.isWebContentsReady(t.webContents.id),this.displayBounds=null,this.displayId=null,this.dragState=null,this.layout=null,this.mascotSize=oV,this.mousePassthroughEnabled=!1,this.traySize=null,t.on(`closed`,()=>{this.window===t&&(this.cancelMomentum(),this.window=null,this.dragState=null,this.layout=null,this.rendererReady=!1,this.pointerInteractive=!1,this.mousePassthroughEnabled=!1,this.compositionHost.setOverlayWindow(null),this.broadcastOpenState())}),t}",
-    "applyLayout(e,t=this.getCurrentDisplay(),n=!1){if(e.isDestroyed())return;if(this.nativeWindowDragActive||this.movedWindowPersistTimer!=null){this.hasDeferredLayout=!0,this.handleNativeWindowDragMove(e);return}let r=this.getLayoutForDisplay(t);this.quickChatResizeDrawAnchor!=null&&(this.quickChatDrawOffset={x:this.quickChatResizeDrawAnchor.x-r.anchor.x,y:this.quickChatResizeDrawAnchor.y-r.anchor.y}),this.displayId=t.id,this.resolutionKey=Np(t.bounds),this.displayBounds=t.bounds,this.anchor={...r.anchor,y:this.realtimeCaptionAboveMascotPx>0?this.anchor.y:r.anchor.y},this.layout=r,this.placement=r.placement,this.setWindowBounds(e,r.windowBounds,n),this.publishRemoteHostedPIPContentHost(),this.sendLayoutToRenderer(e),this.computerUseCursorLocation!=null&&this.dragState==null&&this.sendComputerUseCursorLocationToRenderer(e)}getLayoutForDisplay(e,t=this.anchor){let l=a.screen.getAllDisplays(),n=function({anchor:e,constrainNativeDrawWindowToDisplay:t=!1,...r}){return UB({anchor:e,constrainNativeDrawWindowToDisplay:t,...r})}({anchor:t,constrainNativeDrawWindowToDisplay:\"win32\"===process.platform,nativeDrawWindowBounds:process.platform===`darwin`&&l.length>1?e.bounds:void 0,displayBounds:this.layoutMode===`native`?e.workArea:e.bounds,mode:this.layoutMode,mascotSize:this.mascotSize,nativeMaterialAttached:this.compositionHost.isNativeMaterialAttached(),previousPlacement:this.placement,traySize:this.traySize??(this.layoutMode===`native`?k2:O2)});return n}getLayout(e){if(this.layout??this.applyLayout(e),this.layout==null)throw Error(`Expected avatar overlay layout`);return this.layout}",
+    "applyLayout(e,t=this.getCurrentDisplay(),n=!1){if(e.isDestroyed())return;if(this.nativeWindowDragActive||this.movedWindowPersistTimer!=null){this.hasDeferredLayout=!0,this.handleNativeWindowDragMove(e);return}let r=this.getLayoutForDisplay(t);this.quickChatResizeDrawAnchor!=null&&(this.quickChatDrawOffset={x:this.quickChatResizeDrawAnchor.x-r.anchor.x,y:this.quickChatResizeDrawAnchor.y-r.anchor.y}),this.displayId=t.id,this.resolutionKey=Np(t.bounds),this.displayBounds=t.bounds,this.anchor={...r.anchor,y:this.realtimeCaptionAboveMascotPx>0?this.anchor.y:r.anchor.y},this.layout=r,this.placement=r.placement,this.setWindowBounds(e,r.windowBounds,n),this.publishRemoteHostedPIPContentHost(),this.sendLayoutToRenderer(e),this.computerUseCursorLocation!=null&&this.dragState==null&&this.sendComputerUseCursorLocationToRenderer(e)}getLayoutForDisplay(e,t=this.anchor){let l=a.screen.getAllDisplays(),n=function({anchor:e,constrainNativeDrawWindowToDisplay:t=!1,...r}){return UB({anchor:e,constrainNativeDrawWindowToDisplay:t,...r})}({anchor:t,constrainNativeDrawWindowToDisplay:\"darwin\"!==process.platform,nativeDrawWindowBounds:process.platform===`darwin`&&l.length>1?e.bounds:void 0,displayBounds:this.layoutMode===`native`?e.workArea:e.bounds,mode:this.layoutMode,mascotSize:this.mascotSize,nativeMaterialAttached:this.compositionHost.isNativeMaterialAttached(),previousPlacement:this.placement,traySize:this.traySize??(this.layoutMode===`native`?k2:O2)});return n}getLayout(e){if(this.layout??this.applyLayout(e),this.layout==null)throw Error(`Expected avatar overlay layout`);return this.layout}",
     "showWindow(e){if(e.isDestroyed())return;let t=this.isOpen();this.windowStagedForNativePresentation&&=(e.setOpacity(1),!1),e.moveTop(),e.showInactive(),t||\"on-demand\"!==this.visibilityMode||null!=this.nativeAppearanceBridge||(this.handleQuickChatKeyboardInteraction(!0),e.setFocusable(!0),this.windowManager.setPendingAuxiliaryActivationTarget(e),e.focus()),!t&&this.isOpen()&&(this.finishPendingPresentation(),this.broadcastOpenState())}showWindowIfReady(e){!this.rendererReady||this.initialPresentationState!==`ready`||(this.showWindow(e),this.applyPointerInteractivityPolicy())}stageWindowForNativePresentation(e){e.isDestroyed()||this.applyPointerInteractivityPolicy()}broadcastOpenState(){this.windowManager.sendMessageToAllRegisteredWindows({type:`avatar-overlay-open-state-changed`,isOpen:this.isOpen()})}",
     "publishRemoteHostedPIPContentHost(){}isOverlayWindowPointerDragActive(){return!1}applyPointerInteractivityPolicy(){return null}cancelMomentum(){}clearMovedWindowPersist(){this.movedWindowPersistTimer!=null&&(clearTimeout(this.movedWindowPersistTimer),this.movedWindowPersistTimer=null)}clearDetachedDisplayRestore(){}clearNativeWindowDragCompletionTimer(){}finishPendingPresentation(){}handleNativeWindowDragMove(e,t){let n=this.layout;if(e.isDestroyed()||n==null)return;let r=t??e.getContentBounds();this.anchor={...this.anchor,x:r.x+n.mascot.left,y:r.y+n.mascot.top};let i=D.screen.getDisplayNearestPoint(Pp(this.anchor));this.dragState?.recordMove(i.bounds),this.displayBounds=i.bounds,this.displayId=i.id,this.resolutionKey=Np(i.bounds),this.placement=Kp(this.anchor,i.workArea);let a=this.getLayoutForDisplay(i);this.layout={...a,anchor:this.anchor,mascot:n.mascot,quickChat:a.quickChat==null?void 0:{...a.quickChat,workArea:Gp(r,i.workArea)},tray:a.tray==null?null:{...a.tray,left:a.windowBounds.x+a.tray.left-r.x,top:a.windowBounds.y+a.tray.top-r.y},viewport:{width:r.width,height:r.height},visibleBounds:Gp(r,Wp(i,this.layoutMode)),windowBounds:r},this.placement=a.placement,this.publishRemoteHostedPIPContentHost(),this.sendLayoutToRenderer(e)}logger(){return{info(){}}}moveDragToPointer(){}persistWindowBounds(e,t=this.getCurrentDisplay()){if(this.isNotchEnabled||e.isDestroyed())return;let n=t.bounds,r={x:this.anchor.x+this.presentationOffset.x,y:this.anchor.y+this.presentationOffset.y,displayBounds:n,displayId:t.id,placement:this.placement,isFreelyPositioned:this.isFreelyPositioned,snapPosition:this.snapPosition},i=this.globalState.get(u.v),a=Np(n);this.displayId=t.id,this.resolutionKey=a;let o={...r,byDisplayId:{...i?.byDisplayId,[String(t.id)]:r},byResolution:{...i?.byResolution,[a]:r}};(0,Fe.default)(i,o)||this.isNotchManager||this.globalState.set(u.v,o)}reclampWindowToVisibleDisplay({shouldPersist:e}){let t=this.window;if(t==null||t.isDestroyed())return;let n=this.getCurrentDisplay();this.applyLayout(t,n),e&&this.persistWindowBounds(t,n)}rememberMovedWindow(e,t){if(e.isDestroyed()||this.layout==null)return;let n=t??e.getContentBounds();this.anchor={...this.anchor,x:n.x+this.layout.mascot.left,y:n.y+this.layout.mascot.top};let r=D.screen.getDisplayNearestPoint(Pp(this.anchor));this.displayBounds=r.bounds,this.displayId=r.id,this.resolutionKey=Np(r.bounds),this.isOverlayWindowPointerDragActive()&&this.clearDetachedDisplayRestore(),this.clearMovedWindowPersist(),this.movedWindowPersistTimer=setTimeout(()=>{(this.movedWindowPersistTimer=null,this.isOverlayWindowPointerDragActive())?this.rememberMovedWindow(e):(this.hasDeferredLayout&&(this.hasDeferredLayout=!1,this.applyLatestElementSizes(e)),this.applyPointerInteractivityPolicy(),this.reclampWindowToVisibleDisplay({shouldPersist:!0}))},jle)}sendLayoutToRenderer(){}setQuickChatStashed(){}setWindowBounds(e,t,n){if(!(e.isDestroyed()||Fe.default(e.getContentBounds(),t))){this.isSettingWindowBounds=!0;try{e.setContentBounds(t,n)}finally{this.isSettingWindowBounds=!1}}}snapQuickChatToPosition(){}getCurrentDisplay(){if(this.windowPresentation!=null)return this.windowPresentation.getDisplay();if(this.displayId!=null){let e=Op(this.displayId);if(e!=null)return e}return D.screen.getDisplayNearestPoint(Pp(this.anchor))}};",
     "function L9({platform:e,appearance:t,opaqueWindowSurfaceEnabled:n,prefersDarkColors:r}){return n?{backgroundColor:r?_ne:vne,backgroundMaterial:e===`win32`?`none`:null}:e===`win32`?{backgroundColor:k9,backgroundMaterial:`mica`}:{backgroundColor:k9,backgroundMaterial:null}}",
@@ -89,9 +89,8 @@ function currentAvatarOverlayBundleFixture() {
     .replace("snapQuickChatToPosition(){}", "")
     .replace("setQuickChatStashed(){}", nativeInputPolicy.slice(0, nativeInputPolicy.indexOf("}applyPointerInteractivityPolicy(") + 1) + "setQuickChatStashed(){}")
     .replace("sendLayoutToRenderer(){}", "sendLayoutToRenderer(){let e=tm(this.layout),t=e;}") +
-    "function tm(e){return{...e}}var qde=class{completeQuickChatFocus(e,t){return this.manager.completeQuickChatFocus(this.origin.id,e,t)}};" +
-    "function fL(n){return n.pointerScreenX==null?null:{pointerScreenX:n.pointerScreenX,pointerScreenY:n.pointerScreenY}}" +
-    "function dragMessage(e,t,n){switch(n.type){case\"avatar-overlay-drag-start\":{let r=fL(n),i=r==null?{pointerWindowX:n.pointerWindowX,pointerWindowY:n.pointerWindowY}:{...r,pointerWindowX:n.pointerWindowX,pointerWindowY:n.pointerWindowY};e.startDrag(t.id,i,n.usesOrbPhysics);return}}}";
+    "function tm(e){return{...e}}var qde=class{startDrag({usesOrbPhysics:e,...t}){this.manager.startDrag(this.origin.id,t,e)}" +
+    "completeQuickChatFocus(e,t){return this.manager.completeQuickChatFocus(this.origin.id,e,t)}};";
 }
 
 function retiredCompactDragCompletionBundleFixture() {
@@ -114,7 +113,7 @@ function nativePresentationBundleFixture() {
 
 test("native gesture service fails closed when RPC, dispatch or layout anchors drift", () => {
   const original = currentAvatarOverlayBundleFixture();
-  for (const anchor of ["this.manager.completeQuickChatFocus", 'case"avatar-overlay-drag-start"', "=tm(this.layout),"])
+  for (const anchor of ["this.manager.completeQuickChatFocus", "this.manager.startDrag(this.origin.id,t,e)", "=tm(this.layout),"])
     assert.equal(captureWarnings(() => applyPetOverlayPatch(original.replace(anchor, "drifted"))).result,
       original.replace(anchor, "drifted"));
   const duplicate = original + "var other=class{completeQuickChatFocus(e,t){return this.manager.completeQuickChatFocus(this.origin.id,e,t)}}";
@@ -126,12 +125,14 @@ test("gesture identity reaches the controller and RPC completion retains its ori
   const id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
   for (const screen of [undefined, 100]) {
     let received;
-    context.dragMessage({ startDrag: (...args) => { received = args; } }, { id: 7 }, {
-      type: "avatar-overlay-drag-start", codexPetOverlayGestureId: id, pointerScreenX: screen, pointerWindowX: 74, pointerWindowY: 74,
-    });
+    const starter = new context.qde();
+    starter.origin = { id: 7 };
+    starter.manager = { startDrag: (...args) => { received = args; } };
+    starter.startDrag({ codexPetOverlayGestureId: id, pointerScreenX: screen, pointerWindowX: 74, pointerWindowY: 74, usesOrbPhysics: false });
     assert.equal(received[0], 7);
     assert.equal(received[1].codexPetOverlayGestureId, id);
     assert.equal(received[1].pointerWindowX, 74);
+    assert.equal(received[2], false);
   }
   const service = new context.qde();
   service.origin = { id: 7 };
@@ -151,7 +152,7 @@ function nestedAvatarOverlayBundleFixture() {
   const nested = [
     "getLayoutForDisplay(e,t=this.anchor){return function({display:e,displays:l,anchor:t,layoutMode:i,mascotSize:m,previousPlacement:p,traySize:y}){",
     "let n=function({anchor:e,constrainNativeDrawWindowToDisplay:t=!1,...r}){return UB({anchor:e,constrainNativeDrawWindowToDisplay:t,...r})}(",
-    '{anchor:t,constrainNativeDrawWindowToDisplay:"win32"===process.platform,',
+    '{anchor:t,constrainNativeDrawWindowToDisplay:"darwin"!==process.platform,',
     'nativeDrawWindowBounds:"darwin"===process.platform&&l.length>1?e.bounds:void 0,',
     "displayBounds:i===`native`?e.workArea:e.bounds,mode:i,mascotSize:m,previousPlacement:p,traySize:y});return n}",
     "({display:e,displays:a.screen.getAllDisplays(),anchor:t,layoutMode:this.layoutMode,mascotSize:this.mascotSize,",
@@ -577,17 +578,19 @@ test("Hyprland native Mini canvas stays compact at fractional display scales", (
   assert.equal(small.nativeDrawWindowBounds.height, 400);
 });
 
-for (const [platform, ozonePlatform, expected] of [
+// Upstream constrains every non-macOS draw window; native KWin keeps its own canvas.
+for (const [platform, ozonePlatform, expected, desktop = ""] of [
   ["linux", "wayland", true],
-  ["linux", "x11", false],
-  ["linux", "", false],
+  ["linux", "wayland", false, "KDE"],
+  ["linux", "x11", true],
+  ["linux", "", true],
   ["win32", "", true],
   ["darwin", "", false],
-]) test(`native drawing constraint: ${platform} ${ozonePlatform}`, () => {
+]) test(`native drawing constraint: ${platform} ${ozonePlatform} ${desktop}`, () => {
   const { controller } = controllerFromPatchedSource(
     applyPatchTwice(currentAvatarOverlayBundleFixture()),
     {
-      process: { platform, env: { XDG_SESSION_TYPE: "wayland" } },
+      process: { platform, env: { XDG_SESSION_TYPE: "wayland", XDG_CURRENT_DESKTOP: desktop } },
       ozonePlatform,
       UB: options => options.constrainNativeDrawWindowToDisplay,
     },
@@ -639,7 +642,7 @@ for (const lockPosition of [false, true]) test(`native geometry keeps the pet in
 });
 
 for (const variant of ["missing", "duplicate", "foreign-owner"]) test(`native draw-constraint anchor fails closed: ${variant}`, () => {
-  const anchor = 'constrainNativeDrawWindowToDisplay:"win32"===process.platform';
+  const anchor = 'constrainNativeDrawWindowToDisplay:"darwin"!==process.platform';
   let source = currentAvatarOverlayBundleFixture().replace(
     anchor,
     variant === "duplicate" ? `${anchor},${anchor}` : "otherConstraint:!1",
@@ -1581,8 +1584,7 @@ for (const origin of [{ x: -400, y: -200 }, { x: 400, y: 200 }])
     controller.codexPetOverlayKWinDragState = null;
     localCursor(956, 710);
     controller.computerUseCursorPoint = cursor;
-    controller.sendComputerUseCursorLocationToRenderer(window);
-    assert.deepEqual(JSON.parse(JSON.stringify(messages.at(-1).point)), { x: 956, y: 710 });
+    assert.deepEqual(JSON.parse(JSON.stringify(controller.cursorPointInWindow(window))), { x: 956, y: 710 });
     controller.pointerInteractive = true;
     controller.dragState = {};
     localCursor(10, 10);
@@ -1637,7 +1639,7 @@ test("a recovered KWin bridge keeps the grab point after a local fallback move",
 });
 
 for (const name of ["updateCssPetControlsProximityTracking",
-  "sendComputerUseCursorLocationToRenderer", "isOverlayWindowPointerDragActive",
+  "cursorPointInWindow", "isOverlayWindowPointerDragActive",
   "publishRemoteHostedPIPContentHost", "snapQuickChatToPosition"])
   test(`coordinate consumer hooks fail closed when ${name} drifts`, () => {
     const source = currentAvatarOverlayBundleFixture().replace(new RegExp(`(?<![\\w$.])${name}\\(`), `${name}Renamed(`) +
@@ -4543,7 +4545,8 @@ test(
     assert.equal(applyPetOverlayRendererPatch(patched), patched);
     assert.equal(applyPetOverlayGestureRendererPatch(patched), patched);
     assert.match(patched, /=async\([\w$]+,[\w$]+\)=>\{/);
-    assert.match(patched, /codexPetOverlayGestureId==null&&[\w$]+\.[\w$]+\.dispatchMessage\("avatar-overlay-drag-end",/);
+    assert.match(patched, /codexPetOverlayGestureId==null&&\(0,[\w$]+\.[\w$]+\)\([\w$]+\.appServices\?\.avatarOverlay\?\.endDrag\(/);
+    assert.match(patched, /avatarOverlay\?\.startDrag\(\{codexPetOverlayGestureId:[\w$]+\.current\.codexPetOverlayGestureId,/);
     assert.match(patched, /await codexPetOverlayConfirmRendererDrag\([\w$]+,[\w$]+\.appServices\.avatarOverlay,/);
   },
 );
