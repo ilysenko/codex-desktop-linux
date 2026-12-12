@@ -358,6 +358,33 @@ test("Community profile isolation is validated alone against the signed package"
   assert.match(signedBaseline, /--require-applied feature:global-dictation:linux-global-dictation-hyprland-overlay/);
 });
 
+test("signed baseline exercises the verified bundled Codex CLI on every architecture", () => {
+  const workflow = read(".github/workflows/upstream-build-app.yml");
+  const signedBaseline = job(workflow, "signed-baseline");
+  assert.match(signedBaseline, /architecture: \[amd64, arm64\]/);
+  assert.match(
+    signedBaseline,
+    /CODEX_INSTALLED_CLI: \$\{\{ github\.workspace \}\}\/codex-app-\$\{\{ matrix\.architecture \}\}\/resources\/codex/,
+  );
+  const logical = signedBaseline.replace(/\\\r?\n[ \t]*/g, " ");
+  const command = logical.match(
+    /CODEX_ACCOUNT_SWITCHER_CLI="\$CODEX_INSTALLED_CLI"\s+CODEX_CLI_PATH="\$CODEX_INSTALLED_CLI"\s+node --test [^\r\n]+/,
+  );
+  assert.ok(command, "bundled CLI tests must receive the installed campaign CLI");
+  assert.match(command[0], /linux-features\/account-switcher\/test\.js/);
+  assert.match(command[0], /linux-features\/shared-app-server-socket\/test\.js/);
+  for (const name of [
+    "latest bundled CLI decodes the isolated OAuth file and supports the idle-check protocol",
+    "stock Codex authority starts through the injected transport and supports verified attachment",
+  ]) {
+    assert.ok(signedBaseline.includes(`"${name}"`), `${name} must be required to pass unskipped`);
+  }
+  assert.doesNotMatch(signedBaseline, /CODEX_INSTALLED_CLI: [^\n]*\d+\.\d+\.\d+/);
+  const buildIndex = signedBaseline.indexOf("name: Build required default baseline");
+  const cliIndex = signedBaseline.indexOf("name: Test Linux features against the verified bundled Codex CLI");
+  assert.ok(buildIndex >= 0 && cliIndex > buildIndex, "CLI tests must run after the verified install");
+});
+
 test("official Linux metadata expires after seven days", () => {
   const workflow = read(".github/workflows/upstream-build-app.yml");
   const signedBaseline = job(workflow, "signed-baseline");

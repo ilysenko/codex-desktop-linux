@@ -214,6 +214,28 @@ jobs:
             --profile upstream-build
           test -x "$CODEX_INSTALL_DIR/ChatGPT"
           test -x "$CODEX_INSTALL_DIR/resources/codex"
+      - name: Test Linux features against the verified bundled Codex CLI
+        env:
+          CODEX_INSTALLED_CLI: ${{ github.workspace }}/codex-app-${{ matrix.architecture }}/resources/codex
+        run: |
+          set -euo pipefail
+          test -x "$CODEX_INSTALLED_CLI"
+          "$CODEX_INSTALLED_CLI" --version
+          report="$RUNNER_TEMP/bundled-cli-tests-${{ matrix.architecture }}.tap"
+          CODEX_ACCOUNT_SWITCHER_CLI="$CODEX_INSTALLED_CLI" \
+          CODEX_CLI_PATH="$CODEX_INSTALLED_CLI" \
+            node --test --test-reporter=tap \
+              linux-features/account-switcher/test.js \
+              linux-features/shared-app-server-socket/test.js | tee "$report"
+          # Both CLI compatibility tests skip silently without the CLI; require real passes.
+          for name in \
+            "latest bundled CLI decodes the isolated OAuth file and supports the idle-check protocol" \
+            "stock Codex authority starts through the injected transport and supports verified attachment"; do
+            if ! grep -Fxq -- "$name" <(sed -nE 's/^ok [0-9]+ - (.*)$/\1/p' "$report"); then
+              echo "bundled Codex CLI test did not pass unskipped: $name" >&2
+              exit 1
+            fi
+          done
       - name: Test required core patches against the signed bundle
         run: |
           set -euo pipefail
