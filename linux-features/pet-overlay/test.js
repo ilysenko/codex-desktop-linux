@@ -559,6 +559,13 @@ test("Hyprland native Mini canvas stays compact at fractional display scales", (
   assert.deepEqual(JSON.parse(JSON.stringify(layout.nativeDrawWindowBounds)), {
     x: 2596, y: 444, width: 380, height: 420,
   });
+  // Current Linux builds no longer set layoutMode on the overlay controller.
+  delete controller.layoutMode;
+  const current = controller.getLayoutForDisplay(display, { x: 2819, y: 650, width: 181, height: 196 });
+  assert.deepEqual(current.nativeDrawWindowBounds, layout.nativeDrawWindowBounds);
+  controller.layoutMode = "legacy";
+  assert.equal(controller.codexPetOverlayHyprlandDrawBounds(display, layout.anchor), null);
+  controller.layoutMode = "native";
 
   controller.isQuickChatPresentation = true;
   const editor = controller.getLayoutForDisplay(display, { x: 2819, y: 650, width: 181, height: 196 });
@@ -2770,7 +2777,7 @@ test("Hyprland idle mascot leaves room for hover controls inside a compact 380x4
       ozonePlatform: "wayland",
       process: { env: { XDG_CURRENT_DESKTOP: "Hyprland", CODEX_PET_HYPRLAND_LUA_SUPPORTED: "1" } },
     });
-  controller.layoutMode = "native";
+  delete controller.layoutMode;
   const source = {
     anchor: { x: 679, y: 800, width: 181, height: 196 },
     windowBounds: { x: 400, y: 500, width: 380, height: 420 },

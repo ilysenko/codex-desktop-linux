@@ -327,7 +327,7 @@ function codexPetOverlayKWinLayoutOptions(options, layout) {
 // window's *logical* origin rather than the pet anchor, so a later layout
 // recalculation does not repeatedly move the mascot away from its saved point.
 function codexPetOverlayHyprlandClipLayout(layout) {
-  if (!this.codexPetOverlayIsNativeHyprland() || this.layoutMode !== "native" ||
+  if (!this.codexPetOverlayIsNativeHyprland() || (this.layoutMode ?? "native") !== "native" ||
       !layout?.windowBounds || !layout?.mascot) return layout;
   const bounds = layout.windowBounds, mascot = layout.mascot;
   const values = [bounds.x, bounds.y, bounds.width, bounds.height,
@@ -359,7 +359,7 @@ function codexPetOverlayHyprlandClipLayout(layout) {
 // Wayland. Keep Mini's draw buffer compact, then position the matched surface
 // through the compositor after it appears.
 function codexPetOverlayHyprlandDrawBounds(display, anchor) {
-  if (!this.codexPetOverlayIsNativeHyprland() || this.layoutMode !== "native") return null;
+  if (!this.codexPetOverlayIsNativeHyprland() || (this.layoutMode ?? "native") !== "native") return null;
   const area = this.codexPetOverlayDisplayRect(display);
   if (!area || !anchor) return null;
   // Keep the idle footprint close to the 181x196 pet plus controls and
