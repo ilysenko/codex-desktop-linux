@@ -9,7 +9,6 @@ With the switch enabled, available model reasoning summaries appear as standalon
 activity items in Codex local conversations. They stay visible when completed
 tool activity collapses and start expanded, including when reopening history.
 The native Thinking / Thought disclosure still supports manual folding.
-The transcript projection also keeps reasoning separate from tool groups.
 Completed summaries keep their full text, including a heading when that is the
 only content returned by the backend.
 
@@ -65,9 +64,9 @@ CODEX_SIGNED_EXTRACTED_APP=/path/to/extracted/app.asar \
   node --test linux-features/reasoning-visibility/test.js
 ```
 
-Six semantic ASAR contracts cover activity classification, collapsed-turn
-persistence, transcript projection, summary requests, the native disclosure,
-and the General setting with translations.
+Five semantic ASAR contracts cover activity classification, collapsed-turn
+persistence, summary requests, the native disclosure, and the General setting
+with translations.
 The official webview is an rspack build, so chunks are found by distinctive
 content, never by file name, chunk id, or module id. When rspack copies a module
 into several lazily loaded chunks, every copy is patched. The General setting

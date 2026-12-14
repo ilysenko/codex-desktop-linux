@@ -56,7 +56,7 @@ function retiredComposerTranscriptFixture() {
 // app service in the else branch of the recovery check, inside an
 // explicit-resource-management block, before `transcript_dispatched`.
 const CURRENT_GLOBAL_DICTATION_SOURCE =
-  "async function U(e,t,n=null){let r=Date.now(),i=await (null==n?I(e.audio):W(n,e.audio));e.analytics.performance.mark(\"final_received\");let a=await E({transcript:i,cleanupEnabled:t});if(J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),null!=e.recovery&&null!=e.onRecoveryChange)globalThis.recovered(a);else{let t={stack:[],error:void 0,hasError:!1};try{(0,Rn._)(t,L.appServices.globalDictation?.complete({sessionId:e.sessionId,text:a}),!1)}catch(e){t.error=e,t.hasError=!0}finally{(0,Ri._)(t)}}e.analytics.performance.mark(\"transcript_dispatched\")}";
+  "async function U(e,t,n=null){let r=Date.now(),i=await (null==n?I(e.audio):W(n,e.audio));e.analytics.performance.mark(\"final_received\");let a=await E({transcript:i,cleanupEnabled:t});if(J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),null!=e.recovery&&null!=e.onRecoveryChange)globalThis.recovered(a);else{let t={stack:[],error:void 0,hasError:!1};try{Rn._(t,L.appServices.globalDictation?.complete({sessionId:e.sessionId,text:a}),!1)}catch(e){t.error=e,t.hasError=!0}finally{Ri._(t)}}e.analytics.performance.mark(\"transcript_dispatched\")}";
 // Retired success chain that dispatched a `global-dictation-completed` view message.
 const RETIRED_DISPATCH_GLOBAL_DICTATION_SOURCE =
   "async function U(e,t,n=null){let r=Date.now(),i=await (null==n?I(e.audio):W(n,e.audio));e.analytics.performance.mark(\"final_received\");let a=await E({transcript:i,cleanupEnabled:t});J===e&&(J=null),a.trim().length>0&&e.recordingPersistence?.setTranscript(a.trim()),null!=e.recovery&&null!=e.onRecoveryChange?globalThis.recovered(a):x.O1.dispatchMessage(\"global-dictation-completed\",{sessionId:e.sessionId,text:a}),e.analytics.performance.mark(\"transcript_dispatched\")}";
@@ -100,9 +100,9 @@ function currentChronicleControllerFixture() {
     "var Fl={Cr(){return{skysight:false}}};let N=\"darwin\"===process.platform,xe;",
     "var Ce={requestComputerUseWorker(e){return globalThis.worker(e)}},Xe={reconcileComputerHistoryPluginInstallation(e){return globalThis.reconcileComputerHistoryPluginInstallation(e)}},U={broadcastQueryCacheInvalidation(){}},V={codexHome:\"/tmp\"};async function archive(e){return globalThis.archiveLegacyChronicleSkill(e)}",
     "N&&(xe=new Hse({request:Ce.requestComputerUseWorker,reconcileComputerHistoryPluginInstallation:e=>{Xe.reconcileComputerHistoryPluginInstallation(e)},archiveLegacyChronicleSkill:async()=>{null!=await archive({codexHome:V.codexHome,reason:\"skysight_gate_enabled\"})&&U.broadcastQueryCacheInvalidation([\"skills\"])}}));",
-    "var appOptions={getSkysightRecorderController:()=>(0,Fl.Cr)().skysight?xe:null,artifactSessionHostLifecycle:null};",
+    "var appOptions={getSkysightRecorderController:()=>Fl.Cr().skysight?xe:null,artifactSessionHostLifecycle:null};",
     "var connection={enableSkysightChronicle:()=>xe.enable(),resumeChronicle:()=>xe.resume()};",
-    "class Host{constructor(){this.options=appOptions;let i=connection;this.services={chronicle:\"darwin\"===process.platform&&null!=this.options.getSkysightRecorderController?new $O(i,this.options.getSkysightRecorderController,()=>(0,Fl.Cr)().skysight,()=>globalThis.applications,e=>globalThis.resolvedApplications,{list:()=>globalThis.history,listSuggestions:()=>globalThis.historySuggestions,listSummaryIntervals:e=>[e]}):void 0}}}var host=new Host;",
+    "class Host{constructor(){this.options=appOptions;let i=connection;this.services={chronicle:\"darwin\"===process.platform&&null!=this.options.getSkysightRecorderController?new $O(i,this.options.getSkysightRecorderController,()=>Fl.Cr().skysight,()=>globalThis.applications,e=>globalThis.resolvedApplications,{list:()=>globalThis.history,listSuggestions:()=>globalThis.historySuggestions,listSummaryIntervals:e=>[e]}):void 0}}}var host=new Host;",
     VIEW_MESSAGE_HANDLER_FIXTURE,
   ].join("");
 }
@@ -727,7 +727,7 @@ test("record-and-replay patch connects to the current Chronicle controller surfa
   assert.notEqual(patched, source);
   assert.equal(applyChronicleSkysightMainBridgePatch(patched), patched);
   assert.match(patched, /\(N\|\|"linux"===process\.platform\)&&\(xe=new Hse/);
-  assert.match(patched, /getSkysightRecorderController:\(\)=>"linux"===process\.platform\|\|\(0,Fl\.Cr\)\(\)\.skysight\?xe:null/);
+  assert.match(patched, /getSkysightRecorderController:\(\)=>"linux"===process\.platform\|\|Fl\.Cr\(\)\.skysight\?xe:null/);
   assert.match(patched, /chronicle:"darwin"===process\.platform&&/);
   assert.doesNotMatch(patched, /chronicle:[^?]*"linux"===process\.platform/);
 });
@@ -920,7 +920,8 @@ test("record-and-replay rejects drifted current global dictation contracts byte-
   const variants = {
     "renamed mark": CURRENT_GLOBAL_DICTATION_SOURCE.replace("transcript_dispatched", "transcript_saved"),
     "mismatched session": CURRENT_GLOBAL_DICTATION_SOURCE.replace("sessionId:e.sessionId", "sessionId:o.sessionId"),
-    "missing resource scope": CURRENT_GLOBAL_DICTATION_SOURCE.replace("finally{(0,Ri._)(t)}", ""),
+    "missing resource scope": CURRENT_GLOBAL_DICTATION_SOURCE.replace("finally{Ri._(t)}", ""),
+    "retired indirect resource call": CURRENT_GLOBAL_DICTATION_SOURCE.replace("try{Rn._(t,", "try{(0,Rn._)(t,"),
     duplicate: CURRENT_GLOBAL_DICTATION_SOURCE + CURRENT_GLOBAL_DICTATION_SOURCE,
     mixed: CURRENT_GLOBAL_DICTATION_SOURCE + patched,
     "altered capture": patched.replace("codex-global-dictation", "codex-other-dictation"),
@@ -945,7 +946,7 @@ test("record-and-replay matches the current rspack global dictation success chai
   assert.match(patched, /codex-linux-record-replay-global-dictation/);
   assert.match(patched, /else\{\(\(\)=>\{let codexLinuxRecordReplayText=String\(a\?\?""\)\.trim\(\);/);
   assert.match(patched, /sendMessageFromView\(\{type:"codex-linux-bridge-request",/);
-  assert.match(patched, /\}\)\(\);let t=\{stack:\[\],error:void 0,hasError:!1\};try\{\(0,Rn\._\)\(t,L\.appServices\.globalDictation\?\.complete\(\{sessionId:e\.sessionId,text:a\}\),!1\)/);
+  assert.match(patched, /\}\)\(\);let t=\{stack:\[\],error:void 0,hasError:!1\};try\{Rn\._\(t,L\.appServices\.globalDictation\?\.complete\(\{sessionId:e\.sessionId,text:a\}\),!1\)/);
 });
 
 test("record-and-replay signed validation rejects duplicate global dictation completion contracts", () => {

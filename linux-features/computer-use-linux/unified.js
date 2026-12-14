@@ -132,7 +132,7 @@ function startupPattern() {
     `let codexLinuxCuaPlugin=(?<lookup>${ID})\\(\\{marketplaceName:(?<marketplaceName>${ID}),` +
     `marketplaces:(?<marketplaces>${ID}),pluginName:(?<pluginModule>${ID})\\.(?<pluginName>${ID})\\}\\);` +
     `if\\(!codexLinuxCuaPlugin\\?\\.plugin\\.installed\\)throw Error\\(\\x60Linux Computer Use trusted plugin root is unavailable\\x60\\);` +
-    `\\k<selection>\\.${ROOT_KEY}=\\(0,(?<rootModule>${ID})\\.(?<rootHelper>${ID})\\)\\(\\{` +
+    `\\k<selection>\\.${ROOT_KEY}=(?<rootModule>${ID})\\.(?<rootHelper>${ID})\\(\\{` +
     `codexHome:(?<codexHome>${ID}),localVersion:codexLinuxCuaPlugin\\.plugin\\.localVersion,` +
     `marketplaceName:codexLinuxCuaPlugin\\.marketplace\\.name,pluginName:codexLinuxCuaPlugin\\.plugin\\.name\\}\\)` +
     `\\}\\)\\(\\),(?<thread>${ID})\\(\\{appServerConnection:${ID},appVersion:${ID},selection:\\k<selection>,` +
@@ -236,7 +236,7 @@ function applyModule(source) {
     `let (?<plugin>${ID})=(?<lookup>${ID})\\(\\{marketplaceName:(?<argument>${ID})\\.marketplaceName,` +
     `marketplaces:\\k<argument>\\.marketplaces,pluginName:(?<pluginModule>${ID})\\.(?<pluginName>${ID})\\}\\);` +
     `if\\(!\\k<plugin>\\?\\.plugin\\.installed\\)return!1;` +
-    `let (?<root>${ID})=\\(0,(?<rootModule>${ID})\\.(?<rootHelper>${ID})\\)\\(\\{codexHome:\\k<argument>\\.codexHome,` +
+    `let (?<root>${ID})=(?<rootModule>${ID})\\.(?<rootHelper>${ID})\\(\\{codexHome:\\k<argument>\\.codexHome,` +
     `localVersion:\\k<plugin>\\.plugin\\.localVersion,marketplaceName:\\k<plugin>\\.marketplace\\.name,` +
     `pluginName:\\k<plugin>\\.plugin\\.name\\}\\);return await (?<sync>${ID})\\(\\k<root>,\\k<argument>\\)`, "gu"),
   "verified plugin root");
@@ -299,7 +299,7 @@ function applyModule(source) {
     `let codexLinuxCuaPlugin=${root.groups.lookup}({marketplaceName:${invocation.groups.marketplaceName},` +
     `marketplaces:${invocation.groups.marketplaces},pluginName:${root.groups.pluginModule}.${root.groups.pluginName}});` +
     `if(!codexLinuxCuaPlugin?.plugin.installed)throw Error(\`Linux Computer Use trusted plugin root is unavailable\`);` +
-    `${selection}.${ROOT_KEY}=(0,${root.groups.rootModule}.${root.groups.rootHelper})({` +
+    `${selection}.${ROOT_KEY}=${root.groups.rootModule}.${root.groups.rootHelper}({` +
     `codexHome:${invocation.groups.codexHome},localVersion:codexLinuxCuaPlugin.plugin.localVersion,` +
     `marketplaceName:codexLinuxCuaPlugin.marketplace.name,pluginName:codexLinuxCuaPlugin.plugin.name})})(),` +
     `${initialThread[0]})`;

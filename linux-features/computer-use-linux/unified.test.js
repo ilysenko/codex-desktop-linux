@@ -21,7 +21,7 @@ const fixture = [
   'let k=await thread({appServerConnection:e,appVersion:z,selection:f,hostServicesPipePath:null,includePrivateProcessEnv:!1});globalThis.lastThread=k;',
   'let t={browserBackends:v,deferTools:true,confirmationPolicyConfig:"{}",omitCuaConfirmationPolicyBySku:false,surfaces:S,nodeRepl:k["mcp_servers.node_repl"]};',
   'let x=await async function(e){let p=lookup({marketplaceName:e.marketplaceName,marketplaces:e.marketplaces,pluginName:pluginIds.cua});if(!p?.plugin.installed)return!1;',
-  'let r=(0,plugins.root)({codexHome:e.codexHome,localVersion:p.plugin.localVersion,marketplaceName:p.marketplace.name,pluginName:p.plugin.name});',
+  'let r=plugins.root({codexHome:e.codexHome,localVersion:p.plugin.localVersion,marketplaceName:p.marketplace.name,pluginName:p.plugin.name});',
   'return await synchronize(r,e)}({...t,codexHome:w,marketplaceName:y,marketplaces:g});',
   'let C=true,I="{}";return await e.sendAppServerRequest("config/batchWrite",{edits:[],expectedVersion:null}),{selection:f,cuaReplEnabled:C,executorLaunch:x,confirmationPolicyConfig:I}}',
   'async function thread({appServerConnection:e,appVersion:t,selection:r,verifyBrowserService:n=!1,includePrivateProcessEnv:i=!0,hostServicesPipePath:h=null}){',
@@ -117,8 +117,8 @@ test("a previous-head patch without startup root publication fails closed", () =
   assert.doesNotMatch(previousHead, /codexLinuxUnifiedCuaStartup/u);
   assert.throws(() => applyUnifiedComputerUsePatch(previousHead), /partial unified Computer Use patch/u);
 
-  const damagedStartup = patched.replace("f.codexLinuxCuaPluginRoot=(0,plugins.root)",
-    "f.changedRoot=(0,plugins.root)");
+  const damagedStartup = patched.replace("f.codexLinuxCuaPluginRoot=plugins.root",
+    "f.changedRoot=plugins.root");
   assert.notEqual(damagedStartup, patched);
   assert.throws(() => applyUnifiedComputerUsePatch(damagedStartup),
     /startup verified-root publication matched 0 times/u);

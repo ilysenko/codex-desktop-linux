@@ -80,10 +80,10 @@ function dockIconEnabled(context) {
 // minified query, atom and store aliases to agree before extending Linux.
 function dockIconPreviewQueryPattern() {
   return new RegExp(
-    `(?<query>${id})=\\(0,(?<atom>${id})\\.${id}\\)\\((?<store>${id}\\.${id}),\\(\\)=>\\(\\{` +
+    `(?<query>${id})=(?<atom>${id})\\.${id}\\((?<store>${id}\\.${id}),\\(\\)=>\\(\\{` +
       'queryKey:\\["dock-icon-previews"\\],queryFn:async\\(\\)=>\\{' +
       `let (?<preview>${id})=(?<services>${id})\\.appServices\\.appInfo\\.getDockIconPreviews\\?\\.\\(\\);` +
-      `return null==\\k<preview>\\?null:\\(0,(?<serializer>${id})\\.${id}\\)\\(\\k<preview>\\)\\},` +
+      `return null==\\k<preview>\\?null:(?<serializer>${id})\\.${id}\\(\\k<preview>\\)\\},` +
       `networkMode:"always",staleTime:(?<time>${id})\\.${id}\\.INFINITE,gcTime:1/0\\}\\)\\)`,
     "g",
   );
@@ -94,7 +94,7 @@ function dockIconVisibilityPattern(patched) {
     ? `!\\["macOS","linux"\\]\\.includes\\(\\k<get>\\((?<platform>${id}\\.${id})\\)\\)`
     : `"macOS"!==\\k<get>\\((?<platform>${id}\\.${id})\\)`;
   return new RegExp(
-    `(?<result>${id})=\\(0,(?<atom>${id})\\.${id}\\)\\((?<store>${id}\\.${id}),` +
+    `(?<result>${id})=(?<atom>${id})\\.${id}\\((?<store>${id}\\.${id}),` +
       `\\(\\{get:(?<get>${id})\\}\\)=>\\{if\\("prod"===(?<flavor>${id}\\.${id})\\.Agent\\|\\|${platformGate}\\)return null;` +
       `let\\{data:(?<data>${id}),isPending:(?<pending>${id})\\}=\\k<get>\\((?<query>${id})\\);` +
       `return \\k<pending>\\?void 0:\\k<data>\\?\\?null\\}\\)`,

@@ -538,8 +538,8 @@ test("settings patch reaches every signed dictation scope owner", {
     });
     assert.equal(check.status, 0, name);
   }
-  // Signed stable 26.1204.51411 has five selector owners on both architectures.
-  assert.equal(patchedNames.length, 5, patchedNames.join(","));
+  // Signed stable 26.1212.21740 has six selector owners.
+  assert.equal(patchedNames.length, 6, patchedNames.join(","));
 });
 
 test("X11 release watcher exits when a required modifier is released", () => {

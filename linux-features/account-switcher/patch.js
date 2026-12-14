@@ -3,6 +3,8 @@
 const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 const { createAccountSwitcher } = require("./runtime.js");
 const IDENT = "[A-Za-z_$][\\w$]*";
+// Module-member calls appear either as `(0,m.Xy)(...)` or directly as `m.X(...)`.
+const MEMBER_CALLEE = `(?:\\(0,${IDENT}\\.${IDENT}\\)|${IDENT}\\.${IDENT})`;
 const MAIN_MARKER = "codexLinuxAccountSwitcherMain";
 const UI_MARKER = "codexLinuxAccountSwitcherUi";
 
@@ -22,7 +24,7 @@ function applyMain(source) {
       `if\\("response"===(${IDENT})\\.type\\)return (${IDENT})\\(\\1,\\3\\.response\\);` +
       `let ${IDENT}=\\(\\)=>this\\.connections\\.getConnection\\(\\2\\)\\.handleClientRequest\\(this\\.window,`, "g"));
   const config = unique(source, new RegExp(
-    `\\[\\.\\.\\.\\(0,${IDENT}\\.${IDENT}\\)\\((${IDENT})\\.globalState,\\1\\.hostConfig\\),` +
+    `\\[\\.\\.\\.${MEMBER_CALLEE}\\((${IDENT})\\.globalState,\\1\\.hostConfig\\),` +
       `\\.\\.\\.await \\1\\.secretAuthStorageConfigOverrides,\\.\\.\\.await ` +
       `(?:${IDENT}\\(\\1\\)|async function\\(\\1\\)\\{(?=[\\s\\S]{0,1200}?plugins\\.codex-app-tools@openai-bundled\\.mcp_servers\\.codex_app\\.enabled=)[\\s\\S]{1,1200}?\\}\\(\\1\\))\\]`, "g"));
   if (!service || !config || !source.includes("getAllHostIds")) {

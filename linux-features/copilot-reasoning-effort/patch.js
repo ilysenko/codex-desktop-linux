@@ -40,8 +40,12 @@ function matchesCopilotModelAndReasoningPersistenceContract(source) {
   const exportedMatches = findAllMatches(source, new RegExp(
     `modelSettings:${JS_IDENT},setDefaultModelAndReasoningEffort:${JS_IDENT},` +
       `async setModelAndReasoningEffortForNextTurn\\((${JS_IDENT}),(${JS_IDENT})\\)\\{` +
-      `let (${JS_IDENT})=${JS_IDENT}\\(\\1\\);[^{}]{0,150}await ${JS_IDENT}` +
-      `\\(\\{model:\\3,reasoningEffort:\\2\\}\\)\\},setModelAndReasoningEffort:${JS_IDENT}`,
+      `let (${JS_IDENT})=${JS_IDENT}\\(\\1\\);[^{}]{0,150}` +
+      // The next-turn selection goes through upstream's pending-write helper,
+      // which runs the next-turn writer immediately with the same selection.
+      `let (${JS_IDENT})=\\{model:\\3,reasoningEffort:\\2\\};` +
+      `await ${JS_IDENT}\\.${JS_IDENT}\\(${JS_IDENT},${JS_IDENT},\\4,\\(\\)=>${JS_IDENT}\\(\\4\\),"immediate"\\)` +
+      `\\},setModelAndReasoningEffort:${JS_IDENT}`,
   ));
   if (exportedMatches.length !== 1) return false;
 
@@ -113,8 +117,8 @@ function applyCopilotReasoningEffortModelListPatch(source) {
 
 function analyzeCompiledCopilotReasoningEffortUiContract(source) {
   const modelExpression =
-    `${JS_IDENT}\\?\\.find\\(${JS_IDENT}=>\\{let\\{model:${JS_IDENT}\\}=${JS_IDENT};` +
-    `return ${JS_IDENT}\\.model===${JS_IDENT}\\}\\)\\?\\.disabledReason!=null`;
+    `${JS_IDENT}\\?\\.find\\(\\(\\{model:(?<model>${JS_IDENT})\\}\\)=>\\k<model>\\.model===${JS_IDENT}\\)` +
+    `\\?\\.disabledReason!=null`;
   // The composer reads the auth method once (`nA=nu?.authMethod`) and the
   // effort gate compares it directly (`t_="copilot"===nA||...`).
   const cleanMatches = findAllMatches(source, new RegExp(

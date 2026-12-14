@@ -57,7 +57,10 @@ For signed official Linux `26.1029.61003` (rspack renderer), upstream
 compiles the click branches into a single conditional chain whose last branch
 opens the side panel; the new branch is inserted before the branch that chooses
 between external and side-panel opening. The anchor was re-verified with the
-feature tests and the official-bundle feature audit.
+feature tests and the official-bundle feature audit. Signed official Linux
+`26.1212.21740` emits the preview predicate as a direct module-member call and
+inlines the modified-click primary-target fallback as an async function; the
+anchor matches that form and was re-verified with the same checks.
 
 ```sh
 node --test linux-features/preferred-editor-file-links/test.js

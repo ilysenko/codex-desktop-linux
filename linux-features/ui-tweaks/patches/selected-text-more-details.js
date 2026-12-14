@@ -378,7 +378,7 @@ function quickChatContract(source, modules) {
     `if\\(!${scope}\\.get\\((${MEMBER}),\\{name:"chatgpt\\.quick-chat"\\}\\)\\.isCapable\\)return;`,
     "Quick Chat capability")[1];
   const constructor = uniqueMatch(factory.source,
-    `\\(function\\((${IDENT}),\\{conversationId:${IDENT}=\\(0,${MEMBER}\\)\\(\\),contextSourceThread:${IDENT}=null,` +
+    `\\(function\\((${IDENT}),\\{conversationId:${IDENT}=${MEMBER}\\(\\),contextSourceThread:${IDENT}=null,` +
       `projectId:${IDENT}=null,projectName:${IDENT}=null,preservePreviousSession:${IDENT}=!1,pageOwnerKey:${IDENT},previewSession:${IDENT}\\}=\\{\\}\\)\\{`,
     "Quick Chat session constructor");
   const constructorStart = factory.start + constructor.index + constructor[0].indexOf("function");
@@ -393,7 +393,7 @@ function quickChatContract(source, modules) {
     "Quick Chat session atom")[2];
   const host = uniqueMatch(factory.source, `hostId:${IDENT}\\.get\\((${MEMBER}),${IDENT}\\)`, "source host atom")[1];
   const visibility = uniqueMatch(factory.source,
-    `(${IDENT})\\(${scope},!1\\),\\(0,${MEMBER}\\)\\(${scope},\\{action:${MEMBER}\\.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED`,
+    `(${IDENT})\\(${scope},!1\\),${MEMBER}\\(${scope},\\{action:${MEMBER}\\.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED`,
     "Quick Chat visibility helper")[1];
   const context = containingFunction(source,
     "Reply to the user query using the following additional context from their Codex conversation:", quick.start, quick.end);
@@ -437,17 +437,17 @@ function quickChatContract(source, modules) {
 }
 
 function nativeSubmissionContract(source, modules) {
-  const lockPattern = `(${IDENT})=(${IDENT})\\.get\\((${MEMBER}),(${IDENT})\\),(${IDENT})=\\(0,(${MEMBER})\\)\\(\\1\\);` +
+  const lockPattern = `(${IDENT})=(${IDENT})\\.get\\((${MEMBER}),(${IDENT})\\),(${IDENT})=(${MEMBER})\\(\\1\\);` +
     `if\\(\\2\\.get\\((${MEMBER}),\\4\\)\\|\\|\\2\\.get\\((${MEMBER}),\\4\\)\\|\\|\\5&&null==${IDENT}\\)return!1;` +
     `let (${IDENT})=\\2\\.get\\((${MEMBER}),\\4\\),${IDENT}=[^;]{1,400};\\2\\.set\\(\\7,\\4,!0\\)`;
-  const followers = modulesContaining(source, modules, ["submitChatGPTCompletion)("])
+  const followers = modulesContaining(source, modules, [".submitChatGPTCompletion("])
     .filter((module) => new RegExp(lockPattern, "u").test(moduleSource(source, module)));
   if (followers.length !== 1) throw new Error(`Expected one native ChatGPT follow-up module, found ${followers.length}`);
   const follow = followers[0];
   const followText = moduleSource(source, follow);
   const lock = uniqueMatch(followText, lockPattern, "ChatGPT native submission locks");
   const sendCall = uniqueMatch(followText,
-    `await \\(0,(${IDENT})\\.submitChatGPTCompletion\\)\\(${escapeRegExp(lock[2])},\\{` +
+    `await (${IDENT})\\.submitChatGPTCompletion\\(${escapeRegExp(lock[2])},\\{` +
       `[\\s\\S]{0,1600}?model:${escapeRegExp(lock[9])}\\.slug,` +
       `[\\s\\S]{0,1600}?thinkingEffort:${escapeRegExp(lock[9])}\\.thinkingEffort,`,
     "ChatGPT native submission call");
@@ -467,7 +467,7 @@ function nativeSubmissionContract(source, modules) {
   const rest = uniqueMatch(send.source, `,\\.\\.\\.(${IDENT})\\}\\)\\{`,
     "ChatGPT submission rest input")[1];
   const delegate = uniqueMatch(send.source,
-    `await \\(0,(${IDENT})\\.${IDENT}\\)\\(${escapeRegExp(lock[2])},\\{\\.\\.\\.${escapeRegExp(rest)},`,
+    `await (${IDENT})\\.${IDENT}\\(${escapeRegExp(lock[2])},\\{\\.\\.\\.${escapeRegExp(rest)},`,
     "ChatGPT submission delegate");
   const dispatchId = requiredModuleId(source, sendModule, delegate[1]);
   const dispatchModule = modules.find((module) => module.id === dispatchId);
@@ -642,19 +642,19 @@ function overlayContract(source, modules, toolbarCopies) {
   const leafHeader = uniqueMatch(text,
     `function (${IDENT})\\(${IDENT}\\)\\{let (?:${IDENT},)*(${IDENT})=\\(0,${IDENT}\\.c\\)\\((\\d+)\\),` +
       `\\{onAddResponseTextAnnotation:(${IDENT}),onOpenSideChat:(${IDENT}),readAloudConversationId:(${IDENT}),` +
-      `targetContainerRefs:${IDENT},targetSelector:${IDENT}\\}=${IDENT},(${IDENT})=\\(0,${MEMBER}\\)\\(\\);`,
+      `targetContainerRefs:${IDENT},targetSelector:${IDENT}\\}=${IDENT},(${IDENT})=${MEMBER}\\(\\);`,
     "Codex selected-text overlay");
   const leaf = functionAt(source, module.start + leafHeader.index);
   const parentHeader = uniqueMatch(text,
     `function (${IDENT})\\(${IDENT}\\)\\{let (?:${IDENT},)*(${IDENT})=\\(0,${IDENT}\\.c\\)\\((\\d+)\\),` +
       `\\{actions:${IDENT},canOpenSideChat:${IDENT},scopeToThread:${IDENT},targetSelector:${IDENT}\\}=${IDENT},` +
-      `(${IDENT})=\\(0,${MEMBER}\\)\\(${MEMBER}\\)[,;]`,
+      `(${IDENT})=${MEMBER}\\(${MEMBER}\\)[,;]`,
     "Codex overlay scope");
   const parent = functionAt(source, module.start + parentHeader.index);
   const parentCache = escapeRegExp(parentHeader[2]);
   const scope = escapeRegExp(parentHeader[4]);
   const sourceId = uniqueMatch(parent.source,
-    `${parentCache}\\[2\\]!==${scope}\\?\\((${IDENT})=\\(0,${MEMBER}\\)\\(${scope}\\),${parentCache}\\[2\\]=${scope},` +
+    `${parentCache}\\[2\\]!==${scope}\\?\\((${IDENT})=${MEMBER}\\(${scope}\\),${parentCache}\\[2\\]=${scope},` +
       `${parentCache}\\[3\\]=\\1\\):\\1=${parentCache}\\[3\\];let (${IDENT})=\\1[,;]`,
     "Codex source conversation getter")[2];
   const leafJsx = uniqueMatch(parent.source,
@@ -679,7 +679,7 @@ function overlayContract(source, modules, toolbarCopies) {
     `${leafCache}\\[0\\]=${add},${leafCache}\\[1\\]=${side},${leafCache}\\[2\\]=${readAloud},${leafCache}\\[3\\]=${zoom},`,
     "overlay leaf memo assignments");
   const selection = uniqueMatch(leaf.source,
-    `let\\{portalTarget:${IDENT},rect:${IDENT},selectedText:(${IDENT}),selectionRange:(${IDENT}),target:(${IDENT})\\}=`,
+    `let\\{rect:${IDENT},selectedText:(${IDENT}),selectionRange:(${IDENT}),target:(${IDENT})\\}=`,
     "Codex selection text and source target");
   const toolbar = uniqueMatch(leaf.source,
     `\\(0,${MEMBER}\\)\\((${IDENT})\\.(${IDENT}),\\{selectedText:${escapeRegExp(selection[1])},` +
@@ -706,7 +706,7 @@ function overlayContract(source, modules, toolbarCopies) {
       throw new Error("Selected-text toolbar export drifted");
     }
     const hook = uniqueMatch(ownerText,
-      `(${IDENT})=\\(0,(${IDENT})\\.(${IDENT})\\)\\(\\)[\\s\\S]{0,1800}?\\1\\.formatMessage\\(\\{id:"selectedTextOverlay\\.`,
+      `(?<![\\w$.])(${IDENT})=(${IDENT})\\.(${IDENT})\\(\\)[\\s\\S]{0,1800}?\\1\\.formatMessage\\(\\{id:"selectedTextOverlay\\.`,
       "selected-text localization hook");
     intlIds.add(`${requiredModuleId(copy.source, copy.module, hook[2])}\u0000${hook[3]}`);
   }

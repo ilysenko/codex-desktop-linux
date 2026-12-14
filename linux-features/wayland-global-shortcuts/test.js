@@ -9,6 +9,11 @@ const { applyWaylandGlobalShortcutsPatch } = require("./patch.js");
 const { mainBundleFixture, applyFeatures } = require("../../scripts/patches/lib/global-shortcuts-portal.test-helpers.js");
 const { loadEnabledLinuxFeatures } = require("../../scripts/lib/linux-features.js");
 
+// Appshots tags only its chat destination, through a conditional ID.
+function commandIds(source) {
+  return Array.from(source.matchAll(/linuxCommandId:(?:"chat"===[A-Za-z_$][\w$]*\?)?"([^"]+)"/g), (m) => m[1]);
+}
+
 for (const dictation of [false, true]) {
   for (const shortcuts of [false, true]) {
     test(`independent feature selection: dictation=${dictation}, shortcuts=${shortcuts}`, () => {
@@ -16,7 +21,7 @@ for (const dictation of [false, true]) {
       const patched = applyFeatures(source, { dictation, shortcuts });
       assert.doesNotThrow(() => new vm.Script(patched));
       assert.equal(applyFeatures(patched, { dictation, shortcuts }), patched);
-      const ids = Array.from(patched.matchAll(/linuxCommandId:"([^"]+)"/g), (m) => m[1]);
+      const ids = commandIds(patched);
       assert.equal(patched.includes('linuxCommandId:{"primary":"globalDictationHold","single-tap":"globalDictationSingleTap"}[r]'), dictation);
       assert.deepEqual(ids.filter((id) => !id.startsWith("globalDictation")).sort(), shortcuts
         ? ["appshots", "hotkeyWindow", "meetings", "openAvatarOverlay", "realtimeVoice"] : []);
@@ -45,6 +50,31 @@ test("Quick Chat shortcut routing rejects a callback missing the upstream guard"
   assert.equal(applyWaylandGlobalShortcutsPatch(source), source);
 });
 
+test("Appshots routes only the chat destination through the portal", () => {
+  const source = mainBundleFixture();
+  const patched = applyWaylandGlobalShortcutsPatch(source);
+  assert.ok(patched.includes('eA(t,{linuxCommandId:"chat"===e?"appshots":void 0,onRegistrationChanged:"dot"===e?'));
+  assert.equal(patched.split('linuxCommandId:"chat"===').length, 2);
+});
+
+for (const [name, from, to] of [
+  ["destination guard", '"dot"===e?this.#df()', '"other"===e?this.#df()'],
+  ["destination argument", "this.#dw(e)", "this.#dw()"],
+  ["bare modifier trigger", "{bareModifierTrigger:r})}#df", "{})}#df"],
+]) {
+  test(`Appshots registration drift (${name}) leaves its input unchanged`, () => {
+    const source = mainBundleFixture().replace(from, to);
+    assert.notEqual(source, mainBundleFixture());
+    assert.equal(applyWaylandGlobalShortcutsPatch(source), source);
+  });
+}
+
+test("Quick Chat shortcut routing rejects the retired indirect access call", () => {
+  const source = mainBundleFixture().replace("enabled&&tq.gn()", "enabled&&(0,tq.gn)()");
+  assert.notEqual(source, mainBundleFixture());
+  assert.equal(applyWaylandGlobalShortcutsPatch(source), source);
+});
+
 test("app shortcut drift leaves its input unchanged", () => {
   const source = mainBundleFixture().replace("this.toggle()", "this.unknownSpotlightHandler()");
   assert.equal(applyFeatures(source, { dictation: false, shortcuts: true }), source);
@@ -69,7 +99,7 @@ test("signed main-process chunks route every app shortcut through one chunk", { 
   const [{ source, patched }] = changed;
   assert.equal(applyWaylandGlobalShortcutsPatch(patched), patched);
   assert.doesNotThrow(() => new vm.Script(patched));
-  assert.deepEqual(Array.from(patched.matchAll(/linuxCommandId:"([^"]+)"/g), (m) => m[1]).sort(),
+  assert.deepEqual(commandIds(patched).sort(),
     ["appshots", "hotkeyWindow", "meetings", "openAvatarOverlay", "realtimeVoice"]);
   const both = applyFeatures(source, { dictation: true, shortcuts: true });
   assert.notEqual(both, source);

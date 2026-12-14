@@ -37,7 +37,7 @@ function sharedTransportClassSource(webSocketTransport) {
 
 const CURRENT_DAEMON_PATTERN = /new ([A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)\(\{hostConfig:this\.options\.hostConfig,websocketUrl:"ws:\/\/localhost\/rpc",createConnection:/gu;
 const CURRENT_FACTORY_PATTERN = /function\((?<options>[A-Za-z_$][\w$]*),(?<host>[A-Za-z_$][\w$]*),(?<overrides>[A-Za-z_$][\w$]*)\)\{let\{isPackaged:(?<packaged>[A-Za-z_$][\w$]*)=!1,\.\.\.(?<rest>[A-Za-z_$][\w$]*)\}=\k<options>\.options;/gu;
-const CURRENT_CONFIGURE_PATTERN = /getConfigOverrides:async\(\)=>\{let\{overrides:([A-Za-z_$][\w$]*),windowsFrameworkRoot:([A-Za-z_$][\w$]*)\}=await ([A-Za-z_$][\w$]*)\(\);return\(0,([A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)\)\(\2\),\1\}/gu;
+const CURRENT_CONFIGURE_PATTERN = /getConfigOverrides:async\(\)=>\{let\{overrides:([A-Za-z_$][\w$]*),windowsFrameworkRoot:([A-Za-z_$][\w$]*)\}=await ([A-Za-z_$][\w$]*)\(\);return ([A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)\(\2\),\1\}/gu;
 
 const TRANSPORT_MARKER = "class CodexLinuxSharedAppServerSocketTransport";
 const FACTORY_METHOD = "createLinuxSharedSocket";
@@ -119,8 +119,10 @@ function findModuleImport(source, owner, binding) {
 }
 
 function bareBindingOffsets(source, start, end, binding) {
+  // Short rspack export names (`S.w`) are member accesses, not bare uses;
+  // a spread (`...w`) still is one.
   const pattern = new RegExp(
-    `(?<![\\w$])${escapeRegExp(binding)}(?![\\w$.])`,
+    `(?<![\\w$])(?<!(?<!\\.)\\.)${escapeRegExp(binding)}(?![\\w$.])`,
     "gu",
   );
   const offsets = [];

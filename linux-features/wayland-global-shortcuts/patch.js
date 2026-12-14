@@ -1,5 +1,8 @@
 "use strict";
-const { IDENT, tagCommand, installPortalBackend } = require("../../scripts/patches/lib/global-shortcuts-portal.js");
+const {
+  IDENT, tagCommand, installPortalBackend, registrationFunction, replaceUnique,
+} = require("../../scripts/patches/lib/global-shortcuts-portal.js");
+const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
 const PATCH_MARKER = "codex-linux-wayland-global-shortcuts-v1";
 function normalizeCurrentPortalLifecycle(source) {
   const header = new RegExp(
@@ -32,6 +35,21 @@ function normalizeCurrentPortalLifecycle(source) {
   }
   return source;
 }
+// Appshots registers one accelerator per destination ("chat", "dot",
+// "otherChat") through a shared private method. Only the chat destination
+// keeps the stable "appshots" portal ID; the other destinations stay on the
+// upstream Electron path.
+function tagAppshotsChatCommand(source) {
+  const register = escapeRegExp(registrationFunction(source));
+  const pattern = new RegExp(
+    `${register}\\((${IDENT}),\\{(?=onRegistrationChanged:"dot"===(${IDENT})\\?this\\.${IDENT}:void 0,` +
+      `onPressed:\\(\\)=>"dot"===\\2\\?this\\.#${IDENT}\\(\\):this\\.#${IDENT}\\(\\2\\)\\},\\{bareModifierTrigger:${IDENT}\\}\\))`,
+    "u",
+  );
+  return replaceUnique(source, pattern,
+    (match, _accelerator, destination) => `${match}linuxCommandId:"chat"===${destination}?"appshots":void 0,`,
+    "appshots global shortcut identity");
+}
 function applyWaylandGlobalShortcutsPatch(source) {
   if (source.includes(PATCH_MARKER)) return source;
   try {
@@ -39,13 +57,13 @@ function applyWaylandGlobalShortcutsPatch(source) {
     for (const [id, key, callback] of [
       ["hotkeyWindow", IDENT, `(?:onPressed:\\(\\)=>\\{this\\.handleHotkeyWindowHotkeyPressed\\(\\)\\}|` +
         `onPressed:\\(\\)=>\\{this\\.toggle\\(\\)\\.catch\\([\\s\\S]{0,180}?"Failed to open Spotlight")`],
-      ["openAvatarOverlay", IDENT, `onPressed:\\(\\)=>\\{${IDENT}&&\\(0,${IDENT}\\.${IDENT}\\)\\(\\)\\?${IDENT}\\(\\)\\.catch\\([\\s\\S]{0,200}?"Failed to open Quick Chat from global hotkey"[\\s\\S]{0,100}?:${IDENT}\\(\\)\\}`],
-      ["appshots", "this\\.configuredHotkey", "onPressed:\\(\\)=>this\\.#[A-Za-z_$][\\w$]*\\(\\)"],
+      ["openAvatarOverlay", IDENT, `onPressed:\\(\\)=>\\{${IDENT}&&${IDENT}\\.${IDENT}\\(\\)\\?${IDENT}\\(\\)\\.catch\\([\\s\\S]{0,200}?"Failed to open Quick Chat from global hotkey"[\\s\\S]{0,100}?:${IDENT}\\(\\)\\}`],
       ["realtimeVoice", IDENT, `onPressed:\\(\\)=>\\{"locked"!==${IDENT}\\.powerMonitor\\.getSystemIdleState\\(1\\)&&${IDENT}\\(\\)\\}`],
       ["meetings", IDENT, `onPressed:\\(\\)=>\\{${IDENT}===${IDENT}&&"locked"!==${IDENT}\\.powerMonitor\\.getSystemIdleState\\(1\\)&&${IDENT}\\(\\)\\}`],
     ]) {
       patched = tagCommand(patched, id, key, callback);
     }
+    patched = tagAppshotsChatCommand(patched);
     return installPortalBackend(`var codexLinuxWaylandGlobalShortcutsPatch=${JSON.stringify(PATCH_MARKER)};${patched}`);
   } catch (error) {
     console.warn(`WARN: ${error.message} - skipping Wayland global shortcuts patch`);

@@ -97,23 +97,24 @@ partially changing the app.
 The official webview is an rspack build whose application code lives in
 lazily loaded `webview/assets/async/` chunks, so every descriptor finds its
 chunk by stable content strings and then by its semantic contract, never by
-file name. The catalog normalizer, picker slider, and local composer are each
-patched in exactly one chunk. Upstream inlines the local slider resolver, the
-model-settings hook, and the queued model-settings writer into every composer
-surface, so those patches are applied to each copy and warn about any copy
-that drifted.
+file name. The catalog normalizer and local composer are each patched in
+exactly one chunk. Upstream inlines the local slider resolver, the
+model-settings hook, and the shared pending-selection writer (used by both
+immediate and debounced next-turn writes) into several composer surfaces, so
+those patches are applied to each copy and warn about any copy that drifted.
 
-The local resolver contract follows the current signed stable package's
-`removeXHigh` filter and preset loop. The local composer takes its slider
-config from either of two ChatGPT-gated upstream sources; the configured list
-replaces whichever one is active. An enabled feature's descriptor mismatch
-rejects the build/update candidate and preserves the working installation.
-The composer context requires the current separate host-ID binding; the retired
-host-object context shape is rejected.
-The official-bundle CI audit includes populated presets so all seven
+The local resolver contract follows the current signed stable package's preset
+loop. The local composer takes its slider config from either of two
+ChatGPT-gated upstream sources; the configured list replaces whichever one is
+active, and its single Default fallback helper resolves the configured default.
+The current composer shows the slider for two or more selections without a
+separate minimum or reset hook, so no slider-minimum patch is needed. An
+enabled feature's descriptor mismatch rejects the build/update candidate and
+preserves the working installation.
+The official-bundle CI audit includes populated presets so all six
 descriptors are checked, including the upstream Default-option compatibility
 audit (the merged picker's Default option must use the catalog slider settings
-exclusively) and the upstream reset-effect audit.
+exclusively).
 
 ## Test
 

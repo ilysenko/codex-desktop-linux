@@ -62,7 +62,9 @@ function patchNativeSenderTrace(dispatch, wrap = (text) => text) {
   const { findMatchingBrace } = require("../../../scripts/patches/lib/minified-js.js");
   const source = dispatch.source;
   const header = unique(source, `^(?:async )?function ${dispatch.name.replace(/\$/gu, "\\$")}\\((${IDENT}),(${IDENT})\\)\\{`, "native sender header");
-  const call = unique(source, `let (${IDENT})=await (${IDENT})\\.get\\(${IDENT}(?:\\.${IDENT})?\\)\\.startCompletionStream\\(\\{`, "native completion stream call");
+  // The stream call may follow earlier declarators of the same `let`
+  // statement (`let s={...},o=await ...`); the trace event precedes the statement.
+  const call = unique(source, `let (?:[^;]*?,)?(${IDENT})=await (${IDENT})\\.get\\(${IDENT}(?:\\.${IDENT})?\\)\\.startCompletionStream\\(\\{`, "native completion stream call");
   if (call[2] !== header[1]) throw new Error("Native stream scope changed");
   const optionsStart = call.index + call[0].lastIndexOf("{");
   const optionsEnd = findMatchingBrace(source, optionsStart);

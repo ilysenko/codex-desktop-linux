@@ -4,7 +4,7 @@
     "amd64": {
       "machine": 62,
       "targetInventoryCount": 33,
-      "targetInventorySha256": "da9d2ce73a8bd0e56e2b51f844b5dd5746dd90ea5b6cc20a5d341dd635514b40",
+      "targetInventorySha256": "0fb0fce77692a879628bd3a1c2be6329dd4c91cdf28114dcf6675cb94a3257c5",
       "requiredDynamicExecutables": [
         "ChatGPT",
         "browser_crashpad_handler",
@@ -18,13 +18,13 @@
       "interpreterStrategies": {
         "ChatGPT": "relocate-within-detect-libc-range",
         "resources/cua_node/bin/node": "patchelf-rpath-first",
-        "resources/cua_node/lib/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.8.18.7": "preserve-upstream"
+        "resources/cua_node/lib/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.8.18.8": "preserve-upstream"
       }
     },
     "arm64": {
       "machine": 183,
       "targetInventoryCount": 34,
-      "targetInventorySha256": "e6f76483b22a0bc9456531acd9f72c85a6a03d68cb0dbc45deee442b530d3312",
+      "targetInventorySha256": "99ddbd8d66ca8cc84549fcaf0aac61c78ccf409399bc1c12ec1625993d4377bb",
       "requiredDynamicExecutables": [
         "ChatGPT",
         "browser_crashpad_handler",

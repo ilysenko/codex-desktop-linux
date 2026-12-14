@@ -6,7 +6,7 @@ const path = require("node:path");
 const IDENT = "[A-Za-z_$][\\w$]*";
 const MARKER = "codexLinuxUsageLimitSendAttempt";
 const CURRENT_REASON_SELECTOR = new RegExp(
-  `(?<selector>${IDENT})=\\(0,${IDENT}\\.${IDENT}\\)\\(${IDENT}\\.${IDENT},` +
+  `(?<selector>${IDENT})=${IDENT}\\.${IDENT}\\(${IDENT}\\.${IDENT},` +
     `\\((?<host>${IDENT}),\\{get:(?<get>${IDENT})\\}\\)=>` +
     `\\[\\k<get>\\(${IDENT}\\.${IDENT},\\k<host>\\)&&"reserve-limit",` +
     `"local"===\\k<host>&&\\k<get>\\((?<usage>${IDENT})\\)&&"usage-limit"\\]` +

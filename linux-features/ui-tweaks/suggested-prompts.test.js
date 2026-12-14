@@ -42,9 +42,9 @@ function captureWarnings(callback) {
 // availability atom `l` is set.
 function settingsFixture() {
   return [
-    "function t_(){let e,t=(0,n.c)(4),a=(0,p.gh)(k.u),r=(0,x.A)(),l=(0,p.Ul)(tC.Fg),i=(0,I.iK)(h.hij.enabled);",
+    "function t_(){let e,t=(0,n.c)(4),a=p.gh(k.u),r=x.A(),l=p.Ul(tC.Fg),i=I.iK(h.hij.enabled);",
     "return l?(t[0]!==r||t[1]!==i||t[2]!==a?(e=(0,s.jsx)(N.GC,{entry:tC.Ke,control:e=>(0,s.jsx)(T.l,{...e,",
-    "checked:!0===i,onChange:e=>{(0,I.gc)(a,h.hij.enabled,e).catch(()=>{a.get(X.Id).danger(r.formatMessage(",
+    "checked:!0===i,onChange:e=>{I.gc(a,h.hij.enabled,e).catch(()=>{a.get(X.Id).danger(r.formatMessage(",
     '{id:"settings.agent.ambientSuggestions.saveError",defaultMessage:"Could not save homepage suggestions preference"}),',
     '{errorAnalytics:{toastId:"settings.agent.ambientSuggestions.saveError"}})})}})}),t[0]=r,t[1]=i,t[2]=a,t[3]=e):',
     "e=t[3],e):null}",
@@ -53,45 +53,45 @@ function settingsFixture() {
 
 function appPageFixture() {
   return [
-    'function home(){let Ne=(0,eD.Zj)("2425897452"),Pe=(0,eD.Zj)("1857002365"),',
-    "He=I?.email??v;oS[96]!==_?(ez=(0,c.ML4)({authMethod:_,email:He,plan:je}),oS[96]=_,oS[99]=ez):ez=oS[99];",
+    'function home(){let Ne=eD.Zj("2425897452"),Pe=eD.Zj("1857002365"),',
+    "He=I?.email??v;oS[96]!==_?(ez=c.ML4({authMethod:_,email:He,plan:je}),oS[96]=_,oS[99]=ez):ez=oS[99];",
     "let Ue=ez,We=Ne&&Ue,lM=null!=oF;return(0,n.jsx)(eI.FU,{generatedSuggestionsEnabled:We,projectRoot:qe})}",
   ].join("");
 }
 
 function featureSyncFixture() {
   return [
-    'function sync(){let u=(0,ed.Zj)("2425897452"),m=(0,ed.Zj)("2716206584");',
-    '(0,nI.r)(t0.appServices?.desktopApplication?.setFeatures({ambientSuggestions:u&&"enabled"===m.status,appshotsEnabled:m}))}',
+    'function sync(){let u=ed.Zj("2425897452"),m=ed.Zj("2716206584");',
+    'nI.r(t0.appServices?.desktopApplication?.setFeatures({ambientSuggestions:u&&"enabled"===m.status,appshotsEnabled:m}))}',
   ].join("");
 }
 
 function workPageFixture() {
   return [
-    'function workHome(){let Pe=(0,er.Zj)("2425897452"),{authMethod:Fe,email:Le,planAtLogin:Re}=(0,f.As)(),',
-    "{data:b}=(0,v.U)(),{data:Ue}=(0,w.YL)(),We=Ue?.plan_type??b?.plan??Re;",
-    'return(0,r.jsx)(eh.HomeTaskSuggestions,{generatedSuggestionsEnabled:Pe&&(0,s.ML4)({authMethod:Fe,email:b?.email??Le,plan:We}),mode:"work"})}',
+    'function workHome(){let Pe=er.Zj("2425897452"),{authMethod:Fe,email:Le,planAtLogin:Re}=f.As(),',
+    "{data:b}=v.U(),{data:Ue}=w.YL(),We=Ue?.plan_type??b?.plan??Re;",
+    'return(0,r.jsx)(eh.HomeTaskSuggestions,{generatedSuggestionsEnabled:Pe&&s.ML4({authMethod:Fe,email:b?.email??Le,plan:We}),mode:"work"})}',
   ].join("");
 }
 
 function mainFixture() {
   return [
-    "function Or(e){return(0,tq.Ms)().ambientSuggestions&&!0===e.getEffective(n.Wi.enabled.key)}",
+    "function Or(e){return tq.Ms().ambientSuggestions&&!0===e.getEffective(n.Wi.enabled.key)}",
     "async function kr({appServerConnection:e,settingsStore:t}){",
-    "let{ambientSuggestionsFeatureDiscovery:n,ambientSuggestionsStaleTimeMs:r,computerUse:i}=(0,tq.Ms)();",
+    "let{ambientSuggestionsFeatureDiscovery:n,ambientSuggestionsStaleTimeMs:r,computerUse:i}=tq.Ms();",
     "if(!Or(t)||null==r)return{enabled:!1};let{account:a}=await e.getAccount();",
-    "return(0,n.ie)(a)?{enabled:!0,computerUseAvailable:i,featureDiscoveryEnabled:n,staleTimeMs:r}:{enabled:!1}}",
+    "return n.ie(a)?{enabled:!0,computerUseAvailable:i,featureDiscoveryEnabled:n,staleTimeMs:r}:{enabled:!1}}",
   ].join("");
 }
 
 function homeContentFixture() {
   return [
     "function ua({generatedSuggestionsEnabled:i,projectRoot:l}){",
-    "let Ee=!0===(0,d.iK)(b.enabled),De=(0,a.Ul)(jn),Me=i&&null!=l,",
-    "Ne=null==De&&Me&&Ee,{data:Pe,isLoading:Fe}=(0,rr.a)({enabled:Ne}),",
-    "ze=Ne&&(Fe||Le&&P)?null:(0,tf.o1)({debugOverride:De,experimentEligible:Le,personalized:Re});",
-    'let z="curated"===ze;e[48]!==ye.email?(Be=(0,G.rm)(ye.email),e[48]=ye.email,e[49]=Be):Be=e[49];',
-    "let Xe=Be,Ve=(0,tf.b4)({canUsePersonalizedSuggestions:Ee,",
+    "let Ee=!0===d.iK(b.enabled),De=a.Ul(jn),Me=i&&null!=l,",
+    "Ne=null==De&&Me&&Ee,{data:Pe,isLoading:Fe}=rr.a({enabled:Ne}),",
+    "ze=Ne&&(Fe||Le&&P)?null:tf.o1({debugOverride:De,experimentEligible:Le,personalized:Re});",
+    'let z="curated"===ze;e[48]!==ye.email?(Be=G.rm(ye.email),e[48]=ye.email,e[49]=Be):Be=e[49];',
+    "let Xe=Be,Ve=tf.b4({canUsePersonalizedSuggestions:Ee,",
     "generatedSuggestionsEnabled:Me,hasGeneratedSuggestionsReadSettled:x,",
     "shouldUseCuratedNewChatPageSuggestions:z});return Ve}",
   ].join("");
@@ -138,7 +138,7 @@ test("settings patch exposes the upstream row while preserving eligibility diagn
     patched,
     /return\(l\|\|function codexLinuxUiTweaksSuggestedPromptsSettingsEligible\(\)\{return!0\}\(\)\)\?\(t\[0\]/,
   );
-  assert.match(patched, /,l=\(0,p\.Ul\)\(tC\.Fg\),/);
+  assert.match(patched, /,l=p\.Ul\(tC\.Fg\),/);
   assert.match(patched, /\):null\}$/);
   assert.equal(applySuggestedPromptsSettingsPatch(patched), patched);
 });
@@ -155,7 +155,8 @@ test("settings patch rejects semantic anchors owned by sibling functions byte-id
       'function later(){return{toastId:"settings.agent.ambientSuggestions.saveError"}}',
     ].join(""),
     // The availability flag must be a module-member atom read of the owner.
-    current.replace("l=(0,p.Ul)(tC.Fg),", "l=available,"),
+    current.replace("l=p.Ul(tC.Fg),", "l=available,"),
+    current.replace("l=p.Ul(tC.Fg),", "l=(0,p.Ul)(tC.Fg),"),
     // The row must still render nothing while unavailable.
     current.replace("e):null}", "e):fallback}"),
     // The retired early-return eligibility shape is no longer accepted.
@@ -179,7 +180,7 @@ test("feature sync patch enables the renderer gate while preserving the status c
   assert.equal((patched.match(new RegExp(FEATURE_SYNC_MARKER, "g")) || []).length, 1);
   assert.match(
     patched,
-    /u=\(\(0,ed\.Zj\)\("2425897452"\),function codexLinuxUiTweaksSuggestedPromptsFeatureSync\(\)\{return!0\}\(\)\)/,
+    /u=\(ed\.Zj\("2425897452"\),function codexLinuxUiTweaksSuggestedPromptsFeatureSync\(\)\{return!0\}\(\)\)/,
   );
   assert.match(patched, /ambientSuggestions:u&&"enabled"===m\.status/);
   assert.equal(applySuggestedPromptsFeatureSyncPatch(patched), patched);
@@ -192,7 +193,7 @@ test("app page patch enables Home generation and desktop availability gates atom
   assert.notEqual(patched, source);
   assert.equal((patched.match(new RegExp(RUNTIME_MARKER, "g")) || []).length, 1);
   assert.equal((patched.match(new RegExp(APP_PAGE_ELIGIBILITY_MARKER, "g")) || []).length, 1);
-  assert.equal((patched.match(/\(0,eD\.Zj\)\("2425897452"\)/g) || []).length, 1);
+  assert.equal((patched.match(/eD\.Zj\("2425897452"\)/g) || []).length, 1);
   assert.match(
     patched,
     /We=Ne&&\(Ue\|\|function codexLinuxUiTweaksSuggestedPromptsAppPageEligible\(\)\{return!0\}\(\)\)/,
@@ -210,11 +211,11 @@ test("Work Home patch enables generated suggestions while preserving account eli
   assert.equal((patched.match(new RegExp(WORK_PAGE_ELIGIBILITY_MARKER, "g")) || []).length, 1);
   assert.match(
     patched,
-    /Pe=\(\(0,er\.Zj\)\("2425897452"\),function codexLinuxUiTweaksSuggestedPromptsEnabled\(\)\{return!0\}\(\)\)/,
+    /Pe=\(er\.Zj\("2425897452"\),function codexLinuxUiTweaksSuggestedPromptsEnabled\(\)\{return!0\}\(\)\)/,
   );
   assert.match(
     patched,
-    /generatedSuggestionsEnabled:Pe&&\(\(0,s\.ML4\)\(\{authMethod:Fe,email:b\?\.email\?\?Le,plan:We\}\)\|\|function codexLinuxUiTweaksSuggestedPromptsWorkPageEligible\(\)\{return!0\}\(\)\)/,
+    /generatedSuggestionsEnabled:Pe&&\(s\.ML4\(\{authMethod:Fe,email:b\?\.email\?\?Le,plan:We\}\)\|\|function codexLinuxUiTweaksSuggestedPromptsWorkPageEligible\(\)\{return!0\}\(\)\)/,
   );
   assert.equal(applySuggestedPromptsWorkPagePatch(patched), patched);
 });
@@ -225,7 +226,7 @@ test("main patch enables refresh while preserving the upstream account call", ()
 
   assert.notEqual(patched, source);
   assert.equal((patched.match(new RegExp(MAIN_ELIGIBILITY_MARKER, "g")) || []).length, 1);
-  assert.match(patched, /return\(\(0,n\.ie\)\(a\),function /);
+  assert.match(patched, /return\(n\.ie\(a\),function /);
   assert.match(patched, /computerUseAvailable:i/);
   assert.match(patched, /featureDiscoveryEnabled:n/);
   assert.match(patched, /staleTimeMs:r/);
@@ -237,19 +238,19 @@ test("main patch preserves current minified aliases", () => {
   const source = [
     "async function refresh({appServerConnection:connection,settingsStore:store}){",
     "let{ambientSuggestionsFeatureDiscovery:discovery,ambientSuggestionsStaleTimeMs:stale,",
-    "computerUse:computerUse}=(0,state.featureState)();",
+    "computerUse:computerUse}=state.featureState();",
     "if(!settingsEligible(store)||null==stale)return{enabled:!1};",
     "let{account:account}=await connection.getAccount();",
-    "return(0,accounts.accountEligible)(account)?{enabled:!0,computerUseAvailable:computerUse,",
+    "return accounts.accountEligible(account)?{enabled:!0,computerUseAvailable:computerUse,",
     "featureDiscoveryEnabled:discovery,staleTimeMs:stale}:{enabled:!1}}",
   ].join("");
   const patched = applySuggestedPromptsMainPatch(source);
 
   assert.notEqual(patched, source);
-  assert.match(patched, /\(0,state\.featureState\)\(\)/);
+  assert.match(patched, /state\.featureState\(\)/);
   assert.match(patched, /settingsEligible\(store\)/);
   assert.match(patched, /await connection\.getAccount\(\)/);
-  assert.match(patched, /\(0,accounts\.accountEligible\)\(account\)/);
+  assert.match(patched, /accounts\.accountEligible\(account\)/);
   assert.match(patched, /computerUseAvailable:computerUse/);
   assert.match(patched, /featureDiscoveryEnabled:discovery/);
   assert.match(patched, /staleTimeMs:stale/);
@@ -262,13 +263,16 @@ test("main patch rejects incomplete, duplicate, and mixed contracts byte-identic
   const sources = [
     current.replace("ambientSuggestionsStaleTimeMs", "ambientSuggestionStaleTimeMs"),
     // The retired plain feature-state accessor call is no longer accepted.
-    current.replace("computerUse:i}=(0,tq.Ms)();", "computerUse:i}=br();"),
+    current.replace("computerUse:i}=tq.Ms();", "computerUse:i}=br();"),
     current.replace("ambientSuggestionsFeatureDiscovery", "ambientSuggestionFeatureDiscovery"),
     current.replace("computerUseAvailable:i", "computerUseAvailable:n"),
     current.replace("featureDiscoveryEnabled:n", "featureDiscoveryEnabled:i"),
     current.replace("await e.getAccount()", "await e.account()"),
-    patched.replace("((0,n.ie)(a),function", "((0,n.ie)(a)&&function"),
-    current.replace("return(0,n.ie)(a)?", "return ie(a)?"),
+    patched.replace("(n.ie(a),function", "(n.ie(a)&&function"),
+    current.replace("return n.ie(a)?", "return ie(a)?"),
+    // The previous indirect-call bundle shape is no longer current.
+    current.replace("return n.ie(a)?", "return(0,n.ie)(a)?"),
+    current.replace("computerUse:i}=tq.Ms();", "computerUse:i}=(0,tq.Ms)();"),
     current.replace("null==r)return", "r==null)return"),
     patched.replace("staleTimeMs:r", "staleTimeMs:refreshMs"),
     patched.replace(

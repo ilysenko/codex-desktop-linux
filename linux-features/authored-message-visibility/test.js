@@ -10,11 +10,20 @@ const { loadLinuxFeaturePatchDescriptors } = require("../../scripts/lib/linux-fe
 const { applyWebviewAssetPatchDescriptors } = require("../../scripts/patches/engine.js");
 const { createPatchReport, captureWarnings, enabledFeatureFailuresFromReport } = require("../../scripts/lib/patch-report.js");
 
-// Current signed rspack/SWC partition with the inlined classifier, anchored by
-// semantics rather than the chunk filename or minified aliases.
-const fixture = 'function xO(e,{hasFollowingFinalAnswer:t=!1,isTurnInProgress:turn=!1,keepMcpAppEntriesPersistent:s=!1,mcpServerStatuses:a,renderMcpApps:render=!0}={}){let r=[],o=[],l=[],c=[],d=null;for(let m of e){l.push(m),function({unit:e,hasFollowingFinalAnswer:t,keepMcpAppEntriesPersistent:n,mcpServerStatuses:s,renderMcpApps:r}){if("standalone"!==e.kind)return!1;let i=e.item.item;return"user-input-response"===i.type?!i.completed:!!("mcp-tool-call"===i.type&&(0,g.o)(i))||("assistant-message"===i.type?(0,p.Yr)(i):!!("dynamic-tool-call"===i.type&&(0,h.Q1)(i)||n&&r&&"mcp-tool-call"===i.type&&function({item:e,mcpServerStatuses:t}){return e.interactive}({item:i,mcpServerStatuses:s}))||"user-message"===i.type&&("pending"===i.steeringStatus||!0===i.followsInterruptedFinalAnswer||"accepted"===i.steeringStatus&&null==i.questionReplies&&null==i.codexDelegation&&!i.isToolOutput&&!i.isHistoricalSteering||!0===i.wasInHistoryPreview||"not-sent"===i.deliveryStatus||!0===i.hookFeedback||!t))}({unit:m,hasFollowingFinalAnswer:t,keepMcpAppEntriesPersistent:s,mcpServerStatuses:a,renderMcpApps:render})?r.push(m):o.push(m)}return{collapsibleUnits:o,expandedUnits:l,persistentUnits:r,preToggleUnits:c,workedForItem:d}}';
+// Current signed rspack/SWC partition loop with the inlined classifier and
+// direct module-member calls, anchored by semantics rather than the chunk
+// filename or minified aliases.
+const fixture = 'function xO(e,{hasFollowingFinalAnswer:t=!1,isTurnInProgress:n=!1,keepMcpAppEntriesPersistent:a=!1,mcpServerStatuses:l,renderMcpApps:i=!1}={}){let s=[],r=[],o=[],d=[],c=null,u={keepMcpAppEntriesPersistent:a,mcpServerStatuses:l,renderMcpApps:i,isPersistentDynamicTool:x.Q},m=t?e.length:e.findLastIndex(h.H);for(let[t,a]of e.entries()){var p,f;if("standalone"===a.kind&&"worked-for"===a.item.item.type){c=a.item.item;continue}if("standalone"===a.kind&&"realtime-transcript"===a.item.item.type){0===r.length?d.push(a):(r.push(a),o.push(a));continue}r.push(a),n&&m>=0&&t>m||"standalone"===a.kind&&(h.G(a.item.item,u)||(p=a.item.item,f=t<m,"assistant-message"===p.type?g.Y(p):"user-message"===p.type&&("pending"===p.steeringStatus||!0===p.followsInterruptedFinalAnswer||"accepted"===p.steeringStatus&&null==p.questionReplies&&null==p.codexDelegation&&!p.isToolOutput||!0===p.wasInHistoryPreview||"not-sent"===p.deliveryStatus||!0===p.hookFeedback||!f)))?o.push(a):s.push(a)}return{collapsibleUnits:s,expandedUnits:r,persistentUnits:o,preToggleUnits:d,workedForItem:c}}';
+// The bundler can also emit the indirect `(0,ns.member)(arg)` call form.
+const indirectFixture = fixture.replace("h.G(a.item.item,u)", "(0,h.G)(a.item.item,u)").replace("g.Y(p)", "(0,g.Y)(p)");
+const isTool = (item, options) => item.type === "user-input-response" ? !item.completed :
+  item.type === "mcp-tool-call" && item.interactive ? options.keepMcpAppEntriesPersistent : item.type === "dynamic-tool-call" && item.interactive === true;
 function partition(source, units, options) {
-  return vm.runInNewContext(source + ";xO", { g: { o: item => item.persist }, p: { Yr: item => item.final }, h: { Q1: item => item.interactive } })(units, options);
+  return vm.runInNewContext(source + ";xO", {
+    g: { Y: item => item.final === true },
+    h: { G: isTool, H: item => item.kind === "standalone" && item.item.item.type === "assistant-message" && item.item.item.final === true },
+    x: { Q: () => false },
+  })(units, options);
 }
 const unit = (type, id, extra = {}) => ({kind:"standalone",item:{item:{type,id,...extra}}});
 const ids = units => Array.from(units, unit => unit.item.item.id);
@@ -43,7 +52,7 @@ test("tool exceptions, grouped activity and worked-for handling remain upstream-
 
 test("missing, duplicate, mixed and changed classifiers remain byte-identical with actionable warnings", () => {
   const patched = apply(fixture);
-  for (const source of ["",fixture+fixture,patched+patched,fixture+patched,fixture.replace('"not-sent"===i.deliveryStatus','"queued"===i.deliveryStatus'),fixture.replace("i=e.item.item","i=e.item.other")]) {
+  for (const source of ["",fixture+fixture,patched+patched,fixture+patched,fixture.replace('"not-sent"===p.deliveryStatus','"queued"===p.deliveryStatus'),fixture.replace("p=a.item.item","p=a.item.other"),fixture.replace("||!f)))","||!f||!0===p.extra)))"),patched.replace("?!0||g.Y(p)","?g.Y(p)")]) {
     const result = captureWarnings(() => apply(source));
     assert.equal(result.value,source);
     assert.equal(result.warnings.length,1);
@@ -51,9 +60,29 @@ test("missing, duplicate, mixed and changed classifiers remain byte-identical wi
   }
 });
 
-test("classifier aliases can change without changing behavior", () => {
-  const source = fixture.replace(/\bi\b/g,"itemAlias");
+test("classifier aliases and both call forms patch to the same behavior", () => {
+  const source = fixture.replace(/\bp\b/g,"itemAlias");
   assert.deepEqual(ids(partition(apply(source),[unit("assistant-message","c")] ).persistentUnits),["c"]);
+  const units = [unit("assistant-message","c1"),unit("exec","tool"),unit("user-message","ordinary")];
+  const patched = apply(indirectFixture);
+  assert.notEqual(patched, indirectFixture);
+  assert.equal(apply(patched), patched);
+  assert.deepEqual(ids(partition(patched,units).persistentUnits),["c1","ordinary"]);
+  assert.deepEqual(ids(partition(patched,units).collapsibleUnits),["tool"]);
+});
+
+test("composes with reasoning-visibility at the shared partition loop in either order", () => {
+  const reasoning = require("../reasoning-visibility/patch.js").descriptors.find((descriptor) => descriptor.id === "persistent");
+  const quiet = (fn) => captureWarnings(fn);
+  const first = quiet(() => reasoning.apply(apply(fixture)));
+  const second = quiet(() => apply(reasoning.apply(fixture)));
+  assert.deepEqual(first.warnings, []);
+  assert.deepEqual(second.warnings, []);
+  assert.equal(first.value, second.value);
+  assert.match(first.value, /community-reasoning-visibility-persistent-current/);
+  assert.notEqual(first.value, reasoning.apply(fixture));
+  assert.equal(quiet(() => apply(first.value)).value, first.value);
+  assert.equal(quiet(() => reasoning.apply(first.value)).value, first.value);
 });
 
 test("feature registration, duplicate chunk copies and enabled drift enforcement", () => {
@@ -71,7 +100,7 @@ test("feature registration, duplicate chunk copies and enabled drift enforcement
     const file = path.join(assets,"async","366297.f0d89078fe.js");
     for (const scenario of ["valid","already","missing","drift","duplicated","mixed"]) {
       fs.rmSync(assets,{recursive:true,force:true}); fs.mkdirSync(assets,{recursive:true});
-      const source = scenario === "already" ? apply(fixture) : scenario === "drift" ? fixture.replace('"not-sent"===i.deliveryStatus','"queued"===i.deliveryStatus') : fixture;
+      const source = scenario === "already" ? apply(fixture) : scenario === "drift" ? fixture.replace('"not-sent"===p.deliveryStatus','"queued"===p.deliveryStatus') : fixture;
       fs.mkdirSync(path.dirname(file),{recursive:true});
       if (scenario !== "missing") fs.writeFileSync(file,source);
       // rspack can copy one module into several async chunks: patch every copy,

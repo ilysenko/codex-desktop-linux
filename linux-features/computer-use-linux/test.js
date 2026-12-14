@@ -196,7 +196,7 @@ test("malformed, duplicate, and mixed host-platform contracts are rejected byte-
   }
 });
 
-const nativeRegistration = '{...n.nc.computerUse,autoInstallOptOutKey:(0,n.sc)(n.nc.computerUse.name),isAvailable:({features:e,platform:t})=>("darwin"===t||"win32"===t)&&e.computerUse}';
+const nativeRegistration = '{...n.nc.computerUse,autoInstallOptOutKey:n.sc(n.nc.computerUse.name),isAvailable:({features:e,platform:t})=>("darwin"===t||"win32"===t)&&e.computerUse}';
 const registrationFixture = `var kd=[${nativeRegistration}];`;
 
 function evaluateNativeRegistration(source) {
@@ -237,9 +237,9 @@ test("native registration matching follows renamed aliases and preserves unrelat
 for (const [name, fixture] of [
   ["duplicate native registration", registrationFixture.replace(nativeRegistration, `${nativeRegistration},${nativeRegistration}`)],
   ["mixed patched and original registration", registrationFixture + applyLinuxComputerUsePluginGatePatch(registrationFixture)],
-  ["wrong opt-out reference", registrationFixture.replace("(0,n.sc)(n.nc.computerUse.name)", "(0,n.sc)(n.nc.browser.name)")],
+  ["wrong opt-out reference", registrationFixture.replace("n.sc(n.nc.computerUse.name)", "n.sc(n.nc.browser.name)")],
   ["unsupported gate", registrationFixture.replace('("darwin"===t||"win32"===t)&&e.computerUse', '"darwin"===t||e.computerUse')],
-  ["retired direct opt-out call", registrationFixture.replace("(0,n.sc)(", "n.sc(")],
+  ["retired indirect opt-out call", registrationFixture.replace("n.sc(", "(0,n.sc)(")],
 ]) {
   test(`native plugin patch rejects ${name}`, () => {
     assert.notEqual(fixture, registrationFixture);

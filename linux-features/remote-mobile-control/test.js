@@ -459,12 +459,13 @@ function syntheticCurrentConversationHydrationBundle() {
 }
 
 // Three modules of the signed chunk: the terminal status reducer with its
-// list-state caller, the sidebar caller, and the pending-request resolver.
+// list-state caller (which short-circuits owned work around the reducer), the
+// sidebar caller, and the pending-request resolver.
 function syntheticRemoteTerminalStatusBundle() {
   return rspackChunk(24191, [
-    'EU9a(e,t,n){var a=n("jotai"),o=n("state"),u=n("work");let h=(0,a.i1)(0,({conversationId:e,hostId:t},{get:n})=>{let r=n(o.pC,{conversationId:e,hostId:t}),i=n(o.ok,{hostId:t,threadId:e}),a=i?.resumeState,s=i?.summary.threadRuntimeStatus;return m({hasInProgressOwnedWork:n(u.Oz,e),isResponseInProgress:i?.isResponseInProgress??null,resumeState:a??(null==r?null:"needs_resume"),threadRuntimeStatus:"needs_resume"===a||s?.type==="notLoaded"?r?.threadRuntimeStatus??s??null:s??r?.threadRuntimeStatus??null,latestTurnHasSystemError:i?.latestTurnError!=null})});function m({hasInProgressOwnedWork:e,isResponseInProgress:t,latestTurnHasSystemError:n,resumeState:r,threadRuntimeStatus:i}){return e?"loading":i?.type==="systemError"?"error":i?.type==="active"?"loading":"needs_resume"===r?"idle":n?"error":!0===t?"loading":"idle"}n.d(t,{sX:()=>m},{h})}',
-    'e9KY(e,t,n){var a=n("jotai"),s=n("state"),l=n("EU9a"),u=n("sZJm");let A=(0,a.i1)(0,(e,{get:t})=>{let{hostId:n,threadId:r}=e,i=t(s.pC,{conversationId:r,hostId:n}),a=t(s.ok,e),o=a?.resumeState,d=a?.summary.threadRuntimeStatus,c=(0,l.sX)({hasInProgressOwnedWork:!1,isResponseInProgress:a?.isResponseInProgress??null,resumeState:o??(null==i?null:"needs_resume"),threadRuntimeStatus:"needs_resume"===o||d?.type==="notLoaded"?i?.threadRuntimeStatus??d??null:d??i?.threadRuntimeStatus??null,latestTurnHasSystemError:a?.latestTurnError!=null}),p=t(u.Z,{hostId:n,conversationId:r});return{type:p?.kind==="input"&&p.blocking?"idle":c}});n.d(t,{},{A})}',
-    'sZJm(e,t,n){var a=n("jotai"),s=n("threads"),l=n("approvals");let f=(0,a.i1)(0,({conversationId:e,hostId:t},{get:n})=>{let r=n(s.hF,{hostId:t,threadId:e}),i=function({mcpServerElicitationKind:e,pendingRequestType:t,requests:n,resumeState:r,threadRuntimeStatus:i,userInputRequestId:a}){if(null==n||null==r)return null;return"needs_resume"===r?i?.type==="active"&&i.activeFlags.includes("waitingOnApproval")&&(0,l.PZ)(n)?{blocking:!0,kind:"approval",source:m(t)}:i?.type==="active"&&i.activeFlags.includes("waitingOnUserInput")?{autoResolution:null,blocking:!0,kind:"input",requestId:a,source:"userInput"}:null:(0,l.w_)(t)?{blocking:!0,kind:"approval",source:m(t)}:"userInput"===t?{autoResolution:null,blocking:!0,kind:"input",requestId:a,source:"userInput"}:null}({mcpServerElicitationKind:null,pendingRequestType:r?.pendingRequest?.kind??null,requests:r?.requests??null,resumeState:r?.resumeState??null,threadRuntimeStatus:r?.threadRuntimeStatus??null,userInputRequestId:r?.pendingRequest?.userInputRequestId??null});return i});function m(e){return"approval"}n.d(t,{Z:()=>f})}',
+    'EU9a(e,t,n){var a=n("jotai"),o=n("state"),u=n("work");let h=(0,a.i1)(0,({conversationId:e,hostId:t},{get:n})=>{let r=n(o.pC,{conversationId:e,hostId:t}),i=n(o.ok,{hostId:t,threadId:e}),a=i?.resumeState,s=i?.summary.threadRuntimeStatus,l=m({isResponseInProgress:i?.isResponseInProgress??null,resumeState:a??(null==r?null:"needs_resume"),threadRuntimeStatus:"needs_resume"===a||s?.type==="notLoaded"?r?.threadRuntimeStatus??s??null:s??r?.threadRuntimeStatus??null,latestTurnHasSystemError:i?.latestTurnError!=null});return u.q(n,e)?"loading":l});function m({isResponseInProgress:e,latestTurnHasSystemError:t,resumeState:n,threadRuntimeStatus:r}){return r?.type==="systemError"?"error":r?.type==="active"?"loading":"needs_resume"===n?"idle":t?"error":!0===e?"loading":"idle"}n.d(t,{sX:()=>m},{h})}',
+    'e9KY(e,t,n){var a=n("jotai"),s=n("state"),l=n("EU9a"),u=n("sZJm");let A=(0,a.i1)(0,(e,{get:t})=>{let{hostId:n,threadId:r}=e,i=t(s.pC,{conversationId:r,hostId:n}),a=t(s.ok,e),{resumeState:o,isResponseInProgress:d=null,latestTurnError:c}=a??{},p=a?.summary.threadRuntimeStatus,h=l.sX({isResponseInProgress:d,resumeState:o??(null==i?null:"needs_resume"),threadRuntimeStatus:"needs_resume"===o||p?.type==="notLoaded"?i?.threadRuntimeStatus??p??null:p??i?.threadRuntimeStatus??null,latestTurnHasSystemError:null!=c}),f=t(u.Z,{hostId:n,conversationId:r});return{type:f?.kind==="input"&&f.blocking?"idle":h}});n.d(t,{},{A})}',
+    'sZJm(e,t,n){var a=n("jotai"),s=n("threads"),l=n("approvals"),c=n("enum");let f=(0,a.i1)(0,({conversationId:e,hostId:t},{get:n})=>{let r=n(s.hF,{hostId:t,threadId:e}),o=r?.pendingRequest,i=null==r?null:function({mcpServerElicitationKind:e,pendingRequestType:t,requests:n,resumeState:r,threadRuntimeStatus:i,userInputRequestId:a}){var s;if(null==n||null==r)return null;let o="mcpServerElicitation"===t&&(s=e,c.E(s,"formElicitation","openaiForm","legacyOpenAIForm"));if("needs_resume"===r){if(i?.type!=="active")return null;let{activeFlags:e}=i;return o&&e.includes("waitingOnUserInput")?d():e.includes("waitingOnApproval")&&l.P(n)?o?d():u():e.includes("waitingOnUserInput")?d():null}if(o||"userInput"===t)return d();return l.w(t)?u():null;function u(){var e;return{blocking:!0,kind:"approval",source:"mcpServerElicitation"===(e=t)?"mcp":"permissionRequest"===e?"permission":"approval"}}function d(){return o?{autoResolution:null,blocking:!0,kind:"input",requestId:null,source:"mcp"}:{autoResolution:null,blocking:!0,kind:"input",requestId:a,source:"userInput"}}}({mcpServerElicitationKind:o?.kind==="mcpServerElicitation"?o.elicitationKind:null,pendingRequestType:o?.kind??null,requests:r.requests,resumeState:r.resumeState,threadRuntimeStatus:r.threadRuntimeStatus,userInputRequestId:o?.userInputRequestId??null});return i});n.d(t,{Z:()=>f})}',
   ].join(","));
 }
 
@@ -2487,10 +2488,13 @@ test("status guard warns instead of reporting an unrelated chunk as patched", ()
 
 function loadTerminalStatusModules(patched) {
   const jotai = { i1: (_scope, read) => read };
-  const terminal = loadRspackModule(patched, "EU9a", { jotai, state: { pC: "pC", ok: "ok" }, work: { Oz: "Oz" } });
+  const terminal = loadRspackModule(patched, "EU9a", {
+    jotai, state: { pC: "pC", ok: "ok" }, work: { q: (get, threadId) => get("ownedWork") === threadId },
+  });
   const isApproval = (requests) => Array.isArray(requests) && requests.some((request) => request.method.endsWith("/requestApproval"));
   const pending = loadRspackModule(patched, "sZJm", {
-    jotai, threads: { hF: "hF" }, approvals: { PZ: isApproval, w_: (type) => type === "approval" },
+    jotai, threads: { hF: "hF" }, approvals: { P: isApproval, w: (type) => type === "approval" },
+    enum: { E: (value, ...values) => values.includes(value) },
   });
   return { terminal, pending };
 }
@@ -2499,19 +2503,22 @@ test("Linux remote terminal status recovery treats stale waiting input as idle",
   const source = syntheticRemoteTerminalStatusBundle();
   const patched = applyPatchTwice(applyLinuxRemoteTerminalStatusRecoveryPatch, source);
 
-  assert.match(patched, /codexLinuxRemoteTerminalStatusActive=i\?\.type==="active"/);
+  assert.match(patched, /codexLinuxRemoteTerminalStatusActive=r\?\.type==="active"/);
   assert.match(patched, /latestTurnHasSystemError:i\?\.latestTurnError!=null,hasUserInputRequest:codexLinuxRemoteHasUserInputRequest\(i\?\.requests\)\}\)/);
-  assert.match(patched, /latestTurnHasSystemError:a\?\.latestTurnError!=null,hasUserInputRequest:codexLinuxRemoteHasUserInputRequest\(a\?\.requests\)\}\)/);
-  assert.match(patched, /i\.activeFlags\.includes\("waitingOnUserInput"\)&&codexLinuxRemoteHasUserInputRequest\(n\)\?\{autoResolution:null/);
+  // The sidebar caller resolves the conversation its turn error came from.
+  assert.match(patched, /latestTurnHasSystemError:null!=c,hasUserInputRequest:codexLinuxRemoteHasUserInputRequest\(a\?\.requests\)\}\)/);
+  assert.match(patched, /:e\.includes\("waitingOnUserInput"\)&&codexLinuxRemoteHasUserInputRequest\(n\)\?d\(\):null\}/);
+  // The MCP form-elicitation branch stays upstream-owned.
+  assert.match(patched, /return o&&e\.includes\("waitingOnUserInput"\)\?d\(\):/);
   // Every calling module declares its own helper: modules share no scope.
   for (const moduleId of ["EU9a", "e9KY", "sZJm"]) {
     assert.ok(patched.includes(`${moduleId}(e,t,n){function codexLinuxRemoteHasUserInputRequest(e){`), moduleId);
   }
-  assert.doesNotMatch(patched, /i\?\.type==="active"\?"loading":"needs_resume"===r/);
+  assert.doesNotMatch(patched, /r\?\.type==="active"\?"loading":"needs_resume"===n/);
 
   const { terminal, pending } = loadTerminalStatusModules(patched);
   const status = (overrides) => terminal.sX({
-    hasInProgressOwnedWork: false, isResponseInProgress: false, latestTurnHasSystemError: false,
+    isResponseInProgress: false, latestTurnHasSystemError: false,
     resumeState: null, threadRuntimeStatus: null, ...overrides,
   });
   const active = (activeFlags) => ({ type: "active", ...(activeFlags ? { activeFlags } : {}) });
@@ -2523,7 +2530,6 @@ test("Linux remote terminal status recovery treats stale waiting input as idle",
     waitingWithRequest: status({ threadRuntimeStatus: active(["waitingOnUserInput"]), hasUserInputRequest: true }),
     waitingWithoutWiredRequest: status({ threadRuntimeStatus: active(["waitingOnUserInput"]) }),
     unknownShape: status({ threadRuntimeStatus: active() }),
-    ownedWork: status({ hasInProgressOwnedWork: true, threadRuntimeStatus: active([]) }),
     systemError: status({ threadRuntimeStatus: { type: "systemError" } }),
     turnError: status({ latestTurnHasSystemError: true, threadRuntimeStatus: { type: "idle" } }),
     needsResume: status({ resumeState: "needs_resume", threadRuntimeStatus: { type: "idle" } }),
@@ -2535,7 +2541,6 @@ test("Linux remote terminal status recovery treats stale waiting input as idle",
     waitingWithRequest: "loading",
     waitingWithoutWiredRequest: "loading",
     unknownShape: "loading",
-    ownedWork: "loading",
     systemError: "error",
     turnError: "error",
     needsResume: "idle",
@@ -2548,10 +2553,11 @@ test("Linux remote terminal status recovery treats stale waiting input as idle",
     isResponseInProgress: false,
     latestTurnError: null,
   });
-  const atom = (state) => terminal.h({ conversationId: "thread", hostId: "local" }, {
-    get: (key) => key === "ok" ? state : key === "Oz" ? false : null,
+  const atom = (state, ownedWork = null) => terminal.h({ conversationId: "thread", hostId: "local" }, {
+    get: (key) => key === "ok" ? state : key === "ownedWork" ? ownedWork : null,
   });
   assert.equal(atom(listState([])), "idle");
+  assert.equal(atom(listState([]), "thread"), "loading");
   assert.equal(atom(listState([{ method: "item/tool/requestUserInput" }])), "loading");
 
   const resolve = (state) => {
@@ -2566,11 +2572,16 @@ test("Linux remote terminal status recovery treats stale waiting input as idle",
     pendingWithRequest: resolve(needsResume([{ method: "item/tool/requestUserInput" }], ["waitingOnUserInput"])),
     pendingApproval: resolve(needsResume([{ method: "item/commandExecution/requestApproval" }], ["waitingOnApproval"])),
     pendingLive: resolve({ requests: [], resumeState: "resumed", threadRuntimeStatus: active([]), pendingRequest: { kind: "userInput" } }),
+    pendingMcpForm: resolve({
+      ...needsResume([], ["waitingOnUserInput"]),
+      pendingRequest: { kind: "mcpServerElicitation", elicitationKind: "formElicitation" },
+    }),
   }, {
     pendingStale: null,
     pendingWithRequest: "response",
     pendingApproval: "approval",
     pendingLive: "response",
+    pendingMcpForm: "response",
   });
 });
 
@@ -2578,10 +2589,12 @@ test("Linux remote terminal status recovery rejects partial current-bundle drift
   const source = syntheticRemoteTerminalStatusBundle();
   const patched = applyLinuxRemoteTerminalStatusRecoveryPatch(source);
   const driftedSources = [
-    source.replace("threadRuntimeStatus:i}){return", "threadRuntimeStatus:i,extra:o}){return"),
-    source.replace('i?.type==="active"&&i.activeFlags.includes("waitingOnUserInput")?{autoResolution', 'i?.type==="active"?{autoResolution'),
-    source.replace("latestTurnHasSystemError:a?.latestTurnError!=null})", "latestTurnHasSystemError:!1})"),
-    source.replace("return m({hasInProgressOwnedWork:", "return m({hasInProgressOwnedWork:!1,isResponseInProgress:null,latestTurnHasSystemError:i?.latestTurnError!=null})||m({hasInProgressOwnedWork:"),
+    source.replace("threadRuntimeStatus:r}){return", "threadRuntimeStatus:r,extra:o}){return"),
+    source.replace(':u():e.includes("waitingOnUserInput")?d():null}', ":u():null}"),
+    source.replace('function d(){return o?{autoResolution', 'function d(){return!o?{autoResolution'),
+    source.replace("latestTurnHasSystemError:null!=c})", "latestTurnHasSystemError:!1})"),
+    source.replace("latestTurnError:c}=a??{},", "latestTurnError:c}=a,"),
+    source.replace("l=m({isResponseInProgress:", "l=m({isResponseInProgress:null,resumeState:null,threadRuntimeStatus:null,latestTurnHasSystemError:i?.latestTurnError!=null})||m({isResponseInProgress:"),
     patched.replace(",hasUserInputRequest:codexLinuxRemoteHasUserInputRequest(a?.requests)", ""),
     source + "function codexLinuxRemoteTerminalStatusActive(){}",
   ];
@@ -2612,13 +2625,13 @@ test("Linux remote terminal status recovery warns on unrelated chunks", () => {
 
 test("Linux remote terminal status recovery escapes current minified function aliases", () => {
   const source = syntheticRemoteTerminalStatusBundle()
-    .replace("return m({", "return $m({")
+    .replace("l=m({", "l=$m({")
     .replace("function m({", "function $m({")
     .replace("sX:()=>m}", "sX:()=>$m}");
   const patched = applyLinuxRemoteTerminalStatusRecoveryPatch(source);
 
   assert.notEqual(patched, source);
-  assert.match(patched, /function \$m\(\{hasInProgressOwnedWork:e,[^}]*hasUserInputRequest:codexLinuxRemoteHasUserInputRequestPending=!0\}\)/);
+  assert.match(patched, /function \$m\(\{isResponseInProgress:e,[^}]*hasUserInputRequest:codexLinuxRemoteHasUserInputRequestPending=!0\}\)/);
   assert.equal(loadTerminalStatusModules(patched).terminal.sX({ threadRuntimeStatus: { type: "active", activeFlags: [] } }), "idle");
 });
 
@@ -3896,7 +3909,7 @@ test(
     assert.notEqual(result.value, owners[0]);
     assert.deepEqual(result.warnings, []);
     assert.equal(applyLinuxRemoteControlStatusReadGuardPatch(result.value), result.value);
-    assert.ok(/codexLinuxRemoteControlShouldReadStatus\([\w$]+\)\?\(0,[\w$]+\.[\w$]+\)\([\w$]+\.sendRequest\("remoteControl\/status\/read"/u.test(result.value));
+    assert.ok(/codexLinuxRemoteControlShouldReadStatus\([\w$]+\)\?(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+)\([\w$]+\.sendRequest\("remoteControl\/status\/read"/u.test(result.value));
   },
 );
 
@@ -3953,3 +3966,53 @@ function execFileSyncForModuleCheck(source, name) {
   const result = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: source, stdio: ["pipe", "ignore", "ignore"] });
   assert.equal(result.status, 0, `${name} must remain a parseable ES module`);
 }
+
+// The current bundler emits direct module-member calls (`ns.fn(...)`) beside
+// indirect `(0,ns.fn)(...)` calls; every ported anchor accepts both callee forms.
+test("remote mobile webview anchors accept direct module-member calls", () => {
+  const statusBundle = syntheticAppServerManagerStatusBundle();
+  const cases = [
+    {
+      apply: applyLinuxRemoteControlSettingsUxPatch,
+      source: syntheticOutboundTabGateBundle(),
+      calls: [["(0,m.Z)(", "m.Z("]],
+      expected: /\(\/\*codexLinuxRemoteControlOutboundTabGate\*\/\(typeof navigator!="undefined"&&navigator\.userAgent\.includes\("Linux"\)\)\|\|!t\(o,u\.K0\)\)/,
+    },
+    {
+      apply: applyLinuxRemoteControlEnablementBridgePatch,
+      source: syntheticAppMainEnablementBridgeBundle(),
+      calls: [["(0,ed.cn)()", "ed.cn()"]],
+      expected: /let l=t\|\|\/\*codexLinuxRemoteControlEnablementBridge\*\//,
+    },
+    {
+      apply: applyLinuxRemoteMobileConversationHydrationPatch,
+      source: syntheticCurrentConversationHydrationBundle(),
+      calls: [["!!(0,A.XO)(this", "!!A.XO(this"]],
+      expected: /\|\|!!A\.XO\(this\.manager\.getHostId\(\)\)\|\|"local"===this\.manager\.getHostId\(\)\)/,
+    },
+    {
+      apply: applyLinuxRemoteControlStatusReadGuardPatch,
+      source: statusBundle,
+      calls: [["if((0,i.C)(t))", "if(i.C(t))"], ["(0,a.P)(n.sendRequest", "a.P(n.sendRequest"]],
+      expected: /codexLinuxRemoteControlShouldReadStatus\(t\)\?a\.P\(n\.sendRequest\("remoteControl\/status\/read",void 0\)/,
+    },
+    {
+      // The signed bundle declares the subscription as an exported object member.
+      apply: applyLinuxRemoteControlStatusReadGuardPatch,
+      source: `${statusBundle.replace("function p(e,t,n,r){", "var Q={U:function(e,t,n,r){")}};`,
+      calls: [["if((0,i.C)(t))", "if(i.C(t))"], ["(0,a.P)(n.sendRequest", "a.P(n.sendRequest"]],
+      expected: /U:function\(e,t,n,r\)\{function codexLinuxRemoteControlShouldReadStatus\([\s\S]*codexLinuxRemoteControlShouldReadStatus\(t\)\?a\.P\(n\.sendRequest/,
+    },
+  ];
+  for (const { apply, source, calls, expected } of cases) {
+    let direct = source;
+    for (const [indirect, member] of calls) {
+      assert.ok(direct.includes(indirect), indirect);
+      direct = direct.replaceAll(indirect, member);
+    }
+    const { result: patched, warnings } = captureWarnings(() => apply(direct));
+    assert.deepEqual(warnings, []);
+    assert.match(patched, expected);
+    assert.equal(apply(patched), patched);
+  }
+});

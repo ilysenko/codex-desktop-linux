@@ -8,7 +8,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 const {
-  UI, GENERAL_SETTINGS_NEEDLES, descriptors, settingsContract, settingComponent, applySettingsPatch,
+  UI, GENERAL_SETTINGS_NEEDLES, descriptors, rspackModules, settingsContract, settingComponent, applySettingsPatch,
 } = require("./patch.js");
 const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/assets.js");
 const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
@@ -46,7 +46,7 @@ function manifest(root, id, extra = {}) {
 // `general-settings` slug.
 const SETTINGS_MODULE =
   'a.d(t,{GeneralSettings:()=>generalPage});var j=a("ABep"),r=a("QosV"),Ui=a("AWNZ"),Rows=a("pO0d"),Entries=a("XADK"),msg=a("oyxz"),intlMod=a("Wf1j"),keys=a("DBCl"),settings=a("RxZZ");' +
-  'function menu(e){let{appName:d}=e,i=(0,intlMod.A)(),{platform:p}=(0,platMod.V)(),v=(0,settings.iK)(keys.U6S.macMenuBarEnabled);if("macOS"!==p)return null;let description=(0,j.jsx)(msg.A,{id:"settings.general.macMenuBar.description",values:{appName:d}}),label=i.formatMessage({id:"settings.general.macMenuBar.ariaLabel"}),c=(0,j.jsx)(Toggle,{checked:v,onChange:change,ariaLabel:label});return(0,j.jsx)(Rows.GC,{entry:Entries.$j.menuBar,description:description,control:c})}' +
+  'function menu(e){let{appName:d}=e,i=intlMod.A(),{platform:p}=platMod.V(),v=settings.iK(keys.U6S.macMenuBarEnabled);if("macOS"!==p)return null;let description=(0,j.jsx)(msg.A,{id:"settings.general.macMenuBar.description",values:{appName:d}}),label=i.formatMessage({id:"settings.general.macMenuBar.ariaLabel"}),c=(0,j.jsx)(Toggle,{checked:v,onChange:change,ariaLabel:label});return(0,j.jsx)(Rows.GC,{entry:Entries.$j.menuBar,description:description,control:c})}' +
   'var React=a("zd8w");function another(){let[e,t]=(0,React.useState)(!1)}' +
   'var Sec=a("BSnr"),Stk=a("ZEx5"),pageMod=a("eG01"),platMod=a("ed01");' +
   'function generalA(){let header=(0,j.jsx)(Sec.X.Header,{title:(0,j.jsx)(msg.A,{id:"settings.general.groupTitle",defaultMessage:"General"})});return(0,j.jsxs)(Sec.X,{children:[header,(0,j.jsx)(Sec.X.Content,{children:(0,j.jsxs)(Stk.t,{children:[(0,j.jsx)(menu,{appName:"ChatGPT"})]})})]})}' +
@@ -741,7 +741,11 @@ test("signed official General settings chunk exposes one module-scoped contract"
   // The captured row's definition takes a settings entry whose title may be a
   // literal `localizedText`, which is the shape the catalog renders (#1728).
   const [root, member] = contract.row.split(".");
-  const moduleId = settings.match(new RegExp(`[,;\\s]${escapeRegExp(root)}=[\\w$]+\\("([^"]+)"\\)`))?.[1];
+  // Minified bindings are only unique inside one module factory, so resolve
+  // the row's import inside the factory that owns the General settings page.
+  const owner = rspackModules(settings).find(({ start, end }) => start < contract.renderInsertAt && contract.renderInsertAt < end);
+  assert.ok(owner);
+  const moduleId = settings.slice(owner.start, owner.end).match(new RegExp(`[,;\\s]${escapeRegExp(root)}=[\\w$]+\\("([^"]+)"\\)`))?.[1];
   assert.ok(moduleId, contract.row);
   const assets = path.join(appDir, "webview", "assets");
   const definitions = fs.readdirSync(assets, { recursive: true }).filter((file) => file.endsWith(".js"))
