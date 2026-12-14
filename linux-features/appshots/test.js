@@ -43,7 +43,16 @@ function captureWarnings(callback) {
 }
 
 function appshotAvailabilityAtomBundleFixture() {
-  return 'let l=["appshot-hotkey-state"];async function _({scope:e,hostId:t,queryClient:n}){let i=await n.ensureQueryData({queryKey:(0,c.UA)({hostId:t}),queryFn:()=>(0,c.Wr)(e,t)});return i.requirements?.allowAppshots!==!1}function y(e){return"macOS"===e||"windows"===e}';
+  return [
+    'let l=["appshot-hotkey-state"],d=atom((e,{get:t})=>{let n=t(platform);',
+    'if(!f(n)||!t(accountFlag)||"windows"===n&&!t(windowsFlag))return!1;',
+    "let{data:r}=t(requirements,{hostId:e});return null!=r&&r.requirements?.allowAppshots!==!1}),",
+    'c=atom(({get:e})=>{if("legacy"===e(mode))return!1;let t=e(state).data;return t?.supported===!0});',
+    "atom(({get:e})=>e(state).data?.spotSupported===!0);let v=atom(({get:e})=>e(c)&&e(state).data?.dotHotkey!==void 0);",
+    'function f(e){return"macOS"===e||"windows"===e}',
+    "n.d(t,{},{FM:c,MX:async function({scope:e,hostId:t,queryClient:n}){let r=e.get(platform);",
+    "if(!f(r)||!e.get(accountFlag))return!1;let i=await n.ensureQueryData({hostId:t});return i.requirements?.allowAppshots!==!1}})",
+  ].join("");
 }
 
 function appshotMainProcessBundleFixture() {
@@ -595,9 +604,30 @@ test("enables AppShots availability atom on Linux", () => {
   );
   assert.equal(matchesLinuxAppshotAvailabilityContract(patched), true);
   assert.doesNotThrow(() => new Function(patched));
-  const legacy = "requirements?.allowAppshots!==!1}function J(e){return e===`macOS`||e===`windows`}";
-  assert.equal(matchesLinuxAppshotAvailabilityContract(legacy), false);
-  assert.equal(applyLinuxAppshotAvailabilityPatch(legacy), legacy);
+  assert.equal(patched.replace('"linux"===e/*codexLinuxAppshotsPlatformAvailable*/||', ""),
+    appshotAvailabilityAtomBundleFixture());
+});
+
+test("AppShots availability rejects unrelated, ambiguous, or drifted platform predicates", () => {
+  const source = appshotAvailabilityAtomBundleFixture();
+  for (const changed of [
+    'const key=["appshot-hotkey-state"],allow=settings.requirements?.allowAppshots!==!1;function unrelated(p){return"macOS"===p||"windows"===p}',
+    source + source,
+    source + applyLinuxAppshotAvailabilityPatch(source),
+    source.replace("if(!f(n)", "if(!other(n)"),
+    source.replace("if(!f(r)", "if(!other(r)"),
+    source.replace("if(!f(n)", "if(!f(other)"),
+    source.replace("if(!f(r)", "if(!f(other)"),
+    source.replace("r.requirements?.allowAppshots", "r.requirements?.other"),
+    source.replace("i.requirements?.allowAppshots", "i.requirements?.other"),
+    // Adjacent module factories can reuse the same minified function name.
+    "({a:(function(){" + source.replace("function f(", "}),b:(function(){function f(") + "})})",
+    source.replace('return"macOS"===e', 'return"linux"===e||"macOS"===e'),
+  ]) {
+    assert.equal(matchesLinuxAppshotAvailabilityContract(changed), false);
+    const warnings = captureWarnings(() => assert.equal(applyLinuxAppshotAvailabilityPatch(changed), changed));
+    assert.equal(warnings.length, 1);
+  }
 });
 
 test(
@@ -615,8 +645,7 @@ test(
       ));
     assert.equal(owners.length, 1);
     const source = fs.readFileSync(path.join(root, "webview", "assets", owners[0]), "utf8");
-    const patched = applyLinuxAppshotAvailabilityPatch(source);
-    assert.notEqual(patched, source);
+    const patched = applyPatchTwice(applyLinuxAppshotAvailabilityPatch, source);
     assert.equal(patched.split("codexLinuxAppshotsPlatformAvailable").length - 1, 1);
 });
 

@@ -11,6 +11,9 @@ const { escapeRegExp, findMatchingBrace } = require("../../scripts/patches/lib/m
 const { applyUnifiedComputerUsePatch } = require("./unified.js");
 
 const ID = "[A-Za-z_$][\\w$]*";
+const ENV_ALLOWLIST = "NODE_REPL_UNTRUSTED_ENV_ALLOWLIST";
+const CONFIRMATION_POLICY = "CUA_REPL_CONFIRMATION_POLICY_CONFIG";
+const OMIT_CONFIRMATION_POLICY = "CUA_REPL_OMIT_CONFIRMATION_POLICY";
 
 function extractBuilder(source) {
   const matches = [...source.matchAll(new RegExp(
@@ -105,7 +108,7 @@ function executeBuilder(builderSource, instructionsAvailable) {
   const bindings = deriveBuilderBindings(builderSource);
   assert.equal(Object.hasOwn(context, bindings.allowlist), false,
     "allowlist binding must be unique");
-  context[bindings.allowlist] = "NODE_REPL_UNTRUSTED_ENV_ALLOWLIST";
+  context[bindings.allowlist] = ENV_ALLOWLIST;
   installObjectProperty(context, bindings.trusted, "NODE_REPL_TRUSTED_SERVICES", "trusted services");
   installObjectProperty(context, bindings.backends, "CUA_REPL_BROWSER_BACKENDS", "browser backends");
   installObjectProperty(context, bindings.modules, "NODE_REPL_NODE_MODULES_PATH", "module path");
@@ -125,8 +128,8 @@ function runResumeBranch(builderSource, instructionsAvailable) {
   return build({
     browserBackends: [],
     deferTools: false,
-    confirmationPolicyConfig: "{}",
-    omitCuaConfirmationPolicyBySku: false,
+    confirmationPolicyConfig: JSON.stringify({ example: true }),
+    omitCuaConfirmationPolicyBySku: { example: false },
     surfaces: ["computer"],
     nodeRepl: {
       command: "/runtime/node-repl",
@@ -134,6 +137,7 @@ function runResumeBranch(builderSource, instructionsAvailable) {
       env: {
         NODE_REPL_NODE_MODULES_PATH: "/runtime/node_modules",
         NODE_REPL_NODE_PATH: "/runtime/node",
+        [ENV_ALLOWLIST]: "EXISTING_KEY",
       },
     },
     codexLinuxCuaPluginRoot: "/verified/unified-computer-use",
@@ -178,6 +182,12 @@ test("official resume executes packaged-instructions and missing-instructions br
       /\/verified\/unified-computer-use\/scripts\/native-client\.mjs/u);
     assert.match(result.env.NODE_REPL_JS_BANNER, /installLinuxComputerUse\(cua\)/u);
     assert.equal(result.env.CODEX_LINUX_CUA_HOST_SOCKET, "/run/codex-desktop/cua.sock");
+    assert.deepEqual(JSON.parse(result.env[CONFIRMATION_POLICY]), { example: true });
+    assert.deepEqual(JSON.parse(result.env[OMIT_CONFIRMATION_POLICY]), { example: false });
+    const allowlist = result.env[ENV_ALLOWLIST].split(",");
+    for (const key of ["EXISTING_KEY", OMIT_CONFIRMATION_POLICY, CONFIRMATION_POLICY]) {
+      assert.ok(allowlist.includes(key), `Expected ${key} in ${ENV_ALLOWLIST}`);
+    }
   }
 
   assert.equal(packaged.command, "/runtime/node-repl");

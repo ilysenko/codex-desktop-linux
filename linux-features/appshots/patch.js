@@ -1,26 +1,25 @@
 "use strict";
 
+const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
+
 const APPSHOT_HELPER_MARKER = "codexLinuxAppshotStartCapture";
 const APPSHOT_AVAILABILITY_MARKER = "codexLinuxAppshotsPlatformAvailable";
 const IDENT = "[A-Za-z_$][\\w$]*";
-// rspack/SWC shape of the renderer availability atom:
-// `...requirements?.allowAppshots!==!1}function y(e){return"macOS"===e||"windows"===e}`.
-const CURRENT_APPSHOT_AVAILABILITY = new RegExp(
-  `(requirements\\?\\.allowAppshots!==!1\\}function (${IDENT})\\((${IDENT})\\)\\{return)` +
-    `"macOS"===\\3\\|\\|"windows"===\\3\\}`,
+// The AppShots account atom and exported host check share this platform
+// predicate. Keep their feature flags and requirements checks unchanged.
+const APPSHOT_ACCOUNT = new RegExp(
+  `let (?<platform>${IDENT})=[^;]{1,100};if\\(!(?<gate>${IDENT})\\(\\k<platform>\\)\\|\\|[^;]{1,300}\\)return!1;` +
+    `let\\{data:(?<data>${IDENT})\\}=[^;]{1,200};return null!=\\k<data>&&\\k<data>\\.requirements\\?\\.allowAppshots!==!1\\}\\),`,
   "g",
 );
-const PATCHED_APPSHOT_AVAILABILITY = new RegExp(
-  `requirements\\?\\.allowAppshots!==!1\\}function ${IDENT}\\((${IDENT})\\)\\{return` +
-    `"linux"===\\1\\/\\*${APPSHOT_AVAILABILITY_MARKER}\\*\\/\\|\\|` +
-    `"macOS"===\\1\\|\\|"windows"===\\1\\}`,
-);
-const CURRENT_SIMPLE_APPSHOT_AVAILABILITY = new RegExp(
-  `function (${IDENT})\\((${IDENT})\\)\\{return"macOS"===\\2\\|\\|"windows"===\\2\\}`,
+const APPSHOT_HOST_GATE = new RegExp(
+  `(?<prefix>function (?<gate>${IDENT})\\((?<platform>${IDENT})\\)\\{return)` +
+    `(?<patched>"linux"===\\k<platform>\\/\\*${APPSHOT_AVAILABILITY_MARKER}\\*\\/\\|\\|)?` +
+    `"macOS"===\\k<platform>\\|\\|"windows"===\\k<platform>\\}` +
+    `${IDENT}\\.d\\(${IDENT},\\{\\},\\{[^{};]{1,100}async function\\(\\{scope:${IDENT},hostId:${IDENT},queryClient:(?<client>${IDENT})\\}\\)` +
+    `\\{let (?<hostPlatform>${IDENT})=[^;]{1,100};if\\(!\\k<gate>\\(\\k<hostPlatform>\\)\\|\\|[^;]+\\)return!1;` +
+    `let (?<data>${IDENT})=await \\k<client>\\.ensureQueryData\\([^;]+\\);return \\k<data>\\.requirements\\?\\.allowAppshots!==!1\\}`,
   "g",
-);
-const PATCHED_SIMPLE_APPSHOT_AVAILABILITY = new RegExp(
-  `function ${IDENT}\\((${IDENT})\\)\\{return"linux"===\\1\\/\\*${APPSHOT_AVAILABILITY_MARKER}\\*\\/\\|\\|"macOS"===\\1\\|\\|"windows"===\\1\\}`,
 );
 
 function warn(message, patchName) {
@@ -28,22 +27,13 @@ function warn(message, patchName) {
 }
 
 function applyLinuxAppshotAvailabilityPatch(currentSource) {
-  if (PATCHED_APPSHOT_AVAILABILITY.test(currentSource) || PATCHED_SIMPLE_APPSHOT_AVAILABILITY.test(currentSource)) {
-    return currentSource;
-  }
-  const matches = [...currentSource.matchAll(CURRENT_APPSHOT_AVAILABILITY)];
-  if (matches.length === 1) {
-    return currentSource.replace(
-      CURRENT_APPSHOT_AVAILABILITY,
-      (_match, prefix, _functionName, platformVar) =>
-        `${prefix}"linux"===${platformVar}/*${APPSHOT_AVAILABILITY_MARKER}*/||"macOS"===${platformVar}||"windows"===${platformVar}}`,
-    );
-  }
-  const simple = [...currentSource.matchAll(CURRENT_SIMPLE_APPSHOT_AVAILABILITY)];
-  if (simple.length === 1 && currentSource.includes("requirements?.allowAppshots!==!1")) {
-    const [match] = simple;
-    const replacement = match[0].replace("return", `return"linux"===${match[2]}/*${APPSHOT_AVAILABILITY_MARKER}*/||`);
-    return currentSource.slice(0, match.index) + replacement + currentSource.slice(match.index + match[0].length);
+  const owner = appshotAvailabilityOwner(currentSource);
+  if (owner != null) {
+    if (owner.groups.patched != null) return currentSource;
+    const start = owner.index + owner.groups.prefix.length;
+    return currentSource.slice(0, start) +
+      `"linux"===${owner.groups.platform}/*${APPSHOT_AVAILABILITY_MARKER}*/||` +
+      currentSource.slice(start);
   }
 
   warn("Could not find AppShots availability gate", "Linux AppShots availability patch");
@@ -51,11 +41,23 @@ function applyLinuxAppshotAvailabilityPatch(currentSource) {
 }
 
 function matchesLinuxAppshotAvailabilityContract(source) {
-  CURRENT_APPSHOT_AVAILABILITY.lastIndex = 0;
-  return [...source.matchAll(CURRENT_APPSHOT_AVAILABILITY)].length === 1 ||
-    PATCHED_APPSHOT_AVAILABILITY.test(source) ||
-    source.includes("requirements?.allowAppshots!==!1") &&
-      ([...source.matchAll(CURRENT_SIMPLE_APPSHOT_AVAILABILITY)].length === 1 || PATCHED_SIMPLE_APPSHOT_AVAILABILITY.test(source));
+  return appshotAvailabilityOwner(source) != null;
+}
+
+function appshotAvailabilityOwner(source) {
+  const accounts = [...source.matchAll(APPSHOT_ACCOUNT)];
+  const gates = [...source.matchAll(APPSHOT_HOST_GATE)];
+  if (accounts.length !== 1 || gates.length !== 1) return null;
+  const [account] = accounts;
+  const [gate] = gates;
+  if (account.groups.gate !== gate.groups.gate || account.index >= gate.index) return null;
+
+  // Intervening atoms now contain statements and callbacks. They must balance
+  // without leaving the factory, where the same minified name could be reused.
+  const between = `{${source.slice(account.index + account[0].length, gate.index)}}`;
+  if (findMatchingBrace(between, 0) !== between.length - 1) return null;
+  const markers = source.split(APPSHOT_AVAILABILITY_MARKER).length - 1;
+  return markers === Number(gate.groups.patched != null) ? gate : null;
 }
 
 function linuxAppshotWaylandHelperSource() {
