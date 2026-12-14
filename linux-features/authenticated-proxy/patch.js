@@ -15,10 +15,13 @@ const PATCHED_READY_PATTERN = new RegExp(
     `(?=\\),${JS_IDENT}\\("main app\\.whenReady resolved"\\)|,${JS_IDENT}\\("main app\\.whenReady resolved")`,
   "g",
 );
+// The bundler emits module-member calls either indirectly as `(0,m.Xy)(...)`
+// or directly as `m.X(...)`; both forms occur in current official chunks.
+const MEMBER_CALLEE = `(?:\\(0,${JS_IDENT}\\.${JS_IDENT}\\)|${JS_IDENT}\\.${JS_IDENT})`;
 const FETCH_TAIL =
   `\\{let ${JS_IDENT}=\\{method:${JS_IDENT},(?:cache:${JS_IDENT},)?headers:${JS_IDENT},body:${JS_IDENT}\\(\\),` +
   `redirect:[^,{}]{1,120},signal:${JS_IDENT},credentials:(?<credentialsFlag>${JS_IDENT})\\?"include":"same-origin"\\};` +
-  `\\(${JS_IDENT}\\|\\|!\\k<credentialsFlag>&&\\(0,${JS_IDENT}\\.${JS_IDENT}\\)\\(${JS_IDENT},${JS_IDENT}\\)\\)&&\\(${JS_IDENT}\\.credentials="omit"\\),` +
+  `\\(${JS_IDENT}\\|\\|!\\k<credentialsFlag>&&${MEMBER_CALLEE}\\(${JS_IDENT},${JS_IDENT}\\)\\)&&\\(${JS_IDENT}\\.credentials="omit"\\),` +
   `(?:(?!applicationNetwork\\.fetch)[^{}]){0,220}?${JS_IDENT}=await this\\.options\\.applicationNetwork\\.fetch\\(`;
 const FETCH_GATE = new RegExp(`if\\(null==(${JS_IDENT})\\)(?=${FETCH_TAIL})`, "g");
 const PATCHED_FETCH_GATE = new RegExp(

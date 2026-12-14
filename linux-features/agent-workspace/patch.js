@@ -1632,7 +1632,9 @@ function replaceOnce(source, needle, replacement, description) {
   return source.replace(needle, () => replacement);
 }
 
-const SECTION_TITLE_FALLBACK = new RegExp(`=(${IDENT})\\[(${IDENT})\\]\\?\\?\\(0,${IDENT}\\.${IDENT}\\)\\(\\2\\)`);
+// Module-member calls appear either as `(0,m.Xy)(...)` or directly as `m.X(...)`.
+const MEMBER_CALLEE = `(?:\\(0,${IDENT}\\.${IDENT}\\)|${IDENT}\\.${IDENT})`;
+const SECTION_TITLE_FALLBACK = new RegExp(`=(${IDENT})\\[(${IDENT})\\]\\?\\?${MEMBER_CALLEE}\\(\\2\\)`);
 const SETTINGS_TITLE = "Agent Workspaces";
 const SETTINGS_DESCRIPTION = "Title for Agent Workspaces settings section";
 
@@ -1640,23 +1642,22 @@ const SETTINGS_DESCRIPTION = "Title for Agent Workspaces settings section";
 // chunks (pristine or patched) before module parsing, `select` recognises a
 // pristine or patched module copy, `patched` tells them apart and `apply`
 // returns the patched module text or throws when the copy has drifted.
+// Settings icons are built by a module-local helper from the 16px and 20px
+// navigation assets: `"local-environments":eB({16:a.x,20:b})`. The agent
+// workspace section reuses the environments icon descriptor verbatim.
 function currentSettingsIconDescriptor(body) {
   const key = '"local-environments":';
   if (countOccurrences(body, key) !== 1) return null;
-  const prefix = uniqueMatch(body, new RegExp(
-    `${key}${IDENT}\\(\\{component:${IDENT}=>\\(0,${REF}\\.jsxs\\)\\("svg",\\{`,
+  const icon = uniqueMatch(body, new RegExp(
+    `${key}((${IDENT})\\(\\{16:${REF},20:${REF}\\}\\))`,
     "g",
   ));
-  if (prefix == null) return null;
-  // Bound the inline SVG at its own props object, not at a later
-  // descriptor's assets field in the same rspack module.
-  const close = findMatchingBrace(body, prefix.index + prefix[0].length - 1);
-  const suffix = close < 0 ? null : new RegExp(
-    `^\\),assets:\\{16:${REF},20:${REF}\\}\\}\\)`,
-  ).exec(body.slice(close + 1));
-  if (suffix == null) return null;
-  const end = close + 1 + suffix[0].length;
-  return { end, descriptor: body.slice(prefix.index + key.length, end) };
+  if (icon == null) return null;
+  const builder = new RegExp(
+    `function ${escapeRegExp(icon[2])}\\((${IDENT})\\)\\{return\\{commandAsset:\\1\\[16\\],navigation:\\{assets:\\1,`,
+  );
+  if (!builder.test(body)) return null;
+  return { end: icon.index + icon[0].length, descriptor: icon[1] };
 }
 
 const SETTINGS_CONTRACTS = [
@@ -1691,11 +1692,11 @@ const SETTINGS_CONTRACTS = [
     name: "route",
     copies: "one",
     needle: ".GeneralSettings)",
-    select: (body) => body.includes('"general-settings":') && body.includes(".GeneralSettings)") && /,notifications:\(0,/.test(body),
+    select: (body) => body.includes('"general-settings":') && body.includes(".GeneralSettings)") && new RegExp(`,notifications:(?:${MEMBER_CALLEE}|${IDENT})\\(async\\(\\)=>`).test(body),
     patched: (body) => body.includes(`"${SETTINGS_SLUG}":`),
     apply(body, context) {
       const route = uniqueMatch(body, new RegExp(
-        `"general-settings":(${IDENT}),notifications:(\\(0,${IDENT}\\.${IDENT}\\)|${IDENT})\\(async\\(\\)=>`,
+        `"general-settings":(${IDENT}),notifications:(${MEMBER_CALLEE}|${IDENT})\\(async\\(\\)=>`,
         "g",
       ));
       if (route == null) throw new Error("could not add agent workspace settings route");
@@ -1753,7 +1754,7 @@ const SETTINGS_CONTRACTS = [
     name: "icon",
     copies: "one",
     needle: '"mcp-settings":{component:',
-    select: (body) => new RegExp(`"local-environments":${IDENT}\\(\\{component:`).test(body),
+    select: (body) => new RegExp(`"local-environments":${IDENT}\\(\\{`).test(body),
     patched: (body) => body.includes(`"${SETTINGS_SLUG}":`),
     complete(body) {
       const icon = currentSettingsIconDescriptor(body);
@@ -1799,10 +1800,12 @@ const SETTINGS_CONTRACTS = [
     select: (body) => body.includes('"parental-controls-settings-search-module"'),
     patched: (body) => body.includes(`"${SETTINGS_SLUG}":`),
     complete: (body) => countOccurrences(body, `"${SETTINGS_SLUG}":`) === 1 &&
-      body.includes(`"${SETTINGS_SLUG}":()=>[],"mcp-settings":()=>[`),
+      body.includes(`,"${SETTINGS_SLUG}":()=>[],"mcp-settings":()=>`),
     // Upstream searches section titles separately; this page has no indexed rows.
-    apply: (body) => replaceOnce(body, '"mcp-settings":()=>[',
-      `"${SETTINGS_SLUG}":()=>[],"mcp-settings":()=>[`, "settings search registry"),
+    // The MCP entry body varies (array literal or conditional), so the
+    // registry is anchored at its zero-argument key only.
+    apply: (body) => replaceOnce(body, ',"mcp-settings":()=>',
+      `,"${SETTINGS_SLUG}":()=>[],"mcp-settings":()=>`, "settings search registry"),
   },
 ];
 

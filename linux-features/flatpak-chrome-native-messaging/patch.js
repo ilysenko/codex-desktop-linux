@@ -3,11 +3,11 @@
 const IDENTIFIER = "([A-Za-z_$][\\w$]*)";
 const PATCH_MARKER = "codexLinuxFlatpakChromeProfile";
 // Signed rspack/SWC shape:
-// if("linux"===s){let n=(0,r0.E)({chromeConfigHome:"chrome"===e?t:void 0,homeDir:r,xdgConfigHome:a});
+// if("linux"===s){let n=r0.E({chromeConfigHome:"chrome"===e?t:void 0,homeDir:r,xdgConfigHome:a});
 // return o.linux.installations.map(e=>(0,en.join)(n,e.userDataDirName))}
 const LINUX_PROFILE_ROOTS = new RegExp(
   `if\\("linux"===${IDENTIFIER}\\)\\{` +
-  `let ${IDENTIFIER}=\\(0,${IDENTIFIER}\\.${IDENTIFIER}\\)\\(\\{` +
+  `let ${IDENTIFIER}=${IDENTIFIER}\\.${IDENTIFIER}\\(\\{` +
   `chromeConfigHome:"chrome"===${IDENTIFIER}\\?${IDENTIFIER}:void 0,` +
   `homeDir:${IDENTIFIER},xdgConfigHome:${IDENTIFIER}\\}\\);` +
   `return ${IDENTIFIER}\\.linux\\.installations\\.map\\(${IDENTIFIER}=>` +
@@ -50,7 +50,7 @@ function applyFlatpakChromeProfileRoot(source) {
     `${installation}=>(0,${pathNamespace}.join)(` +
     `${configRoot},${installation}.userDataDirName))`;
   const replacement = `if("linux"===${platform}){let ${configRoot}=` +
-    `(0,${diagnosticsNamespace}.${configRootHelper})({chromeConfigHome:"chrome"===${browserFamily}?` +
+    `${diagnosticsNamespace}.${configRootHelper}({chromeConfigHome:"chrome"===${browserFamily}?` +
     `${chromeConfigHome}:void 0,homeDir:${homeDir},xdgConfigHome:${xdgConfigHome}}),` +
     `codexLinuxChromeProfileRoots=${originalRoots},` +
     `${PATCH_MARKER}=process.env.CODEX_CHROME_USER_DATA_DIR;` +

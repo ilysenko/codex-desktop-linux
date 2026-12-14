@@ -8,6 +8,9 @@ const { findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js"
 
 const DEVICE_KEY_CLIENT_MARKER = "codexLinuxRemoteControlDeviceKeyClient";
 const DEVICE_KEY_IDENT = "[A-Za-z_$][\\w$]*";
+// Module-member callee: the current bundler emits both `(0,ns.fn)(...)` and
+// direct `ns.fn(...)` calls, so anchors accept either callee form.
+const MEMBER_CALLEE = `(?:\\(0,${DEVICE_KEY_IDENT}\\.${DEVICE_KEY_IDENT}\\)|${DEVICE_KEY_IDENT}\\.${DEVICE_KEY_IDENT})`;
 
 const DEVICE_KEY_ADDON_MARKER = "codexLinuxRemoteControlDeviceKeyAddon";
 
@@ -513,8 +516,8 @@ function applyLinuxRemoteControlClientRevokeSetupResetPatch(source) {
 function linuxRemoteControlEnablementOwnerPattern(flags = "u") {
   const I = "[A-Za-z_$][\\w$]*";
   return new RegExp(
-    `function (?<fn>${I})\\(\\)\\{let (?:${I},)*(?<cache>${I})=\\(0,${I}\\.c\\)\\(10\\),` +
-      `\\{checkGate:(?<checkGate>${I}),isLoading:(?<isLoading>${I})\\}=\\(0,${I}\\.${I}\\)\\(\\);` +
+    `function (?<fn>${I})\\(\\)\\{let (?:${I},)*(?<cache>${I})=(?:\\(0,${I}\\.c\\)|${I}\\.c)\\(10\\),` +
+      `\\{checkGate:(?<checkGate>${I}),isLoading:(?<isLoading>${I})\\}=${MEMBER_CALLEE}\\(\\);` +
       `\\k<cache>\\[0\\]!==\\k<checkGate>\\?\\((?<primary>${I})=\\k<checkGate>\\(${I}(?:\\.${I})?\\),` +
       `\\k<cache>\\[0\\]=\\k<checkGate>,\\k<cache>\\[1\\]=\\k<primary>\\):\\k<primary>=\\k<cache>\\[1\\];` +
       `let (?<primaryValue>${I})=\\k<primary>;` +
@@ -728,7 +731,7 @@ function applyLinuxRemoteControlCopyPatch(source) {
 function applyLinuxRemoteControlSettingsUxPatch(source) {
   const I = DEVICE_KEY_IDENT;
   const pattern = new RegExp(
-    String.raw`(?<prefix>(?<state>${I})=(?<enabled>${I})&&\(0,${I}\.${I}\)\(\{remoteControlConnectionsState:(?<get>${I})\(${I}\.${I}\),slingshotEnabled:\k<get>\(${I}\.${I},(?<gates>${I})\.${I}\)\}\),` +
+    String.raw`(?<prefix>(?<state>${I})=(?<enabled>${I})&&${MEMBER_CALLEE}\(\{remoteControlConnectionsState:(?<get>${I})\(${I}\.${I}\),slingshotEnabled:\k<get>\(${I}\.${I},(?<gates>${I})\.${I}\)\}\),` +
     String.raw`(?<gate>${I})="page"===${I}\?${I}\.${I}:${I}\.${I},(?<items>${I})=\[\];return \k<state>&&\k<items>\.push\("control-this-mac"\),\(\k<state>\|\|0\)&&)` +
     String.raw`(?<patched>\(\/\*codexLinuxRemoteControlOutboundTabGate\*\/\(typeof navigator!="undefined"&&navigator\.userAgent\.includes\("Linux"\)\)\|\|)?(?<hidden>!\k<get>\(\k<gate>,\k<gates>\.${I}\))(?<close>\))?&&\k<items>\.push\("access-other-devices"\),\k<enabled>&&`,
     "gu",
@@ -825,16 +828,60 @@ function moduleFactoryAt(source, index) {
 
 const REMOTE_USER_INPUT_REQUEST_HELPER =
   "function codexLinuxRemoteHasUserInputRequest(e){try{return Array.isArray(e)&&e.some(e=>e?.method===`item/tool/requestUserInput`||e?.method===`item/tool/requestOptionPicker`||e?.method===`item/tool/requestSetupCodexContextPicker`||e?.method===`item/tool/call`&&(e?.params?.tool===`request_onboarding_input`||e?.params?.tool===`request_option_picker`||e?.params?.tool===`setup_codex_context_picker`||e?.params?.tool===`setup_codex_step`))}catch{return!1}}";
-const REMOTE_TERMINAL_STATUS_PATTERN =
-  /function ([A-Za-z_$][\w$]*)\(\{hasInProgressOwnedWork:([A-Za-z_$][\w$]*),isResponseInProgress:([A-Za-z_$][\w$]*),latestTurnHasSystemError:([A-Za-z_$][\w$]*),resumeState:([A-Za-z_$][\w$]*),threadRuntimeStatus:([A-Za-z_$][\w$]*)\}\)\{return \2\?"loading":\6\?\.type==="systemError"\?"error":\6\?\.type==="active"\?"loading":"needs_resume"===\5\?"idle":\4\?"error":!0===\3\?"loading":"idle"\}/gu;
-const REMOTE_TERMINAL_STATUS_PATCHED_PATTERN =
-  /function [A-Za-z_$][\w$]*\(\{hasInProgressOwnedWork:[A-Za-z_$][\w$]*,isResponseInProgress:[A-Za-z_$][\w$]*,latestTurnHasSystemError:[A-Za-z_$][\w$]*,resumeState:[A-Za-z_$][\w$]*,threadRuntimeStatus:[A-Za-z_$][\w$]*,hasUserInputRequest:codexLinuxRemoteHasUserInputRequestPending=!0\}\)\{let codexLinuxRemoteTerminalStatusActive=/gu;
-const REMOTE_TERMINAL_STATUS_CALL_PATTERN =
-  /hasInProgressOwnedWork:[^{}]*latestTurnHasSystemError:([A-Za-z_$][\w$]*)\?\.latestTurnError!=null(?=\}\))/gu;
-const REMOTE_TERMINAL_STATUS_PATCHED_CALL_PATTERN =
-  /hasInProgressOwnedWork:[^{}]*latestTurnHasSystemError:([A-Za-z_$][\w$]*)\?\.latestTurnError!=null,hasUserInputRequest:codexLinuxRemoteHasUserInputRequest\(\1\?\.requests\)(?=\}\))/gu;
-const REMOTE_PENDING_USER_INPUT_PATTERN =
-  /("needs_resume"===[A-Za-z_$][\w$]*\?([A-Za-z_$][\w$]*)\?\.type==="active"&&\2\.activeFlags\.includes\("waitingOnApproval"\)&&\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\)\(([A-Za-z_$][\w$]*)\)\?\{blocking:!0,kind:"approval",source:[A-Za-z_$][\w$]*\([A-Za-z_$][\w$]*\)\}:\2\?\.type==="active"&&\2\.activeFlags\.includes\("waitingOnUserInput"\))(&&codexLinuxRemoteHasUserInputRequest\(\3\))?(?=\?\{autoResolution:null,blocking:!0,kind:"input",requestId:[A-Za-z_$][\w$]*,source:"userInput"\}:null:)/gu;
+// The terminal status reducer no longer receives owned work: its list-state
+// caller short-circuits owned work to "loading" around it.
+const REMOTE_TERMINAL_STATUS_PATTERN = new RegExp(
+  String.raw`function (?<fn>${DEVICE_KEY_IDENT})\(\{isResponseInProgress:(?<progress>${DEVICE_KEY_IDENT}),latestTurnHasSystemError:(?<systemError>${DEVICE_KEY_IDENT}),resumeState:(?<resume>${DEVICE_KEY_IDENT}),threadRuntimeStatus:(?<runtime>${DEVICE_KEY_IDENT})\}\)\{` +
+    String.raw`return \k<runtime>\?\.type==="systemError"\?"error":\k<runtime>\?\.type==="active"\?"loading":"needs_resume"===\k<resume>\?"idle":\k<systemError>\?"error":!0===\k<progress>\?"loading":"idle"\}`,
+  "gu",
+);
+const REMOTE_TERMINAL_STATUS_PATCHED_PATTERN = new RegExp(
+  String.raw`function ${DEVICE_KEY_IDENT}\(\{isResponseInProgress:${DEVICE_KEY_IDENT},latestTurnHasSystemError:${DEVICE_KEY_IDENT},resumeState:${DEVICE_KEY_IDENT},threadRuntimeStatus:${DEVICE_KEY_IDENT},hasUserInputRequest:codexLinuxRemoteHasUserInputRequestPending=!0\}\)\{let codexLinuxRemoteTerminalStatusActive=`,
+  "gu",
+);
+// The list-state caller reads `conversation?.latestTurnError`; the sidebar
+// caller destructures `latestTurnError` from `conversation??{}` first.
+const REMOTE_TERMINAL_STATUS_CALL_SOURCE =
+  String.raw`\(\{isResponseInProgress:[^{}]*,resumeState:[^{}]*,threadRuntimeStatus:[^{}]*,latestTurnHasSystemError:` +
+  String.raw`(?:(?<conversation>${DEVICE_KEY_IDENT})\?\.latestTurnError!=null|null!=(?<turnError>${DEVICE_KEY_IDENT}))`;
+const REMOTE_TERMINAL_STATUS_CALL_PATTERN = new RegExp(`${REMOTE_TERMINAL_STATUS_CALL_SOURCE}(?=\\}\\))`, "gu");
+const REMOTE_TERMINAL_STATUS_PATCHED_CALL_PATTERN = new RegExp(
+  `${REMOTE_TERMINAL_STATUS_CALL_SOURCE},hasUserInputRequest:codexLinuxRemoteHasUserInputRequest\\(${DEVICE_KEY_IDENT}\\?\\.requests\\)(?=\\}\\))`,
+  "gu",
+);
+const REMOTE_PENDING_USER_INPUT_PATTERN = new RegExp(
+  String.raw`(?<prefix>requests:(?<requests>${DEVICE_KEY_IDENT}),resumeState:(?<resume>${DEVICE_KEY_IDENT}),threadRuntimeStatus:(?<runtime>${DEVICE_KEY_IDENT}),userInputRequestId:${DEVICE_KEY_IDENT}\}\)\{` +
+    String.raw`(?:var ${DEVICE_KEY_IDENT};)?if\(null==\k<requests>\|\|null==\k<resume>\)return null;` +
+    String.raw`let (?<form>${DEVICE_KEY_IDENT})="mcpServerElicitation"===${DEVICE_KEY_IDENT}&&\(${DEVICE_KEY_IDENT}=${DEVICE_KEY_IDENT},${MEMBER_CALLEE}\(${DEVICE_KEY_IDENT},"formElicitation","openaiForm","legacyOpenAIForm"\)\);` +
+    String.raw`if\("needs_resume"===\k<resume>\)\{if\(\k<runtime>\?\.type!=="active"\)return null;let\{activeFlags:(?<flags>${DEVICE_KEY_IDENT})\}=\k<runtime>;` +
+    String.raw`return \k<form>&&\k<flags>\.includes\("waitingOnUserInput"\)\?(?<input>${DEVICE_KEY_IDENT})\(\):` +
+    String.raw`\k<flags>\.includes\("waitingOnApproval"\)&&${MEMBER_CALLEE}\(\k<requests>\)\?\k<form>\?\k<input>\(\):${DEVICE_KEY_IDENT}\(\):` +
+    String.raw`\k<flags>\.includes\("waitingOnUserInput"\))` +
+    String.raw`(?<patched>&&codexLinuxRemoteHasUserInputRequest\(\k<requests>\))?(?=\?\k<input>\(\):null\})`,
+  "gu",
+);
+
+// The sidebar caller names only the destructured turn error; resolve the
+// conversation it came from, or fail closed.
+function remoteTerminalStatusCallConversation(source, call) {
+  if (call.groups.conversation != null) return call.groups.conversation;
+  const window = source.slice(Math.max(0, call.index - 600), call.index);
+  const destructures = [...window.matchAll(new RegExp(
+    String.raw`\{(?:[^{}]*,)?latestTurnError:${escapeRegExp(call.groups.turnError)}\}=(?<conversation>${DEVICE_KEY_IDENT})\?\?\{\},`,
+    "gu",
+  ))];
+  return destructures.length === 1 ? destructures[0].groups.conversation : null;
+}
+
+// The input resolver must still map the user-input branch to a userInput
+// response when no MCP form elicitation is pending.
+function remotePendingUserInputResolverIsCurrent(source, match) {
+  const { form, input } = match.groups;
+  const after = source.slice(match.index, match.index + 2000);
+  return after.includes(
+    `function ${input}(){return ${form}?{autoResolution:null,blocking:!0,kind:"input",requestId:null,source:"mcp"}:{autoResolution:null,blocking:!0,kind:"input",requestId:`,
+  );
+}
 
 // A thread can keep a stale `waitingOnUserInput` runtime flag after its
 // mobile-side request was answered or dropped. Linux reports it as loading or
@@ -844,14 +891,17 @@ function applyLinuxRemoteTerminalStatusRecoveryPatch(source) {
   const patchedTerminal = [...source.matchAll(REMOTE_TERMINAL_STATUS_PATCHED_PATTERN)];
   const calls = [...source.matchAll(REMOTE_TERMINAL_STATUS_CALL_PATTERN)];
   const patchedCalls = [...source.matchAll(REMOTE_TERMINAL_STATUS_PATCHED_CALL_PATTERN)];
-  const pending = [...source.matchAll(REMOTE_PENDING_USER_INPUT_PATTERN)];
-  const pristinePending = pending.filter((match) => match[4] == null);
+  const pending = [...source.matchAll(REMOTE_PENDING_USER_INPUT_PATTERN)]
+    .filter((match) => remotePendingUserInputResolverIsCurrent(source, match));
+  const pristinePending = pending.filter((match) => match.groups.patched == null);
+  const callConversations = calls.map((call) => remoteTerminalStatusCallConversation(source, call));
   const helpers = source.split(REMOTE_USER_INPUT_REQUEST_HELPER).length - 1;
   if (terminal.length === 0 && patchedTerminal.length === 1 && calls.length === 0 &&
       patchedCalls.length === 2 && pending.length === 1 && pristinePending.length === 0 && helpers > 0) {
     return source;
   }
   if (terminal.length !== 1 || patchedTerminal.length !== 0 || calls.length !== 2 || patchedCalls.length !== 0 ||
+      callConversations.some((conversation) => conversation == null) ||
       pending.length !== 1 || pristinePending.length !== 1 || helpers !== 0 ||
       source.includes("codexLinuxRemoteTerminalStatus")) {
     console.warn(
@@ -860,26 +910,27 @@ function applyLinuxRemoteTerminalStatusRecoveryPatch(source) {
     return source;
   }
 
-  const [, fnName, ownedWorkVar, responseProgressVar, systemErrorVar, resumeStateVar, runtimeStatusVar] = terminal[0];
+  const { fn: fnName, progress: responseProgressVar, systemError: systemErrorVar, resume: resumeStateVar, runtime: runtimeStatusVar } =
+    terminal[0].groups;
   const terminalReplacement =
-    `function ${fnName}({hasInProgressOwnedWork:${ownedWorkVar},isResponseInProgress:${responseProgressVar},latestTurnHasSystemError:${systemErrorVar},resumeState:${resumeStateVar},threadRuntimeStatus:${runtimeStatusVar},hasUserInputRequest:codexLinuxRemoteHasUserInputRequestPending=!0}){` +
+    `function ${fnName}({isResponseInProgress:${responseProgressVar},latestTurnHasSystemError:${systemErrorVar},resumeState:${resumeStateVar},threadRuntimeStatus:${runtimeStatusVar},hasUserInputRequest:codexLinuxRemoteHasUserInputRequestPending=!0}){` +
     `let codexLinuxRemoteTerminalStatusActive=${runtimeStatusVar}?.type==="active",` +
     `codexLinuxRemoteTerminalStatusActiveFlags=Array.isArray(${runtimeStatusVar}?.activeFlags)?${runtimeStatusVar}.activeFlags:null,` +
     `codexLinuxRemoteTerminalStatusWaitingOnUserInput=codexLinuxRemoteTerminalStatusActiveFlags?.includes("waitingOnUserInput")===!0,` +
     `codexLinuxRemoteTerminalStatusLoading=codexLinuxRemoteTerminalStatusActive&&(${responseProgressVar}===!0||codexLinuxRemoteTerminalStatusActiveFlags==null||codexLinuxRemoteTerminalStatusActiveFlags.length>0&&(!codexLinuxRemoteTerminalStatusWaitingOnUserInput||codexLinuxRemoteHasUserInputRequestPending===!0));` +
-    `return ${ownedWorkVar}?"loading":${runtimeStatusVar}?.type==="systemError"?"error":codexLinuxRemoteTerminalStatusLoading?"loading":"needs_resume"===${resumeStateVar}?"idle":${systemErrorVar}?"error":!0===${responseProgressVar}?"loading":"idle"}`;
+    `return ${runtimeStatusVar}?.type==="systemError"?"error":codexLinuxRemoteTerminalStatusLoading?"loading":"needs_resume"===${resumeStateVar}?"idle":${systemErrorVar}?"error":!0===${responseProgressVar}?"loading":"idle"}`;
 
   const edits = [
     { index: terminal[0].index, length: terminal[0][0].length, replacement: terminalReplacement },
-    ...calls.map((call) => ({
+    ...calls.map((call, index) => ({
       index: call.index,
       length: call[0].length,
-      replacement: `${call[0]},hasUserInputRequest:codexLinuxRemoteHasUserInputRequest(${call[1]}?.requests)`,
+      replacement: `${call[0]},hasUserInputRequest:codexLinuxRemoteHasUserInputRequest(${callConversations[index]}?.requests)`,
     })),
     {
       index: pristinePending[0].index,
       length: pristinePending[0][0].length,
-      replacement: `${pristinePending[0][1]}&&codexLinuxRemoteHasUserInputRequest(${pristinePending[0][3]})`,
+      replacement: `${pristinePending[0][0]}&&codexLinuxRemoteHasUserInputRequest(${pristinePending[0].groups.requests})`,
     },
   ];
   // Every module that calls the helper declares its own copy: modules reach
@@ -914,14 +965,14 @@ function remoteControlStatusReadPattern(patched = false) {
     ? `:\\(\\k<active>\\(\\)&&\\k<setter>\\(\\k<store>,\\k<host>,\\{status:\\x60disabled\\x60,available:!1,accessRequired:!1\\}\\),void 0\\)`
     : "";
   return new RegExp(
-    String.raw`function (?<fn>${I})\((?<store>${I}),(?<host>${I}),(?<client>${I}),(?<current>${I})\)\{let (?<resolved>${I});if\(\(0,${I}\.${I}\)\(\k<host>\)\)return\(\)=>\{\}` +
+    String.raw`function (?<fn>${I})\((?<store>${I}),(?<host>${I}),(?<client>${I}),(?<current>${I})\)\{let (?<resolved>${I});if\(${MEMBER_CALLEE}\(\k<host>\)\)return\(\)=>\{\}` +
       String.raw`;let (?<abort>${I})=new AbortController,(?<active>${I})=\(\)=>!\k<abort>\.signal\.aborted&&\(\k<current>\?\.\(\)\?\?!0\),(?<initial>${I})=\k<store>\.get\((?<atom>${I}),\k<host>\)` +
       String.raw`,(?<subscription>${I})=\k<client>\.subscribe\(\{type:"notification",key:\{hostId:\k<host>\},methods:"remoteControl/status/changed",listener:\(\{params:(?<params>${I})\}\)=>\{\k<active>\(\)&&(?<setter>${I})\(\k<store>,\k<host>,\k<params>\)\}\}\)` +
       String.raw`,(?<cleanup>${I})=\(\)=>\{\k<abort>\.signal\.aborted\|\|\(\k<abort>\.abort\(\),\k<subscription>\[Symbol\.dispose\]\(\),\k<resolved>\?\.\[Symbol\.dispose\]\(\)\)\}` +
       String.raw`;return \k<subscription>\.onRpcBroken\(\k<cleanup>` +
       String.raw`\),\k<subscription>\.then\((?<ready>${I})=>\{\k<active>\(\)\?\(\k<resolved>=\k<ready>,\k<ready>\.onRpcBroken\(\k<cleanup>\)\):\k<ready>\[Symbol\.dispose\]\(\)\},\k<cleanup>\),` +
       guard +
-      String.raw`(?<read>\(0,${I}\.${I}\)\(\k<client>\.sendRequest\("remoteControl/status/read",void 0\),\k<abort>\.signal\)\.then\((?<result>${I})=>\{\k<store>\.get\(\k<atom>,\k<host>\)===\k<initial>&&\k<active>\(\)&&\k<setter>\(\k<store>,\k<host>,\k<result>\)\}\)\.catch\((?<error>${I})=>\{\k<active>\(\)&&${I}\.${I}\.error\("Failed to read remote-control status",\{safe:\{\},sensitive:\{error:\k<error>\}\}\)\}\))` +
+      String.raw`(?<read>${MEMBER_CALLEE}\(\k<client>\.sendRequest\("remoteControl/status/read",void 0\),\k<abort>\.signal\)\.then\((?<result>${I})=>\{\k<store>\.get\(\k<atom>,\k<host>\)===\k<initial>&&\k<active>\(\)&&\k<setter>\(\k<store>,\k<host>,\k<result>\)\}\)\.catch\((?<error>${I})=>\{\k<active>\(\)&&${I}\.${I}\.error\("Failed to read remote-control status",\{safe:\{\},sensitive:\{error:\k<error>\}\}\)\}\))` +
       blocked + String.raw`,\k<cleanup>\}`,
     "gu",
   );
@@ -959,7 +1010,7 @@ function applyLinuxRemoteControlStatusReadGuardPatch(source) {
       const owner = source.slice(start, end + 1);
       const listener = /listener:\(\{params:(?<params>[A-Za-z_$][\w$]*)\}\)=>\{(?<active>[A-Za-z_$][\w$]*)\(\)&&(?<setter>[A-Za-z_$][\w$]*)\((?<listenerStore>[A-Za-z_$][\w$]*),(?<listenerHost>[A-Za-z_$][\w$]*),\k<params>\)\}/u.exec(owner);
       const cleanup = /,([A-Za-z_$][\w$]*)=\(\)=>\{[\s\S]{0,300}?\};return /u.exec(owner);
-      const readStart = /\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\)\([A-Za-z_$][\w$]*\.sendRequest\("remoteControl\/status\/read",void 0\),[A-Za-z_$][\w$]*\.signal\)/u.exec(owner);
+      const readStart = /(?:\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\)|[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)\([A-Za-z_$][\w$]*\.sendRequest\("remoteControl\/status\/read",void 0\),[A-Za-z_$][\w$]*\.signal\)/u.exec(owner);
       const readEnd = cleanup == null ? -1 : owner.lastIndexOf(`,${cleanup[1]}}`);
       const readText = readStart == null || readEnd <= readStart.index ? null : owner.slice(readStart.index, readEnd);
       const read = readText == null || !readText.endsWith("})") ||
@@ -1103,9 +1154,9 @@ function remoteMobileConversationHydrationGuardPattern({ patched = false, flags 
       `"item/completed"===\\k<notification>\\.method\\)\\)`
     : `\\("turn/started"===\\k<notification>\\.method\\|\\|"turn/completed"===\\k<notification>\\.method\\)`;
   const hosts = patched
-    ? `\\(!!this\\.manager\\.isCloudHost\\|\\|!!\\(0,(?<hostNamespace>${I})\\.(?<hostPredicate>${I})\\)\\(this\\.manager\\.getHostId\\(\\)\\)\\|\\|` +
+    ? `\\(!!this\\.manager\\.isCloudHost\\|\\|!!(?<hostCallee>\\(0,${I}\\.${I}\\)|${I}\\.${I})\\(this\\.manager\\.getHostId\\(\\)\\)\\|\\|` +
       `"local"===this\\.manager\\.getHostId\\(\\)\\)`
-    : `\\(!!this\\.manager\\.isCloudHost\\|\\|!!\\(0,(?<hostNamespace>${I})\\.(?<hostPredicate>${I})\\)\\(this\\.manager\\.getHostId\\(\\)\\)\\)`;
+    : `\\(!!this\\.manager\\.isCloudHost\\|\\|!!(?<hostCallee>\\(0,${I}\\.${I}\\)|${I}\\.${I})\\(this\\.manager\\.getHostId\\(\\)\\)\\)`;
   return new RegExp(
     // Discovery already pending: upstream buffers everything except thread
     // start/status notifications; Linux keeps that branch byte-identical.
@@ -1164,13 +1215,13 @@ function applyLinuxRemoteMobileConversationHydrationPatch(source) {
   }
   if (contract.state === "patched") return source;
 
-  const { conversation, notification, pendingBranch, ignore, delivery, hostNamespace, hostPredicate } = contract.match.groups;
+  const { conversation, notification, pendingBranch, ignore, delivery, hostCallee } = contract.match.groups;
   const replacement =
     pendingBranch +
     `/*${REMOTE_MOBILE_CONVERSATION_HYDRATION_MARKER}*/` +
     `("turn/started"===${notification}.method||"turn/completed"===${notification}.method||` +
     `"local"===this.manager.getHostId()&&("item/started"===${notification}.method||"item/completed"===${notification}.method))&&` +
-    `(!!this.manager.isCloudHost||!!(0,${hostNamespace}.${hostPredicate})(this.manager.getHostId())||"local"===this.manager.getHostId())&&` +
+    `(!!this.manager.isCloudHost||!!${hostCallee}(this.manager.getHostId())||"local"===this.manager.getHostId())&&` +
     `(this.beginDiscovery(${conversation},${ignore}),this.buffer.buffer(${delivery},${ignore}))}`;
   return source.slice(0, contract.match.index) + replacement +
     source.slice(contract.match.index + contract.match[0].length);
@@ -1391,7 +1442,7 @@ module.exports = [
   {
     id: "linux-remote-terminal-status-recovery",
     phase: "webview-asset",
-    assetNeedles: ["hasInProgressOwnedWork:", "latestTurnHasSystemError:", "mcpServerElicitationKind:"],
+    assetNeedles: ["isResponseInProgress:", "latestTurnHasSystemError:", "mcpServerElicitationKind:"],
     order: 20_152,
     ciPolicy: "optional",
     missingDescription: "app-server conversation manager bundle",

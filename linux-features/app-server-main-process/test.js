@@ -84,10 +84,12 @@ test("bridge terminates the owned child", async () => {
 });
 
 test("patches the utility fork only at a unique current anchor", () => {
-  const main = 'let e=(0,h.j)("app-server-host"),t=(0,s.$Cz)("app-server-host");e.once("spawn",()=>t.info("App server utility started"));let s={"app-server-host":{entry:"app-server-host.js",serviceName:"App server host"}};function(e){let{entry:t,serviceName:r}=s[e];return i.utilityProcess.fork((0,n.join)(__dirname,t),[],{serviceName:r})}';
+  const main = 'let e=h.j("app-server-host"),t=s.qn("app-server-host");e.once("spawn",()=>t.info("App server utility started"));let s={"app-server-host":{entry:"app-server-host.js",serviceName:"App server host"}};function(e){let{entry:t,serviceName:r}=s[e];return i.utilityProcess.fork((0,n.join)(__dirname,t),[],{serviceName:r})}';
   assert.match(patchMain(main), /app-server-host.*bridge-main\.js/);
   assert.equal(patchMain(main + main), null);
-  assert.equal(patchMain(main.replace('(0,h.j)("app-server-host")', '(0,h.j)("renamed-host")')), null);
+  assert.equal(patchMain(main.replace('h.j("app-server-host")', 'h.j("renamed-host")')), null);
+  // The previous indirect-call launch form no longer exists upstream.
+  assert.equal(patchMain(main.replace('h.j("app-server-host")', '(0,h.j)("app-server-host")')), null);
   assert.equal(patchMain(main.replace('entry:"app-server-host.js"', 'entry:"renamed-host.js"')), null);
 });
 

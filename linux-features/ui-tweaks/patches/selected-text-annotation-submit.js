@@ -51,7 +51,7 @@ function occurrenceCount(source, text) {
 function shortcutContract(source) {
   const { escapeRegExp, findMatchingBrace } = helpers();
   const commandAnchor = uniqueMatch(source,
-    `\\(0,${IDENT}\\.${IDENT}\\)\\((?<command>${IDENT}),"focusPageBlockControls","newPrivatePage","copyPageLink"\\)` +
+    `(?<![\\w$.])${IDENT}\\.${IDENT}\\((?<command>${IDENT}),"focusPageBlockControls","newPrivatePage","copyPageLink"\\)` +
       `\\|\\|"clearAllUnreads"===\\k<command>(?![\\w$])`,
     "app shortcut editable-scope anchor");
   const start = source.lastIndexOf("function ", commandAnchor.index);
@@ -74,7 +74,7 @@ function shortcutContract(source) {
       `if\\(\\k<event>\\.defaultPrevented\\)return;`,
     "app shortcut keydown handler");
   const event = handler.groups.event;
-  uniqueMatch(body, `\\(0,${IDENT}\\.${IDENT}\\)\\(${escapeRegExp(command)},${escapeRegExp(event)}\\)\\)*&&\\(?` +
+  uniqueMatch(body, `(?<![\\w$.])${IDENT}\\.${IDENT}\\(${escapeRegExp(command)},${escapeRegExp(event)}\\)\\)*&&\\(?` +
     `${escapeRegExp(event)}\\.preventDefault\\(\\)`, "app command dispatch");
   uniqueMatch(body, `onKeyDown:${escapeRegExp(handler.groups.handler)}(?=[,}])`, "registered shortcut handler");
   const injection = `/*${HANDLER_MARKER}*/if(${GUARD_NAME}(${command},${event}))return;`;
@@ -187,13 +187,20 @@ function validateNativeEditor(editorChunks, cardChunks) {
     const event = escapeRegExp(keydown.groups.event);
     uniqueMatch(body, `if\\("Enter"!==${event}\\.key\\)return;`, "native annotation Enter guard");
     const keyboardSubmit = uniqueMatch(body,
-      `if\\(!${event}\\.altKey&&!${event}\\.shiftKey&&\\(${event}\\.metaKey\\|\\|${event}\\.ctrlKey\\)&&` +
+      // Upstream tests the primary modifier through its shared
+      // `e.metaKey||e.ctrlKey` helper module, e.g. `t$.L(e)`.
+      `if\\(!${event}\\.altKey&&!${event}\\.shiftKey&&(?<![\\w$.])${IDENT}\\.${IDENT}\\(${event}\\)&&` +
       `${IDENT}\\.includes\\(${event}\\.currentTarget\\)&&\\([^{};]+\\)\\)\\{` +
       `${event}\\.preventDefault\\(\\),${event}\\.stopPropagation\\(\\),${event}\\.repeat\\|\\|` +
       `(?<submit>${IDENT})\\((?<mode>${IDENT}),"keyboard"\\);return\\}`, "native annotation Ctrl+Enter path");
     const mode = escapeRegExp(keyboardSubmit.groups.mode);
+    // Ctrl+Enter uses the modified submit mode that upstream's inline
+    // resolver makes "direct" for both edited and newly created annotations.
     uniqueMatch(card.body,
-      `(?<![\\w$.])${mode}=${IDENT}&&\\(null==${IDENT}\\|\\|${IDENT}\\)&&"saved"===${IDENT}\\?"direct":"saved"`,
+      `\\{(?:${IDENT}:${IDENT},)*modifiedSubmitMode:${mode}(?:,${IDENT}:${IDENT})*\\}=function\\(\\{[^{}]*\\}\\)\\{` +
+        `[^{}]*\\{[^{}]*modifiedSubmitMode:${IDENT}&&${IDENT}\\?"direct":"saved"[^{}]*\\};` +
+        `let (?<created>${IDENT})=${IDENT}&&"saved"===${IDENT}\\?"direct":"saved";` +
+        `return\\{[^{}]*modifiedSubmitMode:\\k<created>[,}]`,
       "native annotation keyboard direct mode");
     const submit = uniqueMatch(card.body,
       `function ${escapeRegExp(keyboardSubmit.groups.submit)}\\((?<modeParam>${IDENT}),${IDENT}="button"\\)\\{`,

@@ -10,8 +10,8 @@ const API_KEY_ACCESS = "{fast:!0,ultrafast:!1}";
 // control; each copy is patched independently.
 const GATE_NEEDLES = [
   "serviceTierAccess:",
-  'authMethod==="personalAccessToken"',
-  'authMethod==="amazonBedrock"',
+  '"personalAccessToken"===',
+  '"amazonBedrock"===',
 ];
 const MODEL_NEEDLES = [
   "hasModelSupportingUltraReasoningEffort",
@@ -45,25 +45,35 @@ function spliceMatch(source, match, replacement) {
 
 // --- Speed-mode access gate -------------------------------------------------
 
+// Module-member calls appear either as `(0,m.Xy)(...)` or directly as `m.X(...)`.
+const MEMBER_CALLEE = `(?:\\(0,${JS_IDENT}\\.${JS_IDENT}\\)|${JS_IDENT}\\.${JS_IDENT})`;
+
+// The access hook classifies account-backed hosts through a module-local
+// predicate, memoizes that boolean, and resolves account entitlements only for
+// those hosts. API-key hosts share the false account value with every other
+// non-account host, so the patched memo is keyed by the auth method instead.
 function serviceTierGatePattern(patched = false) {
   const access = patched
     ? `"apikey"===\\k<auth>&&!\\k<loading>\\?\\{fast:!0,ultrafast:!1\\}:null`
     : "null";
-  const cacheAuth = patched ? "\\k<auth>" : "\\k<account>";
+  const cacheKey = patched ? "\\k<auth>" : "\\k<account>";
   return new RegExp(
-    `(?<account>${JS_IDENT})=(?<host>${JS_IDENT})\\?\\.authMethod==="chatgpt"` +
-      `\\|\\|\\k<host>\\?\\.authMethod==="personalAccessToken"` +
-      `\\|\\|\\k<host>\\?\\.authMethod==="amazonBedrock",` +
+    `function (?<predicate>${JS_IDENT})\\((?<value>${JS_IDENT})\\)\\{return"chatgpt"===\\k<value>` +
+      `\\|\\|"personalAccessToken"===\\k<value>\\|\\|"amazonBedrock"===\\k<value>\\}[\\s\\S]{0,400}?` +
+      `(?<host>${JS_IDENT})=${MEMBER_CALLEE}\\(${JS_IDENT}\\),(?<method>${JS_IDENT})=\\k<host>\\?\\.authMethod;` +
+      `(?<cache>${JS_IDENT})\\[\\d+\\]!==\\k<method>\\?\\((?<classified>${JS_IDENT})=\\k<predicate>\\(\\k<method>\\),` +
+      `[^;]{0,120};let (?<account>${JS_IDENT})=\\k<classified>,` +
       `(?<auth>${JS_IDENT})=\\k<host>\\?\\.authMethod\\?\\?null;[\\s\\S]{0,500}?` +
       `(?<loading>${JS_IDENT})=!!\\k<host>\\?\\.isLoading\\|\\|\\k<account>&&${JS_IDENT};` +
-      `(?<cache>${JS_IDENT})\\[3\\]!==(?<requirements>${JS_IDENT})\\|\\|\\k<cache>\\[4\\]!==\\k<loading>` +
-      `\\|\\|\\k<cache>\\[5\\]!==${cacheAuth}\\?` +
+      `\\k<cache>\\[(?<reqSlot>\\d+)\\]!==(?<requirements>${JS_IDENT})\\|\\|\\k<cache>\\[(?<loadSlot>\\d+)\\]!==\\k<loading>` +
+      `\\|\\|\\k<cache>\\[(?<keySlot>\\d+)\\]!==${cacheKey}\\?` +
       `\\((?<result>${JS_IDENT})=\\k<account>&&!\\k<loading>&&null!=\\k<requirements>` +
-      `\\?(?<resolver>\\(0,${JS_IDENT}\\.${JS_IDENT}\\)|${JS_IDENT})\\(\\k<requirements>\\):${access},` +
-      `\\k<cache>\\[3\\]=\\k<requirements>,\\k<cache>\\[4\\]=\\k<loading>,\\k<cache>\\[5\\]=${cacheAuth},` +
-      `\\k<cache>\\[6\\]=\\k<result>\\):\\k<result>=\\k<cache>\\[6\\];` +
-      `let (?<output>${JS_IDENT})=\\k<result>(?:,${JS_IDENT})*;return[\\s\\S]{0,160}?` +
-      `serviceTierAccess:\\k<output>,isLoading:\\k<loading>\\}`,
+      `\\?(?<resolver>${MEMBER_CALLEE}|${JS_IDENT})\\(\\k<requirements>\\):${access},` +
+      `\\k<cache>\\[\\k<reqSlot>\\]=\\k<requirements>,\\k<cache>\\[\\k<loadSlot>\\]=\\k<loading>,` +
+      `\\k<cache>\\[\\k<keySlot>\\]=${cacheKey},` +
+      `\\k<cache>\\[(?<resultSlot>\\d+)\\]=\\k<result>\\):\\k<result>=\\k<cache>\\[\\k<resultSlot>\\];` +
+      `let (?<output>${JS_IDENT})=\\k<result>(?:,${JS_IDENT})*;return[\\s\\S]{0,600}?` +
+      `serviceTierAccess:\\k<output>,isLoading:\\k<loading>(?:,retry:${JS_IDENT})?\\}`,
     "g",
   );
 }
@@ -77,42 +87,18 @@ function serviceTierGateState(source) {
 }
 
 function applyApiKeyServiceTierGatePatch(source) {
-  const currentGate = new RegExp(
-    `(?<account>${JS_IDENT})=(?<host>${JS_IDENT})\\?\\.authMethod==="chatgpt"\\|\\|\\k<host>\\?\\.authMethod==="personalAccessToken"\\|\\|\\k<host>\\?\\.authMethod==="amazonBedrock",` +
-      `(?<auth>${JS_IDENT})=\\k<host>\\?\\.authMethod\\?\\?null;[\\s\\S]{0,600}?` +
-      `(?<loading>${JS_IDENT})=!!\\k<host>\\?\\.isLoading\\|\\|\\k<account>&&${JS_IDENT};` +
-      `(?<prefix>${JS_IDENT}\\[3\\]!==${JS_IDENT}\\|\\|${JS_IDENT}\\[4\\]!==\\k<loading>\\|\\|(?<cache>${JS_IDENT})\\[5\\]!==)(?<key>\\k<account>|\\k<auth>)\\?` +
-      `\\((?<result>${JS_IDENT})=\\k<account>&&!\\k<loading>&&null!=${JS_IDENT}\\?(?<resolver>\\(0,${JS_IDENT}\\.${JS_IDENT}\\)|${JS_IDENT})\\(${JS_IDENT}\\):(?<fallback>null|"apikey"===\\k<auth>&&!\\k<loading>\\?${escapeRegExp(API_KEY_ACCESS)}:null),` +
-      `(?<updates>[\\s\\S]{0,180}?\\k<cache>\\[5\\]=)(?<stored>\\k<account>|\\k<auth>),`,
-    "g",
-  );
-  const currentMatches = [...source.matchAll(currentGate)];
-  if (currentMatches.length === 1) {
-    const match = currentMatches[0];
-    if (match.groups.key === match.groups.auth && match.groups.stored === match.groups.auth && match.groups.fallback !== "null") return source;
-    if (match.groups.key === match.groups.account && match.groups.stored === match.groups.account && match.groups.fallback === "null") {
-      let replacement = match[0]
-        .replace(`${match.groups.prefix}${match.groups.account}?`, `${match.groups.prefix}${match.groups.auth}?`)
-        .replace(":null,", `:"apikey"===${match.groups.auth}&&!${match.groups.loading}?${API_KEY_ACCESS}:null,`)
-        .replace(`${match.groups.updates}${match.groups.account},`, `${match.groups.updates}${match.groups.auth},`);
-      return spliceMatch(source, match, replacement);
-    }
-  }
   const state = serviceTierGateState(source);
   if (state.kind === "patched") return source;
   if (state.kind === "current") {
-    const { account, auth, loading, result, cache, requirements, resolver } = state.match.groups;
-    // Keep account entitlements intact. The memo is keyed by the auth method
-    // instead of the account boolean: API-key and other non-account hosts
-    // share the same false account-auth value.
+    const { account, auth, loading, result, cache, requirements, resolver, keySlot } = state.match.groups;
     let replacement = replaceOnce(
       state.match[0],
       `${result}=${account}&&!${loading}&&null!=${requirements}?${resolver}(${requirements}):null,`,
       `${result}=${account}&&!${loading}&&null!=${requirements}?${resolver}(${requirements}):` +
         `"apikey"===${auth}&&!${loading}?${API_KEY_ACCESS}:null,`,
     );
-    replacement = replacement && replaceOnce(replacement, `${cache}[5]!==${account}?`, `${cache}[5]!==${auth}?`);
-    replacement = replacement && replaceOnce(replacement, `,${cache}[5]=${account},`, `,${cache}[5]=${auth},`);
+    replacement = replacement && replaceOnce(replacement, `${cache}[${keySlot}]!==${account}?`, `${cache}[${keySlot}]!==${auth}?`);
+    replacement = replacement && replaceOnce(replacement, `,${cache}[${keySlot}]=${account},`, `,${cache}[${keySlot}]=${auth},`);
     if (replacement != null) {
       const patched = spliceMatch(source, state.match, replacement);
       if (serviceTierGateState(patched).kind === "patched") return patched;

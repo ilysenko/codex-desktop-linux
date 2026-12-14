@@ -3,7 +3,8 @@
 const { escapeRegExp, findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 
 const id = String.raw`[A-Za-z_$][\w$]*`;
-const call = String.raw`\(0,${id}\.${id}\)`;
+// Current bundles emit both indirect `(0,X.y)(…)` and direct `X.y(…)` calls.
+const call = String.raw`(?:\(0,${id}\.${id}\)|${id}\.${id})`;
 const split = new RegExp(
   String.raw`\{pinnedGroups:(?<pinned>${id}),unpinnedGroups:(?<unpinned>${id})\}=${call}\(${id},${id}\),${id}=new Set\([^;]{1,250}\),(?<excluded>${id}),${id}=(?<filter>${call})\(\{groups:\k<pinned>,hiddenTaskKeys:(?<hidden>${id}),excludedTaskKeys:\k<excluded>\}\),(?<filtered>${id})=\k<filter>\(\{groups:\k<unpinned>,hiddenTaskKeys:\k<hidden>,excludedTaskKeys:\k<excluded>\}\)`,
   "g",

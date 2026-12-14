@@ -14,13 +14,16 @@ const { STORAGE_KEY, RUNTIME, reasoningVisibilitySnapshot } = require("./runtime
 const { MESSAGE_IDS, translations, settingsContract, settingComponent, catalogPatches, patchSettingsSource, applySettingsPatch } = require("./settings.js");
 
 // Current signed rspack/SWC shapes: double-quoted strings, literal-first
-// comparisons and the transcript key as the only template literal.
+// comparisons and direct module-member calls (`ns.member(arg)`).
 const standaloneSource = 'const hidden=new Set(["reasoning","automation-update","todo-list"]),shown=new Set(["worktree-init"]),o={QY:e=>hidden.has(e.type),Lp:e=>shown.has(e.type)},classify=function(e,{dynamicToolCallRenderer:t,includeGeneratedImages:n=!1,mcpServerStatuses:r}={}){if((0,o.QY)(e))return null;if((0,o.Lp)(e))return wrap(e,"standalone");switch(e.type){case"exec":return wrap(e,"groupable");case"generated-image":return n?wrap(e,"standalone"):null}};function wrap(e,t){return{item:e,grouping:t}}';
-const persistentSource = 'function persistent({unit:e,hasFollowingFinalAnswer:t}){if("standalone"!==e.kind)return!1;let a=e.item.item;return"user-input-response"===a.type?!a.completed:"assistant-message"===a.type&&a.important?!0:"user-message"===a.type&&!t}const partition={collapsibleUnits:[],persistentUnits:[]};';
-const transcriptSource = 'const partition={collapsibleUnits:[],persistentUnits:[]};function transcript(items,n){let i=[],a=[],s=()=>{a.length&&(i.push({type:"agent-activity",items:a,collapseWhenPossible:!0}),a=[])};for(let o of items){let l="reasoning"===o.type?null:{grouping:o.grouping};if(l?.grouping==="standalone"||n?.has(o)===!0){s(),i.push({type:"activity-item",key:`transcript-activity-item-${o.id}`,item:o});continue}a.push(o)}s();return i}';
+// Current activity partition loop with its inlined persistent classifier and
+// direct module-member calls; `persistent` adapts one unit to the loop result.
+const persistentSource = 'const h={G:e=>"user-input-response"===e.type&&!e.completed,H:e=>"standalone"===e.kind&&"assistant-message"===e.item.item.type},g={Y:e=>!0===e.important},x={Q:()=>!1};function partition(e,{hasFollowingFinalAnswer:t=!1,isTurnInProgress:n=!1,keepMcpAppEntriesPersistent:a=!1,mcpServerStatuses:l,renderMcpApps:i=!1}={}){let s=[],r=[],o=[],d=[],c=null,u={keepMcpAppEntriesPersistent:a,mcpServerStatuses:l,renderMcpApps:i,isPersistentDynamicTool:x.Q},m=t?e.length:e.findLastIndex(h.H);for(let[t,a]of e.entries()){var p,f;if("standalone"===a.kind&&"worked-for"===a.item.item.type){c=a.item.item;continue}r.push(a),n&&m>=0&&t>m||"standalone"===a.kind&&(h.G(a.item.item,u)||(p=a.item.item,f=t<m,"assistant-message"===p.type?g.Y(p):"user-message"===p.type&&("pending"===p.steeringStatus||!f)))?o.push(a):s.push(a)}return{collapsibleUnits:s,expandedUnits:r,persistentUnits:o,preToggleUnits:d,workedForItem:c}}function persistent({unit:e,hasFollowingFinalAnswer:t}){return 1===partition([e],{hasFollowingFinalAnswer:t}).persistentUnits.length}';
+// The bundler can also emit the indirect `(0,ns.member)(arg)` call form.
+const indirectPersistentSource = persistentSource.replace("h.G(a.item.item,u)", "(0,h.G)(a.item.item,u)");
 const summariesSource = 'function options(client,mode){return{reasoningSummaryOverride:!0===client.getDefaultFeatureOverride("concurrent_reasoning_summaries")||mode?"detailed":null,getRequestModel:e=>e,getRequestCollaborationMode(e){return e}}}function resolve(options,config,turn){let summary="none";null!=options.reasoningSummaryOverride&&(summary=options.reasoningSummaryOverride);summary=config.model_reasoning_summary??summary;void 0!==turn.summary&&(summary=turn.summary);return summary}';
-const expandedSource = 'function reasoning(e){let{item:n,conversationId:c}=e,l=!n.completed,r=l?"":(0,formatter.k2)(n.content);let f=r,[h,g]=(0,React.useState)(!1),_=!l&&!!f;let v=n.content;let y=v,b=l?!!y:h,x=l?y:f,disclosure={expanded:h,onToggle:()=>{g(toggle)}},scroll={items:[{key:"reasoning-markdown",node:x}],autoScrollToBottom:l,viewState:"expanded"};return{visible:b,disclosure,scroll}}function toggle(e){return!e}';
-const sources = [standaloneSource, persistentSource, transcriptSource, summariesSource, expandedSource];
+const expandedSource = 'function reasoning(e){let{item:n,conversationId:c}=e,l=!n.completed,r=l?"":formatter.k2(n.content);let f=r,[h,g]=(0,React.useState)(!1),_=!l&&!!f;let v=n.content;let y=v,b=l?!!y:h,x=l?y:f,disclosure={expanded:h,onToggle:()=>{g(toggle)}},scroll={items:[{key:"reasoning-markdown",node:x}],autoScrollToBottom:l,viewState:"expanded"};return{visible:b,disclosure,scroll}}function toggle(e){return!e}';
+const sources = [standaloneSource, persistentSource, summariesSource, expandedSource];
 const preference = (enabled = true) => ({ localStorage: { getItem: () => enabled ? "1" : null } });
 
 function warnings(fn) {
@@ -47,7 +50,7 @@ test("feature stays disabled until explicitly selected", () => {
       fs.writeFileSync(featuresConfigPath, JSON.stringify({ enabled }));
       const selected = loadLinuxFeaturePatchDescriptors({ featuresConfigPath })
         .filter((d) => d.featureId === "reasoning-visibility");
-      assert.equal(selected.length, enabled.length === 0 ? 0 : 6);
+      assert.equal(selected.length, enabled.length === 0 ? 0 : 5);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -85,24 +88,22 @@ test("reasoning stays persistent after a final answer without changing other act
   }
 });
 
-test("transcript separates reasoning from surrounding tools and preserves order and identity", () => {
-  const transcript = vm.runInNewContext(patched(2) + ';transcript', preference());
-  const items = [
-    { id: 1, type: "exec", grouping: "groupable" },
-    { id: 2, type: "reasoning", completed: true },
-    { id: 3, type: "exec", grouping: "groupable" },
-    { id: 4, type: "reasoning", completed: false },
-  ];
-  const result = transcript(items);
-  assert.equal(JSON.stringify(result.map((entry) => entry.type)), JSON.stringify(["agent-activity", "activity-item", "agent-activity", "activity-item"]));
-  assert.equal(result[1].item, items[1]);
-  assert.equal(result[3].item, items[3]);
-  assert.equal(result[0].items[0], items[0]);
-  assert.equal(result[2].items[0], items[2]);
+test("persistent and expanded contracts accept the indirect call form with identical behavior", () => {
+  const unit = (item) => ({ kind: "standalone", item: { item } });
+  const direct = vm.runInNewContext(patched(1) + ';persistent', preference());
+  const indirect = vm.runInNewContext(patched(1, indirectPersistentSource) + ';persistent', preference());
+  for (const type of ["reasoning", "exec", "assistant-message", "user-message", "user-input-response"]) {
+    for (const following of [false, true]) {
+      const input = { unit: unit({ type, completed: false }), hasFollowingFinalAnswer: following };
+      assert.equal(indirect(input), direct(input), type);
+    }
+  }
+  const source = patched(3, expandedSource.replace("formatter.k2(n.content)", "(0,formatter.k2)(n.content)"));
+  assert.match(source, /\/\*community-reasoning-visibility-completed-content\*\/\(0,formatter\.k2\)\(n\.content\)/);
 });
 
 test("requests detailed summaries while explicit config and per-turn choices still win", () => {
-  const { options, resolve } = vm.runInNewContext(patched(3) + ';({options,resolve})', preference());
+  const { options, resolve } = vm.runInNewContext(patched(2) + ';({options,resolve})', preference());
   const defaults = options({ getDefaultFeatureOverride: () => false }, false);
   assert.equal(defaults.reasoningSummaryOverride, "detailed");
   assert.equal(resolve(defaults, {}, {}), "detailed");
@@ -118,7 +119,7 @@ test("reasoning starts expanded, survives completion and supports manual collaps
     state ??= initial;
     return [state, (next) => { state = typeof next === "function" ? next(state) : next; }];
   } };
-  const render = vm.runInNewContext(patched(4) + ';reasoning', { React, formatter: { k2: (text) => text.replace(/^\*\*[^\n]*?\*\*\s*/, "") }, ...preference() });
+  const render = vm.runInNewContext(patched(3) + ';reasoning', { React, formatter: { k2: (text) => text.replace(/^\*\*[^\n]*?\*\*\s*/, "") }, ...preference() });
   const item = { completed: false, content: "Available reasoning summary" };
   assert.equal(render({ item }).visible, true);
   item.completed = true;
@@ -133,7 +134,7 @@ test("reasoning starts expanded, survives completion and supports manual collaps
 });
 
 test("completed heading-only summaries remain visible and upstream behavior remains intact when disabled", () => {
-  const source = patched(4), formatter = { k2: (text) => text.replace(/^\*\*[^\n]*?\*\*\s*/, "") };
+  const source = patched(3), formatter = { k2: (text) => text.replace(/^\*\*[^\n]*?\*\*\s*/, "") };
   const render = (enabled, content) => vm.runInNewContext(source + ';reasoning', {
     React: { useState: (value) => [value, () => {}] }, formatter, ...preference(enabled),
   })({ item: { completed: true, content } });
@@ -158,31 +159,22 @@ test("all contracts tolerate fresh minified identifiers and fail closed on missi
 test("incomplete native disclosure is preserved instead of patching a neighboring state hook", () => {
   for (const source of [expandedSource.replace("autoScrollToBottom:l", "autoScrollToBottom:!1"),
     expandedSource.replace("onToggle:()=>{g(toggle)}", "onToggle:handleToggle"),
-    expandedSource.replace('(0,formatter.k2)(n.content)', '(0,formatter.k2)(other.content)')]) {
-    const result = warnings(() => descriptors[4].apply(source));
+    expandedSource.replace('formatter.k2(n.content)', 'formatter.k2(other.content)')]) {
+    const result = warnings(() => descriptors[3].apply(source));
     assert.equal(result.value, source);
     assert.equal(result.messages.length, 1);
   }
 });
 
 test("partial completed-content patch is rejected without writing", () => {
-  const source = patched(4).replace('codexLinuxReasoningVisibilityEnabled()?n.content:/*community-reasoning-visibility-completed-content*/', '');
-  const result = warnings(() => descriptors[4].apply(source));
+  const source = patched(3).replace('codexLinuxReasoningVisibilityEnabled()?n.content:/*community-reasoning-visibility-completed-content*/', '');
+  const result = warnings(() => descriptors[3].apply(source));
   assert.equal(result.value, source);
   assert.equal(result.messages.length, 1);
 });
 
-test("a marker with an inconsistent transcript item is not accepted as patched", () => {
-  const corrupted = patched(2).replace('"reasoning"===o.type||/*community-reasoning-visibility-transcript*/',
-    '"reasoning"===other.type||/*community-reasoning-visibility-transcript*/');
-  assert.notEqual(corrupted, patched(2));
-  const result = warnings(() => descriptors[2].apply(corrupted));
-  assert.equal(result.value, corrupted);
-  assert.equal(result.messages.length, 1);
-});
-
 test("content-addressed selection patches every chunk copy and reports needle-only drift", () => {
-  for (const [index, descriptor] of descriptors.slice(0, 5).entries()) {
+  for (const [index, descriptor] of descriptors.slice(0, 4).entries()) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "reasoning-assets-"));
     try {
       const assets = path.join(root, "webview/assets/async");
@@ -209,9 +201,7 @@ test("disabled preference restores upstream classification, grouping and summary
   assert.equal(classify(item), null);
   const persistent = vm.runInNewContext(patched(1) + ';persistent', preference(false));
   assert.equal(persistent({ unit: { kind: "standalone", item: { item } } }), false);
-  const project = vm.runInNewContext(patched(2) + ';transcript', preference(false));
-  assert.equal(project([item])[0].type, "agent-activity");
-  const { options } = vm.runInNewContext(patched(3) + ';({options})', preference(false));
+  const { options } = vm.runInNewContext(patched(2) + ';({options})', preference(false));
   assert.equal(options({ getDefaultFeatureOverride: () => false }, false).reasoningSummaryOverride, null);
   assert.equal(options({ getDefaultFeatureOverride: () => true }, false).reasoningSummaryOverride, "detailed");
   assert.equal(options({ getDefaultFeatureOverride: () => false }, true).reasoningSummaryOverride, "detailed");
@@ -247,16 +237,28 @@ test("invalid or inaccessible storage safely leaves the feature off", () => {
 });
 
 // Current signed shape: the General settings module factory declares React,
-// JSX, the row, switch, platform and locale hooks as factory-scope imports.
+// JSX, the row, switch, platform and locale hooks as factory-scope imports;
+// the hooks are called as direct module members (`ns.hook()`).
 function settingsFixture() {
   return 'export const __rspack_esm_id=572868;export const __rspack_esm_ids=[572868];export const __webpack_modules__={G3wX(e,t,a){a.d(t,{GeneralSettings:()=>page});' +
     'var n=a("ABep"),r=a("QosV"),m=a("zd8w"),P=a("AWNZ"),N=a("F0xz"),ed=a("ed00"),b=a("bb00"),F=a("RxZZ"),f=a("ff00");' +
-    'function menu(e){let c=(0,r.c)(15),{appName:d}=e,h=(0,b.A)(),{platform:p}=(0,ed.V)(),v=(0,F.iK)(f.U6S.macMenuBarEnabled);if("macOS"!==p)return null;' +
+    'function menu(e){let c=(0,r.c)(15),{appName:d}=e,h=b.A(),{platform:p}=ed.V(),v=F.iK(f.U6S.macMenuBarEnabled);if("macOS"!==p)return null;' +
     'let label=h.formatMessage({id:"settings.general.macMenuBar.ariaLabel"},{appName:d});let o=(0,n.jsx)(N.l,{checked:v,onChange:change,ariaLabel:label});' +
     'return(0,n.jsx)(P.ic,{entry:f.setting,description:d,control:o})}function change(){}function another(){let[e,t]=(0,m.useState)(!1)}' +
     'function page(){return(0,n.jsxs)(n.Fragment,{children:[(0,n.jsx)(menu,{appName:"ChatGPT"}),(0,n.jsx)(N.l,{}),(0,n.jsx)(menu,{appName:f.C})]})}' +
     '/*settings.general.macMenuBar.description*/},ABep(e,t,a){e.exports={}}};';
 }
+
+test("settings contract accepts the indirect hook call form with the same aliases", () => {
+  const direct = settingsContract(settingsFixture());
+  const indirect = settingsContract(settingsFixture().replace("h=b.A(),{platform:p}=ed.V(),v=F.iK(", "h=(0,b.A)(),{platform:p}=(0,ed.V)(),v=(0,F.iK)("));
+  assert.equal(direct.platformHook, "ed.V");
+  assert.equal(direct.intlHook, "b.A");
+  assert.equal(indirect.platformHook, "(0,ed.V)");
+  assert.equal(indirect.intlHook, "(0,b.A)");
+  assert.deepEqual({ ...indirect, platformHook: null, intlHook: null, ownerEnd: null, renders: null },
+    { ...direct, platformHook: null, intlHook: null, ownerEnd: null, renders: null });
+});
 
 test("settings contract rejects the retired label-based row", () => {
   assert.equal(settingsContract(settingsFixture().replace("entry:f.setting", "label:label")), null);
@@ -359,7 +361,7 @@ test("native row and all 64 locale catalogs patch idempotently while existing me
   assert.deepEqual(applySettingsPatch(root), { changed: false });
   const settings = fs.readFileSync(settingsPath, "utf8");
   assert.equal(settings.split("(0,n.jsx)(codexLinuxReasoningVisibilitySetting,{}),(0,n.jsx)(menu,{appName:").length, 3);
-  assert.match(settings, /return\(0,n\.jsx\)\(P\.ic,\{entry:f\.setting,description:d,control:o\}\)\}function codexLinuxReasoningVisibilitySetting\(\)\{let React=m,\{platform\}=\(0,ed\.V\)\(\)/);
+  assert.match(settings, /return\(0,n\.jsx\)\(P\.ic,\{entry:f\.setting,description:d,control:o\}\)\}function codexLinuxReasoningVisibilitySetting\(\)\{let React=m,\{platform\}=ed\.V\(\)/);
   await import(`data:text/javascript,${encodeURIComponent(settings)}`);
   for (const locale of locales) {
     const messages = await catalogMessages(fs.readFileSync(catalog(locale), "utf8"), locale);
@@ -419,10 +421,9 @@ test("General setting and catalogs compose idempotently with the optional tray s
 
 const signedApp = process.env.CODEX_SIGNED_EXTRACTED_APP;
 test("official signed webview contracts patch every copy once and stay valid JavaScript", { skip: !signedApp }, () => {
-  for (const descriptor of descriptors.slice(0, 5)) {
+  for (const descriptor of descriptors.slice(0, 4)) {
     const names = findWebviewAssetsContaining(signedApp, descriptor.assetNeedles);
     assert.ok(names.length >= 1, descriptor.id);
-    if (descriptor.id === "transcript") continue;
     let matched = 0;
     for (const name of names) {
       const source = fs.readFileSync(path.join(signedApp, "webview/assets", name), "utf8");

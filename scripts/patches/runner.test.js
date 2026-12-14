@@ -104,8 +104,8 @@ test("the signed baseline owns approved quit completion and shell startup", {
     "gu",
   );
   const shellStartPattern = new RegExp(
-    `(?:let|const) ${identifier}=Date\\.now\\(\\),${identifier}=\\(0,` +
-      `${identifier}\\.${identifier}\\)\\(\\),${identifier}=${identifier}=>\\{` +
+    `(?:let|const) ${identifier}=Date\\.now\\(\\),${identifier}=` +
+      `${identifier}\\.${identifier}\\(\\),${identifier}=${identifier}=>\\{` +
       `${identifier}\\("shell environment hydrated"`,
     "gu",
   );
@@ -187,7 +187,7 @@ test("the signed fork placement path no longer depends on retired sidebar rollou
 
   const storageContract = new RegExp(
     `(?<sort>${identifier})\\.safeParse\\((?<storage>${identifier})\\.storage\\.readValue\\("codex-sidebar-sort-mode-v1"\\)\\)\\.data,` +
-      `(?<preferences>${identifier})=(?<schemas>${identifier})\\.Ikc\\(\\{projectSortMode:\\k<sort>\\.optional\\(\\)\\}\\)\\.safeParse\\(\\k<storage>\\.storage\\.readValue\\("flat-project-sidebar-preferences-v1"\\)\\)\\.data`,
+      `(?<preferences>${identifier})=(?<schemas>${identifier})\\.${identifier}\\(\\{projectSortMode:\\k<sort>\\.optional\\(\\)\\}\\)\\.safeParse\\(\\k<storage>\\.storage\\.readValue\\("flat-project-sidebar-preferences-v1"\\)\\)\\.data`,
     "u",
   ).exec(body);
   assert.ok(storageContract, "Expected direct placement storage reads");

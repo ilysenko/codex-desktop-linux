@@ -51,10 +51,10 @@ const currentTraySource =
 
 const currentMainSource = currentAppInfoSource + currentRuntimeSource + currentTraySource;
 const currentWebviewSource = [
-  'let c=(0,a.RD)(l.u,()=>({queryKey:["dock-icon-previews"],queryFn:async()=>{',
-  'let e=o.appServices.appInfo.getDockIconPreviews?.();return null==e?null:(0,r.P)(e)},',
+  'let c=a.RD(l.u,()=>({queryKey:["dock-icon-previews"],queryFn:async()=>{',
+  'let e=o.appServices.appInfo.getDockIconPreviews?.();return null==e?null:r.P(e)},',
   'networkMode:"always",staleTime:d.D.INFINITE,gcTime:1/0})),',
-  'u=(0,a.un)(l.u,({get:e})=>{if("prod"===s.x1u.Agent||"macOS"!==e(n.IU))return null;',
+  'u=a.un(l.u,({get:e})=>{if("prod"===s.x1u.Agent||"macOS"!==e(n.IU))return null;',
   'let{data:t,isPending:i}=e(c);return i?void 0:t??null});',
 ].join("");
 const retiredMainSource = currentAppInfoSource + [
@@ -226,7 +226,9 @@ test("webview patch rejects missing, duplicate, mixed, and cross-owner contracts
     currentWebviewSource.replace("getDockIconPreviews?.()", "getChangedPreviews?.()"),
     currentWebviewSource.replace('"macOS"!==e(n.IU)', '"changed"!==e(n.IU)'),
     currentWebviewSource.replace("=e(c);return", "=e(otherQuery);return"),
-    currentWebviewSource.replace("u=(0,a.un)(l.u", "u=(0,other.un)(l.u"),
+    currentWebviewSource.replace("u=a.un(l.u", "u=other.un(l.u"),
+    // The previous indirect-call bundle shape is no longer current.
+    currentWebviewSource.replace("u=a.un(l.u", "u=(0,a.un)(l.u"),
     currentWebviewSource + currentWebviewSource,
     currentWebviewSource + patched,
   ];

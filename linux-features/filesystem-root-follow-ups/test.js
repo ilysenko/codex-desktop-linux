@@ -11,10 +11,10 @@ const { patchExtractedApp } = require("../../scripts/patches/runner.js");
 const { createPatchReport, enabledFeatureFailuresFromReport } = require("../../scripts/lib/patch-report.js");
 const { applyFilesystemRootFollowUpsPatch: applyPatch, descriptors } = require("./patch.js");
 
-// Current signed 26.1201.41126 amd64/arm64 composer submission status: the
+// Current signed 26.1212.21740 amd64/arm64 composer submission status: the
 // workspace guard is compiled as an inline function called with the state
 // object whose local follow-up the sibling workspace-status check reads.
-const guard = 'isMissingWorkspaceRoots:function(e){let{composerMode:t,workspaceRootsForSubmit:n,isRemoteProjectExecution:a}=e;return"cloud"!==t&&!e.workspaceRootsLoading&&("local"!==t||!e.isProjectlessConversation&&!e.isBrowserEnvironmentSelectionActive&&(!!a||null==e.followUp||e.currentLocalExecutionHostId!==h.iw))&&((0,o.wW)(n)?"local"!==t||!e.canUseProjectlessThreads:!a&&n.every(e=>"/"===e))}(e)';
+const guard = 'isMissingWorkspaceRoots:function(e){let{composerMode:t,workspaceRootsForSubmit:n,isRemoteProjectExecution:a}=e;return"cloud"!==t&&!e.workspaceRootsLoading&&("local"!==t||!e.isProjectlessConversation&&!e.isBrowserEnvironmentSelectionActive&&(!!a||null==e.followUp||e.currentLocalExecutionHostId!==h.v))&&(o.w(n)?"local"!==t||!e.canUseProjectlessThreads:!a&&n.every(e=>"/"===e))}(e)';
 const sibling = 'isWorkspaceStatusUnavailable:"local"===e.composerMode&&"unavailable"===e.localWorkspaceMaterialization&&!(e.isLocalModeOnRemoteHost&&e.followUp?.type==="local")';
 const state = `function submitState(e){return{${guard},${sibling}}}`;
 const predicate = 'function isRootless(roots){return roots.length===0||roots.length===1&&"~"===roots[0]}';
@@ -31,7 +31,7 @@ function evaluate(source, suffix = "") {
   const end = source.indexOf("n.d(t,{s:");
   const body = source.slice(source.indexOf("function submitState"), end < 0 ? source.length : end);
   return vm.runInNewContext(
-    `var o${suffix}={wW:${predicate}},h${suffix}={iw:"durable"};${body};input=>submitState(input).isMissingWorkspaceRoots`,
+    `var o${suffix}={w:${predicate}},h${suffix}={v:"durable"};${body};input=>submitState(input).isMissingWorkspaceRoots`,
   );
 }
 
@@ -92,6 +92,7 @@ test("drift, ambiguity, partial patches and alias collisions remain byte-identic
     state.replace("&&!e.workspaceRootsLoading&&", "&&e.workspaceRootsLoading&&"),
     state.replace("!a&&n.every", "a&&n.every"),
     state.replace("null==e.followUp||", ""),
+    state.replace("o.w(n)?", "(0,o.w)(n)?"),
     state.replace("}(e),", "}(other),"),
     state.replace('e.followUp?.type==="local"', 'e.followUp?.type==="cloud"'),
     state + state,

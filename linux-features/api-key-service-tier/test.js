@@ -44,7 +44,7 @@ function applyPatchTwice(patchFn, source) {
 
 // Fixtures below are the current official rspack/SWC shapes.
 function currentGateFixture() {
-  return 'function gate(e){let t,n,c,d=(0,i.c)(10),u=(0,o.Ul)(r.Dc),p=e?.hostId??u,m=(0,s.tn)(p),g=m?.authMethod==="chatgpt"||m?.authMethod==="personalAccessToken"||m?.authMethod==="amazonBedrock",h=m?.authMethod??null;d[0]!==p||d[1]!==h?(t={authMethod:h,hostId:p},d[0]=p,d[1]=h,d[2]=t):t=d[2];let{data:f,isPending:b}=(0,o._U)(l.b9,t),x=!!m?.isLoading||g&&b;d[3]!==f||d[4]!==x||d[5]!==g?(n=g&&!x&&null!=f?(0,a.W6)(f):null,d[3]=f,d[4]=x,d[5]=g,d[6]=n):n=d[6];let v=n;return d[7]!==x||d[8]!==v?(c={serviceTierAccess:v,isLoading:x},d[7]=x,d[8]=v,d[9]=c):c=d[9],c}';
+  return 'function d(e){return"chatgpt"===e||"personalAccessToken"===e||"amazonBedrock"===e}function gate(e){let t,n,c,f,m,g=(0,r.c)(19),p=l.y(o.D),h=e?.hostId??p,v=i.t(h),y=v?.authMethod;g[0]!==y?(t=d(y),g[0]=y,g[1]=t):t=g[1];let _=t,b=v?.authMethod??null;g[2]!==h||g[3]!==b?(n={authMethod:b,hostId:h},g[2]=h,g[3]=b,g[4]=n):n=g[4];let{data:w,isPending:E,isLoadingError:I,error:x,refetch:k}=l._(s.b,n),S=!!v?.isLoading||_&&E;g[5]!==w||g[6]!==S||g[7]!==_?(c=_&&!S&&null!=w?a.W(w):null,g[5]=w,g[6]=S,g[7]=_,g[8]=c):c=g[8];let C=c;return g[9]!==x||g[10]!==S||g[11]!==I||g[12]!==_||g[13]!==k?(f=_&&!S&&I&&u.k(0,x)?k:void 0,g[9]=x,g[10]=S,g[11]=I,g[12]=_,g[13]=k,g[14]=f):f=g[14],g[15]!==S||g[16]!==C||g[17]!==f?(m={serviceTierAccess:C,isLoading:S,retry:f},g[15]=S,g[16]=C,g[17]=f,g[18]=m):m=g[18],m}';
 }
 
 function currentModelFixture() {
@@ -63,10 +63,11 @@ function gateHarness(source) {
   return Function(`
     let host, requirements, pending = false, calls = 0;
     const memo = [];
-    const i = {c: () => memo}, r = {Dc: "local"}, l = {b9: {}};
-    const o = {Ul: value => value, _U: () => ({data: requirements, isPending: pending})};
-    const s = {tn: () => host};
-    const a = {W6: data => {calls++; return data.access}};
+    const r = {c: () => memo}, o = {D: "local"}, s = {b: {}};
+    const l = {y: value => value, _: () => ({data: requirements, isPending: pending, isLoadingError: false, error: null, refetch() {}})};
+    const i = {t: () => host};
+    const a = {W: data => {calls++; return data.access}};
+    const u = {k: () => false};
     ${source}
     return {gate, setHost: value => host = value, setRequirements: value => requirements = value,
       setPending: value => pending = value, calls: () => calls};
@@ -178,15 +179,23 @@ test("every patch warns and stays byte-identical when its contract disappears", 
 
 test("current service-tier access allows API-key Fast without enabling Ultrafast", () => {
   const patched = applyPatchTwice(applyApiKeyServiceTierGatePatch, currentGateFixture());
-  assert.match(patched, /\(0,a\.W6\)\(f\):"apikey"===h&&!x\?\{fast:!0,ultrafast:!1\}:null,/);
-  assert.match(patched, /d\[5\]!==h\?/);
-  assert.match(patched, /,d\[5\]=h,/);
+  assert.match(patched, /a\.W\(w\):"apikey"===b&&!S\?\{fast:!0,ultrafast:!1\}:null,/);
+  assert.match(patched, /g\[7\]!==b\?/);
+  assert.match(patched, /,g\[7\]=b,/);
   const driver = gateHarness(patched);
   driver.setHost({ authMethod: "apikey", isLoading: false });
   assert.deepEqual(driver.gate().serviceTierAccess, { fast: true, ultrafast: false });
   assert.equal(driver.calls(), 0);
   driver.setHost({ authMethod: "apikey", isLoading: true });
-  assert.deepEqual(driver.gate(), { serviceTierAccess: null, isLoading: true });
+  assert.deepEqual(driver.gate(), { serviceTierAccess: null, isLoading: true, retry: undefined });
+});
+
+test("service-tier gate accepts indirect module-member calls", () => {
+  const indirect = currentGateFixture().replace("i.t(h)", "(0,i.t)(h)").replace("a.W(w)", "(0,a.W)(w)");
+  assert.notEqual(indirect, currentGateFixture());
+  const driver = gateHarness(applyPatchTwice(applyApiKeyServiceTierGatePatch, indirect));
+  driver.setHost({ authMethod: "apikey", isLoading: false });
+  assert.deepEqual(driver.gate().serviceTierAccess, { fast: true, ultrafast: false });
 });
 
 test("current gate preserves account requirements and pending state", () => {
@@ -197,10 +206,10 @@ test("current gate preserves account requirements and pending state", () => {
     driver.setRequirements({ access });
     assert.equal(driver.gate().serviceTierAccess, access);
     driver.setPending(true);
-    assert.deepEqual(driver.gate(), { serviceTierAccess: null, isLoading: true });
+    assert.deepEqual(driver.gate(), { serviceTierAccess: null, isLoading: true, retry: undefined });
     driver.setPending(false);
     driver.setRequirements(null);
-    assert.deepEqual(driver.gate(), { serviceTierAccess: null, isLoading: false });
+    assert.deepEqual(driver.gate(), { serviceTierAccess: null, isLoading: false, retry: undefined });
   }
   assert.equal(driver.calls(), 3);
 });
@@ -220,9 +229,10 @@ test("memoized current gate recomputes access when API-key authentication change
 test("service-tier gate rejects ambiguous, partial and drifted access contracts", () => {
   const source = currentGateFixture();
   const patched = applyApiKeyServiceTierGatePatch(source);
-  const partial = patched.replace(",d[5]=h,", ",d[5]=g,");
-  const drifted = source.replace("(0,a.W6)(f)", "(0,a.W6)(f,other)");
-  for (const candidate of [source + source, patched + source, partial, drifted]) {
+  const partial = patched.replace(",g[7]=b,", ",g[7]=_,");
+  const drifted = source.replace("a.W(w)", "a.W(w,other)");
+  const inlinePredicate = source.replace("t=d(y)", "t=\"chatgpt\"===y");
+  for (const candidate of [source + source, patched + source, partial, drifted, inlinePredicate]) {
     const warnings = captureWarnings(() => {
       assert.equal(applyApiKeyServiceTierGatePatch(candidate), candidate);
     });
@@ -328,7 +338,7 @@ test("rspack chunks patch every gate copy and report a drifted owner separately"
       assert.equal(entries["api-key-service-tier-resolver"]?.status, "skipped-optional");
       assert.ok(warnings.some((warning) => warning.includes("Could not find service tier resolver")));
       for (const name of ["11.aaaa.js", "12.bbbb.js"]) {
-        assert.match(fs.readFileSync(path.join(asyncDir, name), "utf8"), /"apikey"===h&&!x\?/);
+        assert.match(fs.readFileSync(path.join(asyncDir, name), "utf8"), /"apikey"===b&&!S\?/);
       }
       assert.equal(fs.readFileSync(path.join(asyncDir, "14.dddd.js"), "utf8"), chunks["14.dddd.js"]);
     });

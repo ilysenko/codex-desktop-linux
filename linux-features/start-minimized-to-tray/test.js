@@ -24,7 +24,7 @@ const windowModeFixture = 'class MessageHandler{' + "setPrimaryWindowMode(e,t){l
 function startupFixture() {
   return windowModeFixture + `class ViewMessageHandler{hostId;windowManager;readyViews;chunkedMessageSender;appServerConnectionRegistry;globalState;constructor(e,t){this.globalState=e,this.chunkedMessageSender=t}async handleMessage(e,t){switch(t.type){case"log-message":case"ready":case"show-settings":case"view-focused":break;case"mcp-request":throw Error(\`"\${t.type}" is not implemented in Electron.\`)}}sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}}
 function eR7(){return eR5&&eR2?.isReady()===!0}
-async function startup($={isBackgroundLaunch:false}){let ek=(0,m.P)(),V=await (0,m.O)({moduleDir:__dirname}),unused=0;let quitting=!1;
+async function startup($={isBackgroundLaunch:false}){let ek=m.P(),V=await m.O({moduleDir:__dirname}),unused=0;let quitting=!1;
 let options={canHideLastWindowToTray:eR7,isRemoteHostedPIPEnabled:noop,shouldShowPrimaryWindow:()=>!$.isBackgroundLaunch};
 let ti="1"===process.env.CODEX_ELECTRON_START_IN_BACKGROUND,ts=(e,t=!0)=>{if(!t){e.showInactive(),_e.handleInitialWindowVisible();return}e.isMinimized()&&e.restore(),e.show(),_e.handleInitialWindowVisible(),e.focus()},to=e=>"startup"===e&&$.isBackgroundLaunch?"on-focus":"immediate",ty=()=>setup;(L||"linux"===process.platform)&&ty();
 tu.app.on("activate",()=>{if(!quitting){let e=U.getPrimaryWindow();null!=e&&ts(e)}});
@@ -513,7 +513,7 @@ test("main patch is idempotent, preserves aliases, and fails closed on absent/am
     source + "shouldShowPrimaryWindow:()=>!$.isBackgroundLaunch",
     source.replace("canHideLastWindowToTray", "changed"),
     source.replace("moduleDir:__dirname", "moduleDir:changed"),
-    source.replace("let ek=(0,m.P)(),", "let "),
+    source.replace("let ek=m.P(),", "let "),
     source.replace('restoreLastRoute:to("startup")', 'restoreLastRoute:to("other")'),
     source.replace("startupScreen:!0,", ""),
     source.replace(",$.onInteractiveLaunch=tF", ",$.onInteractiveLaunch=other"),
@@ -534,8 +534,8 @@ test("partial startup declarations are rejected before inserting another feature
     "codexLinuxStartMinimizedPreferences={},codexLinuxStartMinimized=!0,",
     "codexLinuxStartMinimizedRequested=!0,",
   ]) {
-    const partial = source.replace("V=await (0,m.O)({moduleDir:__dirname}),",
-      `V=await (0,m.O)({moduleDir:__dirname}),${declaration}`);
+    const partial = source.replace("V=await m.O({moduleDir:__dirname}),",
+      `V=await m.O({moduleDir:__dirname}),${declaration}`);
     const result = captureWarnings(() => applyMainPatch(partial));
     assert.equal(result.value, partial);
     assert.deepEqual(result.warnings, ["WARN: Start minimized to tray patched startup contract missing or ambiguous"]);
@@ -582,7 +582,7 @@ test("complete patched startup validates renderer replay, readiness, tray setup 
 function settingsFixture() {
   return 'export const __rspack_esm_id=572868;export const __rspack_esm_ids=[572868];export const __webpack_modules__={' +
     'G3wX(e,t,a){let s;a.d(t,{GeneralSettings:()=>aR});var n=a("ABep"),r=a("QosV"),m=a("zd8w"),x=a("oyxz"),b=a("Wf1j"),ed=a("iRMi"),F=a("RxZZ"),f=a("DBCl"),N=a("F0xz"),P=a("AWNZ");' +
-    'function aJ(e){let t,a,s,i,o,l,c=(0,r.c)(15),{appName:d}=e,h=(0,b.A)(),{platform:p}=(0,ed.V)(),m=(0,F.iK)(f.U6S.macMenuBarEnabled);if("macOS"!==p)return null;' +
+    'function aJ(e){let t,a,s,i,o,l,c=(0,r.c)(15),{appName:d}=e,h=b.A(),{platform:p}=ed.V(),m=F.iK(f.U6S.macMenuBarEnabled);if("macOS"!==p)return null;' +
     't=(0,n.jsx)(x.A,{id:"settings.general.macMenuBar.label"}),a=(0,n.jsx)(x.A,{id:"settings.general.macMenuBar.description",values:{appName:d}});let y=!1!==m;' +
     'i=h.formatMessage({id:"settings.general.macMenuBar.ariaLabel",defaultMessage:"Show {appName} in the menu bar"},{appName:d}),o=(0,n.jsx)(N.l,{checked:y,onChange:s,ariaLabel:i}),l=(0,n.jsx)(P.ic,{entry:f.setting,description:a,control:o});return l}' +
     'function a1(){let[e,t]=(0,m.useState)(!1);return e}' +

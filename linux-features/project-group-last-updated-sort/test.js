@@ -19,13 +19,16 @@ const {
 } = require("./patch.js");
 const currentProjectSource = [
   'function U(t,groups,items,O,chatRecency){let{chatSortMode:X,projectSortMode:Q}=t(f.by),',
-  '{pinnedGroups:H,unpinnedGroups:j}=(0,A.Cy)(groups,N),B=new Set(items.filter(e=>e.isPinned).map(e=>e.key)),q,',
-  'K=(0,A.N1)({groups:H,hiddenTaskKeys:B,excludedTaskKeys:q}),V=(0,A.N1)({groups:j,hiddenTaskKeys:B,excludedTaskKeys:q}),',
+  '{pinnedGroups:H,unpinnedGroups:j}=A.C(groups,N),B=new Set(items.filter(e=>e.isPinned).map(e=>e.key)),q,',
+  'K=A.N({groups:H,hiddenTaskKeys:B,excludedTaskKeys:q}),V=A.N({groups:j,hiddenTaskKeys:B,excludedTaskKeys:q}),',
   '{chatSectionThreadKeys:C,threadKeys:D}=function(e){return{chatSectionThreadKeys:[],threadKeys:[]}}({spaceProjectKeys:q,getRecencyAt:chatRecency,items:items,manualThreadIds:[],projectGroups:groups,sortMode:X}),',
   'ei=e=>(function({getRecencyAt:g,items:i,manualThreadIds:m,sortMode:s}){return"manual"===s?manual(i,m).map(e=>e.key):recent(i,g).map(e=>e.key)})({getRecencyAt:O,items:e.threadKeys.flatMap(e=>[{key:e}]),manualThreadIds:[],sortMode:Q}),',
-  'ea=V.map(e=>{let t=(0,R.vJ)(e.threadKeys,ei(e));return t===e.threadKeys?e:{...e,threadKeys:t}});',
+  'ea=V.map(e=>{let t=R.O(e.threadKeys,ei(e));return t===e.threadKeys?e:{...e,threadKeys:t}});',
   'return{projectGroups:ea,pinned:K}}',
 ].join("");
+// Older-style indirect module-member calls remain accepted.
+const indirectProjectSource = currentProjectSource.replace("=A.C(groups,N)", "=(0,A.C)(groups,N)")
+  .replace("K=A.N({", "K=(0,A.N)({").replace("V=A.N({", "V=(0,A.N)({").replace("t=R.O(", "t=(0,R.O)(");
 const chunk = (body) => "export const __rspack_esm_id=24191;export const __rspack_esm_ids=[24191];" +
   `export const __webpack_modules__={uSdb(e,t,n){${body}n.d(t,{U:()=>U})}};`;
 
@@ -93,15 +96,17 @@ test("feature is disabled until selected", () => {
   });
 });
 
-test("Last updated reorders only unpinned project groups, with stable ties", () => {
+for (const [label, source] of [["direct", currentProjectSource], ["indirect", indirectProjectSource]])
+test(`Last updated reorders only unpinned project groups, with stable ties (${label} calls)`, () => {
+  assert.notEqual(source, label === "direct" ? indirectProjectSource : currentProjectSource);
   const renderer = vm.runInNewContext(`
     const f={},N=new Set(["pinned"]);
-    const A={Cy:(groups,pins)=>({pinnedGroups:groups.filter(g=>pins.has(g.id)),unpinnedGroups:groups.filter(g=>!pins.has(g.id))}),
-      N1:({groups})=>groups};
+    const A={C:(groups,pins)=>({pinnedGroups:groups.filter(g=>pins.has(g.id)),unpinnedGroups:groups.filter(g=>!pins.has(g.id))}),
+      N:({groups})=>groups};
     const manual=items=>items;
     const recent=(items,recency)=>items.slice().sort((a,b)=>(recency(b.key)??0)-(recency(a.key)??0));
-    const R={vJ:(old,updated)=>old.every((key,index)=>key===updated[index])?old:updated};
-    ${applyPatchTwice(currentProjectSource)};U;
+    const R={O:(old,updated)=>old.every((key,index)=>key===updated[index])?old:updated};
+    ${applyPatchTwice(source)};U;
   `);
   const groups = [
     { id: "older", threadKeys: ["old", "missing"] },

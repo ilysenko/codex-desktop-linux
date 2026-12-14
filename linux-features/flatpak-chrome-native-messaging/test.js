@@ -174,7 +174,7 @@ test("Settings detector adds only the explicit Flatpak Chrome profile", () => {
   const source = "function Va({browserFamily:e,chromeConfigHome:t,homeDir:r," +
     "localAppDataDir:n,roamingAppDataDir:i,platform:s,xdgConfigHome:a}){" +
     "let o=rX.Yp[e];if(\"darwin\"===s)return[(0,en.join)(r,...o.macos.userDataDirectorySegments)];" +
-    "if(\"win32\"===s)return[n,i];if(\"linux\"===s){let n=(0,r0.E)({chromeConfigHome:" +
+    "if(\"win32\"===s)return[n,i];if(\"linux\"===s){let n=r0.E({chromeConfigHome:" +
     "\"chrome\"===e?t:void 0,homeDir:r,xdgConfigHome:a});return o.linux.installations.map(" +
     "e=>(0,en.join)(n,e.userDataDirName))}return[]}";
   const patched = applyFlatpakChromeProfileRoot(source);
@@ -215,7 +215,7 @@ test("Settings detector adds only the explicit Flatpak Chrome profile", () => {
     [...resolveProfiles({ browserFamily: "chrome", homeDir: "/home/test", platform: "linux" })],
     ["/home/test/.config/google-chrome"],
   );
-  for (const [input, count] of [["function unrelated(){}", 0], [`${source}${source}`, 2]]) {
+  for (const [input, count] of [["function unrelated(){}", 0], [source.replace("r0.E({", "(0,r0.E)({"), 0], [`${source}${source}`, 2]]) {
     const warnings = [];
     const originalWarn = console.warn;
     console.warn = (...args) => warnings.push(args.join(" "));

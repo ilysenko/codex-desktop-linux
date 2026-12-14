@@ -6,7 +6,6 @@ const {
 
 const CATALOG_PATCH_MARKER = "codexLinuxModelPickerDefaultPresets";
 const CATALOG_PRESET_OPTIONS_KEY = "codexLinuxDefaultPresetOptions";
-const SLIDER_PATCH_MARKER = "codex-linux-model-picker-default-presets-slider-minimum";
 const LOCAL_DEFAULT_PATCH_MARKER = "codex-linux-model-picker-default-presets-local-default";
 const LOCAL_COMPOSER_CONFIG_MARKER =
   "codex-linux-model-picker-default-presets-local-composer-config";
@@ -30,15 +29,6 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function identifierSpellingPattern(identifier) {
-  return [...identifier].map((character) => {
-    const hex = character.codePointAt(0).toString(16)
-      .replace(/[a-f]/gu, (digit) => `[${digit}${digit.toUpperCase()}]`);
-    const fixedHex = character.codePointAt(0).toString(16).padStart(4, "0")
-      .replace(/[a-f]/gu, (digit) => `[${digit}${digit.toUpperCase()}]`);
-    return `(?:${escapeRegExp(character)}|\\\\u${fixedHex}|\\\\u\\{0*${hex}\\})`;
-  }).join("");
-}
 const THINKING_EFFORT_TO_EFFORT = Object.freeze(
   Object.fromEntries(
     Object.entries(EFFORT_TO_THINKING_EFFORT).map(([effort, thinkingEffort]) => [
@@ -208,6 +198,12 @@ function enclosingModuleFactory(source, index) {
     if (source[cursor] === ",") cursor += 1;
   }
   return null;
+}
+
+// Index of the body brace of a section that starts with a function header.
+function functionBodyOpen(section) {
+  const header = /^function(?: [A-Za-z_$][\w$]*)?\([^)]*\)\{/.exec(section);
+  return header == null ? -1 : header[0].length - 1;
 }
 
 function uniqueFunctionWithMarkers(source, markers) {
@@ -498,15 +494,6 @@ function applyCatalogPatch(source, context = {}) {
   return patchedSource;
 }
 
-function sliderResolverSection(source) {
-  return uniqueFunctionWithMarkers(source, [
-    "powerSelectionsWithXHigh",
-    "fallbackPowerSelection",
-    "show_xhigh_in_simple_picker",
-    "canInitializePowerPicker",
-  ]);
-}
-
 // The merged picker builds its Default option from the catalog slider settings
 // alone whenever the catalog provides any; version options keep their own
 // model list. The configured presets replace the catalog slider settings, so
@@ -564,278 +551,14 @@ function upstreamDefaultSelectionAssetMatch(source, _assetName, context = {}) {
     upstreamDefaultSelectionContract(source) === "current";
 }
 
-function upstreamResetEffectSection(source) {
-  const candidates = functionSections(source).filter((section) => [
-    "fallbackPowerSelection:",
-    "isModelSettingsLoading:",
-    "onReset:",
-    "resetContextKey:",
-    "selectedPowerSelectionWithXHigh:",
-    ".useEffectEvent)(",
-  ].every((marker) => section.source.includes(marker)));
-  // The current compiled composer owns unrelated useEffectEvent callbacks and
-  // passes this full option object to the reset hook. Select the hook itself by
-  // its direct props destructure rather than treating the enclosing composer as
-  // a second copy of the contract.
-  const direct = candidates.filter((section) => upstreamResetEffectAliases(section) != null);
-  return direct.length === 1 ? direct[0] : null;
-}
-
-function upstreamResetEffectAliases(section) {
-  const properties = [
-    "fallbackPowerSelection",
-    "isModelSettingsLoading",
-    "onReset",
-    "resetContextKey",
-    "selectedPowerSelectionWithXHigh",
-  ];
-  const destructurings = [
-    ...(section?.source ?? "").matchAll(
-      new RegExp(`\\{([^{}]+)\\}=${IDENT}(?=,|;)`, "gu"),
-    ),
-  ].filter((match) =>
-    properties.every((property) =>
-      new RegExp(`(?:^|,)${property}:${IDENT}(?=,|$)`, "u").test(match[1]),
-    )
-  );
-  if (destructurings.length !== 1) return null;
-  const aliases = {};
-  for (const property of properties) {
-    const match = new RegExp(`(?:^|,)${property}:(${IDENT})(?=,|$)`, "u").exec(
-      destructurings[0][1],
-    );
-    if (match == null) return null;
-    aliases[property] = match[1];
-  }
-  return aliases;
-}
-
 function uniqueMatch(source, pattern) {
   const matches = [...source.matchAll(pattern)];
   return matches.length === 1 ? matches[0] : null;
 }
 
-function upstreamResetEffectContract(source) {
-  const section = upstreamResetEffectSection(source);
-  if (section == null) return "drifted";
-  const aliases = upstreamResetEffectAliases(section);
-  if (aliases == null) return "drifted";
-  const {
-    fallbackPowerSelection: fallback,
-    isModelSettingsLoading: loading,
-    onReset,
-    resetContextKey: resetContext,
-    selectedPowerSelectionWithXHigh: selected,
-  } = aliases;
-
-  const resolution = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=(?:${IDENT}|\\(0,${IDENT}\\.${IDENT}\\))\\(\\{[^{}]{0,1200}?canInitializePowerPicker:(${IDENT}),` +
-        `[^{}]{0,1200}?fallbackPowerSelection:${fallback},` +
-        `[^{}]{0,1200}?menuView:(${IDENT}),` +
-        `[^{}]{0,1200}?selectedPowerSelection:${selected},` +
-        `[^{}]{0,1200}?showXHighInSimplePicker:(${IDENT})[^{}]{0,1200}?\\}\\)`,
-      "gu",
-    ),
-  );
-  if (resolution == null) return "drifted";
-  const resolved = resolution[1];
-  const canInitialize = resolution[2];
-  const menuView = resolution[3];
-  const showXHigh = resolution[4];
-  const selection = uniqueMatch(
-    section.source,
-    new RegExp(`(?:let\\s+|,)(${IDENT})=${resolved}(?=,)`, "gu"),
-  )?.[1];
-  if (selection == null) return "drifted";
-  const selectedId = uniqueMatch(
-    section.source,
-    new RegExp(`(${IDENT})=${selection}\\?\\.id\\?\\?null`, "gu"),
-  )?.[1];
-  if (selectedId == null) return "drifted";
-  const resetScope = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=null==${selectedId}\\?null:\\x60\\$\\{${resetContext}\\}:` +
-        `\\$\\{${selectedId}\\}\\x60`,
-      "gu",
-    ),
-  )?.[1];
-  if (resetScope == null) return "drifted";
-  const resetCallback = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=(${IDENT})=>\\{${selection}\\?\\.id===\\2&&${onReset}\\(${selection}\\)\\}`,
-      "gu",
-    ),
-  )?.[1];
-  if (resetCallback == null) return "drifted";
-  const resetEvent = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=\\(0,${IDENT}\\.useEffectEvent\\)\\(${resetCallback}\\)`,
-      "gu",
-    ),
-  )?.[1];
-  const resetRef = uniqueMatch(
-    section.source,
-    new RegExp(`(${IDENT})=\\(0,${IDENT}\\.useRef\\)\\(null\\)`, "gu"),
-  )?.[1];
-  if (resetEvent == null || resetRef == null) return "drifted";
-
-  const effect = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=\\(\\)=>\\{if\\(!${loading}\\)\\{if\\(!(${IDENT})\\)\\{` +
-        `${resetRef}\\.current=null;return\\}` +
-        `null!=${selectedId}&&null!=${resetScope}&&` +
-        `${resetRef}\\.current!==${resetScope}&&\\(${resetRef}\\.current=${resetScope},` +
-        `${resetEvent}\\(${selectedId}\\)\\)\\}\\}`,
-      "gu",
-    ),
-  );
-  if (effect == null) return "drifted";
-  const active = effect[2];
-  const pickerReady = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=!${showXHigh}&&${canInitialize}&&([\\x60'"])simple\\2===${menuView}(?=,|;)`,
-      "gu",
-    ),
-  );
-  if (pickerReady == null || pickerReady[1] !== active) return "drifted";
-  const dependencies = uniqueMatch(
-    section.source,
-    new RegExp(
-      `(${IDENT})=\\[${selectedId},${resetScope},${active},${loading}\\]`,
-      "gu",
-    ),
-  );
-  if (dependencies == null || effect.index >= dependencies.index) return "drifted";
-  const effectRegistration = uniqueMatch(
-    section.source,
-    new RegExp(
-      `\\(0,${IDENT}\\.useEffect\\)\\(${effect[1]},${dependencies[1]}\\)`,
-      "gu",
-    ),
-  );
-  if (
-    effectRegistration == null ||
-    dependencies.index >= effectRegistration.index
-  ) {
-    return "drifted";
-  }
-  const auditedScope = section.source;
-  const activeOccurrences = [
-    ...auditedScope.matchAll(
-      new RegExp(`(?<![\\w$])${identifierSpellingPattern(active)}(?![\\w$])`, "gu"),
-    ),
-  ].map((match) => match.index);
-  const effectPredicateIndex =
-    effect.index + effect[0].indexOf(`{if(!${active})`) + "{if(!".length;
-  const dependencyIndex =
-    dependencies.index + dependencies[0].indexOf(`,${active},`) + 1;
-  const allowedActiveOccurrences = new Set([
-    pickerReady.index,
-    effectPredicateIndex,
-    dependencyIndex,
-  ]);
-  // Compiler-cache reads are allowed only when the very next token is one the
-  // signed bundle uses after them. Listing the allowed tokens (instead of the
-  // forbidden ones) rejects assignments, updates, comments, and line breaks.
-  const cacheReadSuffix = "(?=,|\\|\\|(?!=)|\\?(?![?.=]))";
-  for (const match of auditedScope.matchAll(
-    new RegExp(
-      `${IDENT}\\[\\d+\\](?:!==|=)(${escapeRegExp(active)})${cacheReadSuffix}`,
-      "gu",
-    ),
-  )) {
-    allowedActiveOccurrences.add(
-      match.index + match[0].length - active.length,
-    );
-  }
-  if (
-    pickerReady.index >= effect.index ||
-    activeOccurrences.length !== allowedActiveOccurrences.size ||
-    activeOccurrences.some((index) => !allowedActiveOccurrences.has(index))
-  ) {
-    return "drifted";
-  }
-  return "current";
-}
-
-function upstreamResetEffectAssetMatch(source, _assetName, context = {}) {
-  return normalizePresets(context).length > 0 &&
-    upstreamResetEffectContract(source) === "current";
-}
-
-function sliderPatchContract(source) {
-  const markerCount = source.split(SLIDER_PATCH_MARKER).length - 1;
-  const sliderSection = sliderResolverSection(source);
-  if (markerCount === 0) {
-    return sliderSection != null &&
-      (sliderSection.source.match(/\.length>=3/g) ?? []).length === 2
-      ? "current" : "drifted";
-  }
-  if (
-    markerCount === 1 &&
-    sliderSection != null &&
-    sliderSection.source.includes(`/*${SLIDER_PATCH_MARKER}*/`) &&
-    (sliderSection.source.match(/\.length>=codexLinuxDefaultPresetMinimum\(/g) ?? []).length === 2 &&
-    !sliderSection.source.includes(".length>=3")
-  ) {
-    return "applied";
-  }
-  return "mixed";
-}
-
-function applySliderMinimumPatch(source, context = {}) {
-  const presets = normalizePresets(context);
-  if (presets.length === 0) {
-    return source;
-  }
-  if (typeof source !== "string") {
-    warn("Asset source is not a string", "model picker Default slider minimum patch");
-    return source;
-  }
-
-  const contract = sliderPatchContract(source);
-  if (contract === "applied") {
-    return source;
-  }
-  if (contract !== "current") {
-    warn(
-      "Could not find one coherent ChatGPT model picker slider resolver contract",
-      "model picker Default slider minimum patch",
-    );
-    return source;
-  }
-
-  const sliderSection = sliderResolverSection(source);
-  const configuredIds = presets.map(
-    ({ modelSlug, thinkingEffort }) =>
-      `${modelSlug}:${THINKING_EFFORT_TO_EFFORT[thinkingEffort]}`,
-  );
-  const patchedSliderSection = sliderSection.source
-    .replace(
-      "{",
-      `{/*${SLIDER_PATCH_MARKER}*/let codexLinuxDefaultPresetIds=new Set(${JSON.stringify(
-        configuredIds,
-      )}),codexLinuxDefaultPresetMinimum=codexLinuxSelections=>codexLinuxSelections.every(codexLinuxSelection=>codexLinuxDefaultPresetIds.has(codexLinuxSelection.id))?2:3;`,
-    )
-    .replace(
-      /([A-Za-z_$][\w$]*)\.length>=3/g,
-      "$1.length>=codexLinuxDefaultPresetMinimum($1)",
-    );
-  return source.slice(0, sliderSection.start) + patchedSliderSection +
-    source.slice(sliderSection.end);
-}
-
 function localComposerResolverSection(source) {
   return uniqueFunctionWithMarkers(source, [
     "sliderModelsConfig:",
-    "removeXHigh:",
     "stripGptPrefix:",
     ".presets){",
   ]);
@@ -952,40 +675,21 @@ function localComposerRuntime(config) {
   );
 }
 
-const LOCAL_COMPOSER_FALLBACK_PATTERN =
-  /([A-Za-z_$][\w$]*)=(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(([A-Za-z_$][\w$]*),null==([A-Za-z_$][\w$]*)\?void 0:`\$\{\4\.model\}:\$\{\4\.defaultReasoningEffort\}`\)/gu;
+// The composer derives its Default fallback in one helper that both the
+// Default menu entry and the selection checks call:
+// `function tC(e=to){return eG.P(e,null==tt?void 0:\`${tt.model}:${tt.defaultReasoningEffort}\`)}`.
+// The resolver is a direct or indirect module-member call.
 const LOCAL_COMPOSER_RETURN_FALLBACK_PATTERN =
-  /return(\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))\(([A-Za-z_$][\w$]*),null==([A-Za-z_$][\w$]*)\?void 0:`\$\{\3\.model\}:\$\{\3\.defaultReasoningEffort\}`\)/gu;
+  /return ?((?:\(0,[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*\))|(?:[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*))\(([A-Za-z_$][\w$]*),null==([A-Za-z_$][\w$]*)\?void 0:`\$\{\3\.model\}:\$\{\3\.defaultReasoningEffort\}`\)/gu;
 function localComposerFallbackCount(source) {
-  return (source.match(LOCAL_COMPOSER_FALLBACK_PATTERN) ?? []).length +
-    (source.match(LOCAL_COMPOSER_RETURN_FALLBACK_PATTERN) ?? []).length;
+  return (source.match(LOCAL_COMPOSER_RETURN_FALLBACK_PATTERN) ?? []).length;
 }
 // The composer picks the slider config from one of two ChatGPT-gated sources.
 const LOCAL_COMPOSER_CONFIG_PATTERN =
   /sliderModelsConfig:([A-Za-z_$][\w$]*\?[A-Za-z_$][\w$]*:[A-Za-z_$][\w$]*)(?=[,}])/gu;
-const LOCAL_COMPOSER_SELECTION_PATTERN = new RegExp(
-  `async function(?: (?<handler>[A-Za-z_$][\\w$]*))?\\((?<model>[A-Za-z_$][\\w$]*),(?<effort>[A-Za-z_$][\\w$]*)\\)\\{` +
-    `[\\s\\S]{0,240}?let (?<normalized>[A-Za-z_$][\\w$]*)=(?<normalizer>[A-Za-z_$][\\w$]*)\\(\\k<model>\\);` +
-    `await ?\\(null==(?<delegate>[A-Za-z_$][\\w$]*)\\?(?<base>[A-Za-z_$][\\w$]*)\\(\\k<normalized>,\\k<effort>\\):` +
-    `\\k<delegate>\\.setModelAndReasoningEffort\\(\\k<normalized>,\\k<effort>\\)\\)\\}`,
-  "gu",
-);
-
+// The composer hands its Default selection to the picker exactly once.
 function localComposerSelectionCount(source) {
-  const handlers = source.match(LOCAL_COMPOSER_SELECTION_PATTERN) ?? [];
-  if (handlers.length > 0) return handlers.length;
   return (source.match(/onSelectDefault:/gu) ?? []).length;
-}
-
-function localComposerResetContext(section) {
-  const matches = [
-    ...(section?.source ?? "").matchAll(
-      /resetContextKey:JSON\.stringify\(\[([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\.cwd\]\)/gu,
-    ),
-  ];
-  if (matches.length !== 1) return null;
-  const [, conversation, hostId, cwdOwner] = matches[0];
-  return { conversation, cwdOwner, hostId };
 }
 
 function localComposerConfigContract(source) {
@@ -997,9 +701,8 @@ function localComposerConfigContract(source) {
     const fallbackMatches = localComposerFallbackCount(section.source);
     const selectionMatches = localComposerSelectionCount(section.source);
     return configMatches.length === 1 &&
-      fallbackMatches === 2 &&
-      selectionMatches === 1 &&
-      localComposerResetContext(section) != null
+      fallbackMatches === 1 &&
+      selectionMatches === 1
       ? "current"
       : "drifted";
   }
@@ -1025,30 +728,39 @@ function modelSettingsStateSection(source) {
   ]);
 }
 
+// The existing-chat next-turn handler builds one selection object and hands
+// it to the shared pending-selection writer together with its write callback:
+//   h={model:o,reasoningEffort:t,persistAsDefault:l,…},v=N.H(eO,tv,h,()=>tq(h),
+//   e||null!=h.unsentThreadSettings?"immediate":"debounced")
+// The writer module clears the optimistic selection after every write unless
+// the selection is marked (see the queued optimistic-selection patch).
 function modelSettingsOptimisticTarget(section) {
   const source = section?.source ?? "";
   const id = "[A-Za-z_$][\\w$]*";
-  const immediate = [...source.matchAll(new RegExp(
-    `function\\((?<value>${id}),(?<options>${id})\\)\\{return ` +
-      `(?<store>${id})\\.set\\((?<atom>(?<module>${id})\\.(?<atomKey>${id})),(?<target>${id}),\\k<value>\\),` +
-      `(?<writer>${id})\\(\\k<value>,\\k<options>\\)` +
-      `(?<finally>\\.finally\\(\\(\\)=>\\{(?<cleanup>\\k<store>\\.get\\(\\k<atom>,\\k<target>\\)===` +
-      `\\k<value>&&\\k<store>\\.set\\(\\k<atom>,\\k<target>,null\\))\\}\\))\\}`,
+  const call = `(?:\\(0,${id}\\.${id}\\)|${id}\\.${id})`;
+  const selections = [...source.matchAll(new RegExp(
+    `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),persistAsDefault:(?<persist>${id})` +
+      `(?<patched>,codexLinuxKeepOptimisticSelection:[^{}]{1,300}?/\\*${escapeRegExp(EXISTING_CHAT_OPTIMISTIC_MARKER)}\\*/)?` +
+      `,onThreadModelApplied:`,
     "gu",
   ))];
-  if (immediate.length !== 1) return null;
-  const { groups: { writer, target, store, module, atomKey } } = immediate[0];
-  const selection = [...source.matchAll(new RegExp(
-    `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),` +
-      `onThreadModelApplied:[^{};]+,` +
-      `serviceTier:[^{};]+,persistAsDefault:(?<persist>${id})\\}(?<route>,${id}=[^;{}]{1,250}` +
-      `:\\(0,${escapeRegExp(module)}\\.(?<enqueue>${id})\\)\\(${escapeRegExp(store)},${escapeRegExp(target)},\\k<selection>,` +
-      `\\(\\)=>${escapeRegExp(writer)}\\(\\k<selection>\\)\\);)`,
-    "gu",
-  ))];
-  return selection.length === 1 && selection[0].groups.enqueue !== atomKey
-    ? { immediate: immediate[0], selection: selection[0] }
-    : null;
+  if (selections.length !== 1) return null;
+  const selection = selections[0];
+  const open = selection.index + selection.groups.selection.length + 1;
+  const close = matchingCurlyBrace(source, open);
+  if (close < 0) return null;
+  const { selection: name } = selection.groups;
+  const route = new RegExp(
+    `^,(?<result>${id})=${call}\\((?<store>${id}),(?<target>${id}),${escapeRegExp(name)},` +
+      `\\(\\)=>(?<writer>${id})\\(${escapeRegExp(name)}\\),[^;{}]{1,200}?"immediate":"debounced"\\)`,
+    "u",
+  ).exec(source.slice(close + 1));
+  if (route == null) return null;
+  // The memo helper anchors on the full selection statement.
+  const statement = source.slice(selection.index, close + 1 + route[0].length);
+  return {
+    selection: Object.assign([statement], { index: selection.index, groups: { ...selection.groups, ...route.groups } }),
+  };
 }
 
 // This compiler memo array is local to the hook and sized by its useMemoCache
@@ -1063,7 +775,7 @@ function selectionMemoTarget(section, selection, auth, patched = false) {
     ? source.slice(firstStatementEnd + 1, source.indexOf(";", firstStatementEnd + 1))
     : source.slice(bodyStart, firstStatementEnd);
   const caches = [...declarations.matchAll(new RegExp(
-    `(?<cache>${id})=\\(0,${id}\\.c\\)\\((?<size>\\d+)\\)`, "g",
+    `(?<cache>${id})=(?:\\(0,${id}\\.c\\)|${id}\\.c)\\((?<size>\\d+)\\)`, "g",
   ))];
   if (caches.length !== 1) return null;
   const { cache, size } = caches[0].groups;
@@ -1108,54 +820,55 @@ function selectionMemoTarget(section, selection, auth, patched = false) {
 
 const QUEUED_CLEANUP_MARKER = "/*codex-linux-model-picker-default-presets-queued-optimistic-cleanup*/";
 
-// Bind the queued writer to the same module's pending selection atom and
-// dispatcher. Rspack's exported keys are arbitrary, but its wrapper passes
-// all four enqueue arguments through to the scoped job.
+// Every next-turn settings write, immediate or debounced, runs through one
+// scoped writer in the pending-selection module:
+//   async function a({selection:e,result:n,target:r,write:l}){…;t.set(i,r,e);
+//   try{return await l()}finally{t.get(i,r)===e&&t.set(i,r,null),
+//   t.get(o,r)===e&&t.set(o,r,null)}}
+// `i` tracks the in-flight write; `o` is the optimistic selection that the
+// dispatcher (`t.set(o,e.target,e.selection)`) publishes to the composer.
+// The patch keeps only `o` after a successful write of a marked selection.
+function queuedOptimisticWriterPattern(patched) {
+  const id = "[A-Za-z_$][\\w$]*";
+  const body = patched
+    ? `let codexLinuxWritten=!1;try\\{return codexLinuxWritten=await \\k<write>\\(\\)\\}finally\\{`
+    : `try\\{return await \\k<write>\\(\\)\\}finally\\{`;
+  const guard = patched
+    ? `\\(codexLinuxWritten!==!0\\|\\|\\k<sel>\\?\\.codexLinuxKeepOptimisticSelection!==!0\\)&&`
+    : "";
+  const marker = patched ? escapeRegExp(QUEUED_CLEANUP_MARKER) : "";
+  return new RegExp(
+    `async function (?<writer>${id})\\(\\{selection:(?<sel>${id}),result:${id},target:(?<target>${id}),write:(?<write>${id})\\}\\)\\{` +
+      `[^{};]{0,300}?(?<store>${id})\\.set\\((?<active>${id}),\\k<target>,\\k<sel>\\);(?<body>${body})` +
+      `\\k<store>\\.get\\(\\k<active>,\\k<target>\\)===\\k<sel>&&\\k<store>\\.set\\(\\k<active>,\\k<target>,null\\),` +
+      `${guard}(?<cleanup>\\k<store>\\.get\\((?<pending>${id}),\\k<target>\\)===\\k<sel>&&\\k<store>\\.set\\(\\k<pending>,\\k<target>,null\\))${marker}\\}\\}`,
+    "gu",
+  );
+}
+
+// Bind the writer to its own rspack module: the same scoped store publishes the
+// optimistic selection atom through the dispatcher, and the module exports the
+// immediate/debounced enqueue wrapper.
 function ownsQueuedOptimisticCleanup(source, match) {
   const id = "[A-Za-z_$][\\w$]*";
-  const { active, pending, store, scope } = match.groups;
+  const { active, pending, store } = match.groups;
   if (active === pending) return false;
-  const owner = new RegExp(
-    `\\.d\\(${id},\\{\\},\\{(?<atomExport>${id}):${escapeRegExp(pending)},(?<queueExport>${id}):` +
-      `function\\((?<storeArg>${id}),(?<targetArg>${id}),(?<selectionArg>${id}),(?<writeArg>${id})\\)\\{` +
-      `return new Promise\\((?<resolve>${id})=>\\{\\k<storeArg>\\.get\\((?<dispatcher>${id}),` +
-      `JSON\\.stringify\\(\\k<targetArg>\\)\\)\\(\\{resolve:\\k<resolve>,selection:\\k<selectionArg>,` +
-      `target:\\k<targetArg>,write:\\k<writeArg>\\}\\)\\}\\)\\}`,
-    "g",
+  const factory = enclosingModuleFactory(source, match.index);
+  if (factory == null || factory.end < match.index + match[0].length) return false;
+  const publish = new RegExp(
+    `(?<![\\w$.])${escapeRegExp(store)}\\.set\\(${escapeRegExp(pending)},(${id})\\.target,\\1\\.selection\\)`,
+    "gu",
   );
-  const matchEnd = match.index + match[0].length;
-  const exports = [...source.slice(matchEnd).matchAll(owner)];
-  if (exports.length !== 1 || exports[0].groups.atomExport === exports[0].groups.queueExport) return false;
-  const { dispatcher } = exports[0].groups;
-  const factory = new RegExp(
-    `${escapeRegExp(dispatcher)}=\\(0,${id}\\.${id}\\)\\(${id}\\.${id},\\(${id},\\{scope:${escapeRegExp(scope)}\\}\\)=>\\{`,
-    "g",
+  const wrapper = new RegExp(
+    `\\(\\{result:${id},selection:${id},target:${id},write:${id}\\},"immediate"===${id}\\)`,
+    "gu",
   );
-  const factories = [...source.slice(0, match.index).matchAll(factory)];
-  if (factories.length !== 1 || scope === store) return false;
-  const opens = factories[0].index + factories[0][0].length - 1;
-  const closes = matchingCurlyBrace(source, opens);
-  // Do not pair a cleanup with a coincidentally similar dispatcher or
-  // exports from another Rspack module in the same asset.
-  return closes >= matchEnd &&
-    new RegExp(`^\\);${id}$`).test(source.slice(closes + 1, matchEnd + exports[0].index));
+  return (factory.source.match(publish) ?? []).length === 1 &&
+    (factory.source.match(wrapper) ?? []).length === 1;
 }
 
 function queuedOptimisticCleanup(source, patched = false) {
-  const id = "[A-Za-z_$][\\w$]*";
-  const guard = patched
-    ? "\\(\\k<succeeded>!==!0\\|\\|\\k<item>\\.selection\\.codexLinuxKeepOptimisticSelection!==!0\\)&&"
-    : "";
-  const marker = patched ? QUEUED_CLEANUP_MARKER.replace(/[/*]/g, "\\$&") : "";
-  const matches = [...source.matchAll(new RegExp(
-    `let (?<succeeded>${id})=!1;try\\{\\k<succeeded>=await (?<job>${id})\\.write\\(\\)\\}catch\\{\\}` +
-      `(?<store>${id})=(?<scope>${id}),(?<item>${id})=\\k<job>,` +
-      `\\k<store>\\.get\\((?<active>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
-      `\\(\\k<store>\\.resolve\\(\\k<active>,\\k<item>\\.target\\)\\.set\\(null\\),` +
-      `${guard}(?<cleanup>\\k<store>\\.get\\((?<pending>${id}),\\k<item>\\.target\\)===\\k<item>\\.selection&&` +
-      `\\k<store>\\.resolve\\(\\k<pending>,\\k<item>\\.target\\)\\.set\\(null\\))${marker}\\),\\k<job>\\.resolve\\(\\k<succeeded>\\)`,
-    "gu",
-  ))];
+  const matches = [...source.matchAll(queuedOptimisticWriterPattern(patched))];
   return matches.length === 1 && ownsQueuedOptimisticCleanup(source, matches[0]) ? matches[0] : null;
 }
 
@@ -1169,27 +882,40 @@ function applyQueuedOptimisticCleanupPatch(source, context = {}) {
       "model picker Default queued selection patch");
     return source;
   }
-  const { succeeded, item, cleanup } = match.groups;
-  return source.slice(0, match.index) + match[0].replace(cleanup,
-    `(${succeeded}!==!0||${item}.selection.codexLinuxKeepOptimisticSelection!==!0)&&${cleanup}${QUEUED_CLEANUP_MARKER}`,
-  ) + source.slice(match.index + match[0].length);
+  const { sel, body, cleanup } = match.groups;
+  const replaced = match[0]
+    .replace(body, `let codexLinuxWritten=!1;${body.replace("return await", "return codexLinuxWritten=await")}`)
+    .replace(cleanup,
+      `(codexLinuxWritten!==!0||${sel}?.codexLinuxKeepOptimisticSelection!==!0)&&${cleanup}${QUEUED_CLEANUP_MARKER}`);
+  return source.slice(0, match.index) + replaced + source.slice(match.index + match[0].length);
 }
 
-// The hook reads the host auth method once (`ez=(0,h.tn)(eV)?.authMethod??null`)
-// and derives the ChatGPT flag from it (`te="chatgpt"===ez`).
+// The hook reads the host auth method once, either directly
+// (`ez=(0,h.tn)(eV)?.authMethod??null`) or through the host auth state
+// (`eZ=v.t(eQ),eX=eZ?.authMethod??null`), and derives the ChatGPT flag from it
+// (`to="chatgpt"===eX`).
 function chatGptAuthVariable(section) {
   const source = section?.source ?? "";
+  const id = "[A-Za-z_$][\\w$]*";
+  const call = `(?:\\(0,${id}\\.${id}\\)|${id}\\.${id})`;
   const matches = [
     ...source.matchAll(/([A-Za-z_$][\w$]*)="chatgpt"===([A-Za-z_$][\w$]*)(?=[,;])/gu),
   ];
   if (matches.length !== 1) return null;
   const authMethod = escapeRegExp(matches[0][2]);
-  const owners = source.match(new RegExp(
-    `(?:[,;]|let )${authMethod}=\\(0,[A-Za-z_$][\\w$]*\\.[A-Za-z_$][\\w$]*\\)\\([A-Za-z_$][\\w$]*\\)` +
-      `\\?\\.authMethod\\?\\?null[,;]`,
+  const owners = [...source.matchAll(new RegExp(
+    `(?:[,;]|let )${authMethod}=(?:${call}\\(${id}\\)|(?<state>${id}))\\?\\.authMethod\\?\\?null[,;]`,
     "gu",
-  )) ?? [];
-  return owners.length === 1 ? matches[0][1] : null;
+  ))];
+  if (owners.length !== 1) return null;
+  const state = owners[0].groups.state;
+  if (state != null) {
+    const states = source.match(new RegExp(
+      `(?:[,;]|let )${escapeRegExp(state)}=${call}\\(${id}\\)[,;]`, "gu",
+    )) ?? [];
+    if (states.length !== 1) return null;
+  }
+  return matches[0][1];
 }
 
 function existingChatPresetRuntime(presets) {
@@ -1198,19 +924,23 @@ function existingChatPresetRuntime(presets) {
     ids.add(`${modelSlug}:${THINKING_EFFORT_TO_EFFORT[thinkingEffort]}`);
     ids.add(`${modelSlug}:${thinkingEffort}`);
   }
-  return `const ${EXISTING_CHAT_PRESET_IDS_KEY}=new Set(${JSON.stringify([...ids])});`;
+  return `${existingChatPresetRuntime.prefix}${JSON.stringify([...ids])});`;
+}
+existingChatPresetRuntime.prefix = `const ${EXISTING_CHAT_PRESET_IDS_KEY}=new Set(`;
+
+function existingChatSelectionMarker(auth, groups) {
+  return `,codexLinuxKeepOptimisticSelection:${auth}&&${groups.target}[0]==="conversation"&&` +
+    `${EXISTING_CHAT_PRESET_IDS_KEY}.has(${groups.model}+":"+${groups.effort})/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/`;
 }
 
 function existingChatPatchedMemoIsCoherent(section) {
   const auth = chatGptAuthVariable(section);
-  if (auth == null) return false;
-  const id = "[A-Za-z_$][\\w$]*";
-  const selections = [...section.source.matchAll(new RegExp(
-    `persistAsDefault:${id},codexLinuxKeepOptimisticSelection:${escapeRegExp(auth)}&&` +
-      `${id}\\[0\\]==="conversation"&&${EXISTING_CHAT_PRESET_IDS_KEY}\\.has\\(${id}\\+":\\"\\+${id}\\)` +
-      `/\\*${EXISTING_CHAT_OPTIMISTIC_MARKER}\\*/\\}`, "g",
-  ))];
-  return selections.length === 1 && selectionMemoTarget(section, selections[0], auth, true) != null;
+  const target = modelSettingsOptimisticTarget(section);
+  if (auth == null || target == null) return false;
+  const { groups } = target.selection;
+  return groups.patched === existingChatSelectionMarker(auth, groups) &&
+    section.source.startsWith(`{${existingChatPresetRuntime.prefix}`, section.source.indexOf("{")) &&
+    selectionMemoTarget(section, target.selection, auth, true) != null;
 }
 
 function existingChatOptimisticContract(source) {
@@ -1221,15 +951,15 @@ function existingChatOptimisticContract(source) {
     if (modelState == null) return "drifted";
     const target = modelSettingsOptimisticTarget(modelState);
     const auth = chatGptAuthVariable(modelState);
-    return target != null && auth != null && selectionMemoTarget(modelState, target.selection, auth) != null
+    return target != null && target.selection.groups.patched == null && auth != null &&
+      selectionMemoTarget(modelState, target.selection, auth) != null
       ? "current"
       : "drifted";
   }
   if (
-    markerCount === 2 &&
+    markerCount === 1 &&
     presetIdsCount === 2 &&
     modelState != null &&
-    modelState.source.includes(".codexLinuxKeepOptimisticSelection!==!0)&&") &&
     existingChatPatchedMemoIsCoherent(modelState)
   ) {
     return "applied";
@@ -1253,29 +983,18 @@ function applyExistingChatOptimisticPatch(source, context = {}) {
   const modelState = modelSettingsStateSection(source);
   const optimisticTarget = modelSettingsOptimisticTarget(modelState);
   const chatGptAuth = chatGptAuthVariable(modelState);
-  if (optimisticTarget == null || chatGptAuth == null) {
-    return source;
-  }
-
   const memo = selectionMemoTarget(modelState, optimisticTarget.selection, chatGptAuth);
-  const { groups: writer } = optimisticTarget.immediate;
   const { groups: selection } = optimisticTarget.selection;
+  const statement = optimisticTarget.selection[0];
+  const persist = `persistAsDefault:${selection.persist}`;
   let patchedModelState = modelState.source.replace(
-    optimisticTarget.immediate[0],
-    optimisticTarget.immediate[0].replace(writer.finally,
-      `.then(codexLinuxWritten=>{(codexLinuxWritten!==!0||${writer.value}.codexLinuxKeepOptimisticSelection!==!0)&&${writer.cleanup};return codexLinuxWritten},codexLinuxWriteError=>{${writer.cleanup};throw codexLinuxWriteError})/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/`,
-    ),
-  ).replace(
-    optimisticTarget.selection[0],
-    optimisticTarget.selection[0].replace(
-      `persistAsDefault:${selection.persist}}`,
-      `persistAsDefault:${selection.persist},codexLinuxKeepOptimisticSelection:${chatGptAuth}&&${writer.target}[0]==="conversation"&&${EXISTING_CHAT_PRESET_IDS_KEY}.has(${selection.model}+":"+${selection.effort})/*${EXISTING_CHAT_OPTIMISTIC_MARKER}*/}`,
-    ),
+    statement,
+    () => statement.replace(persist, () => `${persist}${existingChatSelectionMarker(chatGptAuth, selection)}`),
   );
-  patchedModelState = patchedModelState.replace(memo.initializer, memo.adjustedInitializer)
-    .replace(memo.checks, memo.checkedAuth)
-    .replace(memo.values, memo.storedAuth);
-  patchedModelState = patchedModelState.replace("{", `{${existingChatPresetRuntime(presets)}`);
+  patchedModelState = patchedModelState.replace(memo.initializer, () => memo.adjustedInitializer)
+    .replace(memo.checks, () => memo.checkedAuth)
+    .replace(memo.values, () => memo.storedAuth);
+  patchedModelState = patchedModelState.replace("{", () => `{${existingChatPresetRuntime(presets)}`);
   const patchedSource =
     source.slice(0, modelState.start) +
     patchedModelState +
@@ -1307,13 +1026,7 @@ function applyLocalComposerConfigPatch(source, context = {}) {
   const configMatch = configMatches.length === 1 ? configMatches[0] : null;
   const fallbackMatches = localComposerFallbackCount(section.source);
   const selectionMatches = localComposerSelectionCount(section.source);
-  const resetContext = localComposerResetContext(section);
-  if (
-    configMatch == null ||
-    fallbackMatches !== 2 ||
-    selectionMatches !== 1 ||
-    resetContext == null
-  ) {
+  if (configMatch == null || fallbackMatches !== 1 || selectionMatches !== 1) {
     return source;
   }
   const configExpression = `(${configMatch[1]})`;
@@ -1323,23 +1036,18 @@ function applyLocalComposerConfigPatch(source, context = {}) {
       `sliderModelsConfig:${configExpression}==null?${configExpression}:codexLinuxLocalDefaultPresetConfig`,
   );
   patchedSection = patchedSection.replace(
-    LOCAL_COMPOSER_FALLBACK_PATTERN,
-    (_match, result, resolver, selections, upstreamDefault) =>
-      `${result}=${resolver}(${selections},codexLinuxLocalDefaultPresetFallback(` +
-      `${configExpression}!=null,${selections},null==${upstreamDefault}?void 0:` +
-      `\`\${${upstreamDefault}.model}:\${${upstreamDefault}.defaultReasoningEffort}\`))`,
-  );
-  patchedSection = patchedSection.replace(
     LOCAL_COMPOSER_RETURN_FALLBACK_PATTERN,
     (_match, resolver, selections, upstreamDefault) =>
-      `return${resolver}(${selections},codexLinuxLocalDefaultPresetFallback(` +
+      `return ${resolver}(${selections},codexLinuxLocalDefaultPresetFallback(` +
       `${configExpression}!=null,${selections},null==${upstreamDefault}?void 0:` +
       `\`\${${upstreamDefault}.model}:\${${upstreamDefault}.defaultReasoningEffort}\`))`,
   );
-  patchedSection = patchedSection.replace(
-    "{",
-    `{${localComposerRuntime(localComposerConfig(presets))}`,
-  );
+  // The composer destructures its props in the parameter list, so the runtime
+  // goes after the body brace rather than the first brace of the section.
+  const bodyOpen = functionBodyOpen(patchedSection);
+  if (bodyOpen < 0) return source;
+  patchedSection = patchedSection.slice(0, bodyOpen + 1) +
+    localComposerRuntime(localComposerConfig(presets)) + patchedSection.slice(bodyOpen + 1);
   const patchedSource =
     source.slice(0, section.start) +
     patchedSection +
@@ -1358,11 +1066,6 @@ function catalogAssetMatch(source) {
   return catalogPatchContract(source) !== "drifted";
 }
 
-function sliderAssetMatch(source, _assetName, context = {}) {
-  const presets = normalizePresets(context);
-  return presets.length > 0 && sliderPatchContract(source) !== "drifted";
-}
-
 const descriptors = [
   {
     id: "model-picker-default-presets-upstream-default-selection",
@@ -1374,18 +1077,6 @@ const descriptors = [
     assetMatch: upstreamDefaultSelectionAssetMatch,
     missingDescription: "upstream merged model picker Default-selection bundle",
     skipDescription: "model picker upstream Default-selection compatibility audit",
-    apply: (source) => source,
-  },
-  {
-    id: "model-picker-default-presets-upstream-reset-effect",
-    phase: "webview-asset",
-    order: 20_797.5,
-    ciPolicy: "optional",
-    assetNeedles: ["resetContextKey:", "selectedPowerSelectionWithXHigh:", "fallbackPowerSelection:", "onReset:"],
-    enabled: (context = {}) => normalizePresets(context).length > 0,
-    assetMatch: upstreamResetEffectAssetMatch,
-    missingDescription: "upstream model picker reset-effect bundle",
-    skipDescription: "model picker upstream reset-effect compatibility audit",
     apply: (source) => source,
   },
   {
@@ -1404,23 +1095,11 @@ const descriptors = [
     apply: applyCatalogPatch,
   },
   {
-    id: "model-picker-default-presets-slider-minimum",
-    phase: "webview-asset",
-    order: 20_799,
-    ciPolicy: "optional",
-    assetNeedles: ["show_xhigh_in_simple_picker", "powerSelectionsWithXHigh"],
-    enabled: (context = {}) => normalizePresets(context).length > 0,
-    assetMatch: sliderAssetMatch,
-    missingDescription: "ChatGPT model picker slider resolver bundle",
-    skipDescription: "model picker Default slider minimum patch",
-    apply: applySliderMinimumPatch,
-  },
-  {
     id: "model-picker-default-presets-local-composer-resolver",
     phase: "webview-asset",
     order: 20_800,
     ciPolicy: "optional",
-    assetNeedles: ["removeXHigh:", "sliderModelsConfig:", "stripGptPrefix:"],
+    assetNeedles: ["sliderModelsConfig:", "stripGptPrefix:", ".presets){", "powerSettingIndex:"],
     enabled: (context = {}) => normalizePresets(context).length > 0,
     // rspack inlines the resolver module into every composer surface chunk;
     // each copy is patched and any drifted copy warns.
@@ -1448,7 +1127,7 @@ const descriptors = [
     phase: "webview-asset",
     order: 20_801,
     ciPolicy: "optional",
-    assetNeedles: ["({resolve:", ",selection:", ",target:", ",write:", ".selection&&", ".target).set(null)", ".write()", ".resolve("],
+    assetNeedles: ["speedChange?.resolve(", ",result:", ",target:", ",write:", "finally{", '"immediate"==='],
     enabled: (context = {}) => normalizePresets(context).length > 0,
     missingDescription: "queued optimistic model settings writer",
     skipDescription: "model picker Default queued selection patch",
@@ -1482,12 +1161,10 @@ module.exports = {
   LOCAL_COMPOSER_RESOLVER_MARKER,
   LOCAL_DEFAULT_PATCH_MARKER,
   THINKING_EFFORT_TO_EFFORT,
-  SLIDER_PATCH_MARKER,
   applyCatalogPatch,
   applyExistingChatOptimisticPatch,
   applyLocalComposerConfigPatch,
   applyLocalComposerResolverPatch,
-  applySliderMinimumPatch,
   catalogAssetMatch,
   catalogPatchContract,
   codexLinuxModelPickerDefaultPresets,
@@ -1497,10 +1174,6 @@ module.exports = {
   localComposerConfig,
   localComposerConfigContract,
   localComposerResolverContract,
-  sliderAssetMatch,
-  sliderPatchContract,
   upstreamDefaultSelectionAssetMatch,
   upstreamDefaultSelectionContract,
-  upstreamResetEffectAssetMatch,
-  upstreamResetEffectContract,
 };

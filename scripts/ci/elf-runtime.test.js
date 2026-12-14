@@ -460,7 +460,7 @@ test("post-fix audit enforces the Nix interpreter and runtime search path", () =
     );
     writeFixture(
       root,
-      "resources/cua_node/lib/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.8.18.7",
+      "resources/cua_node/lib/node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.8.18.8",
       dynamicElf({ interpreter: null, runpath: "$ORIGIN/" }),
     );
     assert.doesNotThrow(() =>

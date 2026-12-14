@@ -182,18 +182,19 @@ function navigationLabelModule(id = "Y6nA", define = "a") {
 }
 
 // Section titles: a small override map, otherwise the navigation label for
-// the slug (signed stable 26.1209.21633 shape).
-function sectionTitleModule(id = "QyE3", jsx = "i", label = "u") {
+// the slug (signed stable 26.1212.21740 shape; one copy keeps the indirect
+// `(0,m.A)(...)` call form that other official chunks still emit).
+function sectionTitleModule(id = "QyE3", jsx = "i", label = "u", indirect = false) {
   return `${id}(e,t,n){var ${jsx}=n("ABep"),${label}=n("Y6nA");` +
     'let g={"usage-code-review":{id:"settings.section.codeReview",defaultMessage:"Code review"},worktrees:{id:"settings.section.worktrees.v2",defaultMessage:"Worktrees"}};' +
-    `function s(e){let t,{slug:r}=e;return t=g[r]??(0,${label}.A)(r),(0,${jsx}.jsx)("message",{...t})}n.d(t,{A:()=>s})}`;
+    `function s(e){let t,{slug:r}=e;return t=g[r]??${indirect ? `(0,${label}.A)` : `${label}.A`}(r),(0,${jsx}.jsx)("message",{...t})}n.d(t,{A:()=>s})}`;
 }
 
 function routeModule(id = "n74t") {
-  return `${id}(e,t,n){var a=n("XyTt"),i=n("v4LA");let l=(0,i.e)(async()=>(await Promise.all([n.e(107421),n.e(572868)]).then(()=>n("G3wX"))).GeneralSettings),` +
-    'c={gateways:(0,i.e)(async()=>(await n.e(290502).then(()=>n("Buxm"))).GatewaysSettings),billing:(0,i.e)(a.xk),"general-settings":l,' +
-    'notifications:(0,i.e)(async()=>(await Promise.all([n.e(107421),n.e(778057)]).then(()=>n("EaZO"))).NotificationsSettingsPage),' +
-    '"local-environments":(0,i.e)(async()=>(await n.e(399689).then(()=>n("ZU8Z"))).LocalEnvironmentsSettings)};n.d(t,{},{Fu:c})}';
+  return `${id}(e,t,n){var a=n("XyTt"),i=n("v4LA");let l=i.e(async()=>(await Promise.all([n.e(107421),n.e(572868)]).then(()=>n("G3wX"))).GeneralSettings),` +
+    'c={gateways:i.e(async()=>(await n.e(290502).then(()=>n("Buxm"))).GatewaysSettings),billing:i.e(a.xk),"general-settings":l,' +
+    'notifications:i.e(async()=>(await Promise.all([n.e(107421),n.e(778057)]).then(()=>n("EaZO"))).NotificationsSettingsPage),' +
+    '"local-environments":i.e(async()=>(await n.e(399689).then(()=>n("ZU8Z"))).LocalEnvironmentsSettings)};n.d(t,{},{Fu:c})}';
 }
 
 function catalogItemsModule() {
@@ -217,13 +218,14 @@ function visibilityModule() {
     "function s(e,t){return e||eC.includes(t.slug)?{section:t,visible:!0,error:!1}:{section:t,visible:!1,error:!0}}n.d(t,{visible:()=>v,selectedHost:()=>s},{policy:eu})}";
 }
 
-const FIXTURE_ENVIRONMENTS_ICON = 'eD({component:e=>(0,ey.jsxs)("svg",{...e,children:[(0,ey.jsx)("path",{d:"M1 1L2 2"})]}),assets:{16:_.x,20:k.Q}})';
+const FIXTURE_ENVIRONMENTS_ICON = "eD({16:_.x,20:k.Q})";
+const RETIRED_INLINE_ICON = 'eD({component:e=>(0,ey.jsxs)("svg",{...e,children:[(0,ey.jsx)("path",{d:"M1 1L2 2"})]}),assets:{16:_.x,20:k.Q}})';
 
 function iconModule() {
   return 'cuNJ(e,t,n){var ey=n("Iy01"),_=n("Ic16"),k=n("Ic20"),eO=n("Wt01"),u=n("Wt16"),h=n("Wt20");' +
-    'function eD({component:e,assets:t}){return{component:e,commandAsset:t[16],navigation:{assets:t,ariaHidden:!1}}}let i={"general-settings":{component:ey.A},' +
-    `"local-environments":${FIXTURE_ENVIRONMENTS_ICON},` + 'worktrees:eD({component:eO.A,assets:{16:u.T,20:h.w}}),' +
-    'environments:eD({component:ey.A,assets:{16:_.x,20:k.Q}}),"mcp-settings":{component:ey.A}};n.d(t,{},{icons:i})}';
+    'function eD(e){return{commandAsset:e[16],navigation:{assets:e,ariaHidden:!1}}}let i={"general-settings":{component:ey.A},' +
+    `"local-environments":${FIXTURE_ENVIRONMENTS_ICON},` + 'worktrees:eD({16:u.T,20:h.w}),' +
+    'environments:eD({16:_.x,20:k.Q}),"mcp-settings":{component:ey.A}};n.d(t,{},{icons:i})}';
 }
 
 function searchEntriesModule(registry = "eQ") {
@@ -242,7 +244,7 @@ const SETTINGS_CHUNKS = {
   "727403.97d7d53b0c.js": () => rspackChunk(727403, 'zd8w(e,t,n){e.exports=n("Vlts")}', reactModule()),
   "async/24191.7b05d5cf83.js": () => rspackChunk(24191, "odKs(e,t,n){t.A=1}"),
   "async/107421.74436fcebb.js": () => rspackChunk(107421, navigationLabelModule(), sectionTitleModule()),
-  "async/124801.fe71f64eb7.js": () => rspackChunk(124801, navigationLabelModule("Y6nA", "r"), sectionTitleModule("QyE3", "l", "o")),
+  "async/124801.fe71f64eb7.js": () => rspackChunk(124801, navigationLabelModule("Y6nA", "r"), sectionTitleModule("QyE3", "l", "o", true)),
   "async/500349.e309564b08.js": () => rspackChunk(500349, navigationLabelModule("Y6nA", "p")),
   "async/91641.b7e1e9981c.js": () => rspackChunk(91641, routeModule(), catalogItemsModule()),
   "async/836862.3979df4eb9.js": () => rspackChunk(836862, catalogSlugsModule()),
@@ -2364,14 +2366,11 @@ test("settings asset patches add every rspack settings contract to each module c
     Iy01: { A: "environments-icon", jsx: renderIcon, jsxs: renderIcon }, Ic16: { x: "icon-16" }, Ic20: { Q: "icon-20" }, Wt01: {}, Wt16: {}, Wt20: {},
   });
   assert.equal(icons[SETTINGS_SLUG].commandAsset, icons["local-environments"].commandAsset);
+  assert.equal(icons[SETTINGS_SLUG].commandAsset, "icon-16");
+  assert.deepEqual({ ...icons[SETTINGS_SLUG].navigation.assets }, { 16: "icon-16", 20: "icon-20" });
   assert.deepEqual({ ...icons[SETTINGS_SLUG].navigation }, { ...icons["local-environments"].navigation });
-  assert.equal(icons[SETTINGS_SLUG].component.toString(), icons["local-environments"].component.toString());
-  const svg = icons[SETTINGS_SLUG].component({ height: 20 });
-  assert.equal(svg.tag, "svg");
-  assert.equal(svg.height, 20);
-  assert.equal(svg.children[0].d, "M1 1L2 2");
   assert.ok(after["async/91641.b7e1e9981c.js"].includes(
-    '"agent-workspaces":(0,i.e)(async()=>{let{createAgentWorkspacesSettings:codexLinuxCreate}=await import("../agent-workspaces-linux.js");' +
+    '"agent-workspaces":i.e(async()=>{let{createAgentWorkspacesSettings:codexLinuxCreate}=await import("../agent-workspaces-linux.js");' +
       'return codexLinuxCreate({React:n("Vlts")})}),"general-settings":l,',
   ));
 
@@ -2431,21 +2430,23 @@ test("settings patch rejects missing, ambiguous, drifted and partial contracts a
     ["async/61039.1021918763.js", (s) => s.replace(preload, '"hooks-settings","gateways","storage"'), /settings preload allowlist/],
     ["async/61039.1021918763.js", (s) => s.replace('"archived-chats"]', `"archived-chats",${preload}]`), /settings preload allowlist/],
     ["async/124801.fe71f64eb7.js", (s) => s.replace("g[r]??(0,o.A)(r)", "g[r]"), /settings section title fallback/],
+    ["async/107421.74436fcebb.js", (s) => s.replace("g[r]??u.A(r)", "g[r]"), /settings section title fallback/],
     ["async/91641.b7e1e9981c.js", (s) => s.replace(".GeneralSettings)", ".GeneralPreferences)"), /semantic owners \(route=0\)/],
     ["async/107421.74436fcebb.js", (s) => s.replace("};\n//#", `,${routeModule("Dup1")}};\n//#`), /semantic owners \(route=2\)/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"worktrees"]'), /settings navigation group/],
-    ["async/61039.1021918763.js", (s) => s.replace("assets:{16:_.x,20:k.Q}}),worktrees:", "assets:{16:_.x}}),worktrees:"), /settings icon descriptor/],
+    ["async/61039.1021918763.js", (s) => s.replace("eD({16:_.x,20:k.Q}),worktrees:", "eD({16:_.x}),worktrees:"), /settings icon descriptor/],
     ["async/61039.1021918763.js", (s) => s.replace(
       FIXTURE_ENVIRONMENTS_ICON + ",worktrees:",
-      FIXTURE_ENVIRONMENTS_ICON.replace(",assets:{16:_.x,20:k.Q}", "") +
+      FIXTURE_ENVIRONMENTS_ICON.replace(",20:k.Q", "") +
       ",neighbor:" + FIXTURE_ENVIRONMENTS_ICON + ",worktrees:",
     ), /settings icon descriptor/],
     ["async/61039.1021918763.js", (s) => s.replace(
-      FIXTURE_ENVIRONMENTS_ICON, 'eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
+      FIXTURE_ENVIRONMENTS_ICON, RETIRED_INLINE_ICON,
     ), /settings icon descriptor/],
+    ["async/61039.1021918763.js", (s) => s.replace("function eD(e){return{commandAsset:e[16],", "function eD(e){return{commandAsset:e[20],"), /settings icon descriptor/],
     ["727403.97d7d53b0c.js", (s) => s.replace("t.useId=function", "t.useIdentifier=function"), /React module/],
     ["async/968499.fa029184f4.js", (s) => s.replace('"local-environments","worktrees"]', '"local-environments","agent-workspaces","worktrees"]'), /navigation is partially patched/],
-    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>load()'), /settings search registry/],
+    ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":e=>load(e)'), /settings search registry/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>["mcp-entry"]', '"mcp-settings":()=>[],"mcp-settings":()=>[]'), /settings search registry/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":null,"mcp-settings":()=>['), /searchEntries is partially patched/],
     ["async/333098.9edb440b83.js", (s) => s.replace('"mcp-settings":()=>[', '"agent-workspaces":()=>[],"agent-workspaces":()=>[],"mcp-settings":()=>['), /searchEntries is partially patched/],
@@ -2478,8 +2479,8 @@ test("settings patch refuses malformed and stray installed icon descriptors", (t
   const clone = `"agent-workspaces":${FIXTURE_ENVIRONMENTS_ICON}`;
   for (const replacement of [
     '"agent-workspaces":null',
-    '"agent-workspaces":eD({component:ey.A,assets:{16:_.x,20:k.Q}})',
-    clone.replace(",assets:{16:_.x,20:k.Q}", ""),
+    '"agent-workspaces":eD({16:u.T,20:h.w})',
+    clone.replace(",20:k.Q", ""),
     `${clone},${clone}`,
     `proxyIcon:null,${clone}`,
   ]) {
@@ -2549,7 +2550,7 @@ test("signed official app exposes one main view-message route and every settings
   assert.ok(searchPatches.length > 0);
   for (const { currentSource, patchedSource } of searchPatches) {
     assert.doesNotMatch(currentSource, /"agent-workspaces":/);
-    assert.equal(patchedSource.split('"agent-workspaces":()=>[],"mcp-settings":()=>[').length - 1, 1);
+    assert.equal(patchedSource.split(',"agent-workspaces":()=>[],"mcp-settings":()=>').length - 1, 1);
   }
   for (const { patchedSource } of patches) {
     const check = spawnSync(process.execPath, ["--input-type=module", "--check"], { encoding: "utf8", input: patchedSource });

@@ -74,7 +74,14 @@ test("gesture patch accepts renamed identifiers and rejects missing or ambiguous
   const patchedRenamed = applyPetOverlayGestureRendererPatch(renamed);
   assert.doesNotThrow(() => new vm.Script(patchedRenamed));
   assert.match(patchedRenamed, /\$tW\.appServices\.avatarOverlay,/);
-  assert.match(patchedRenamed, /s\.codexPetOverlayGestureId==null&&\(0,\$eD\.r\)\(\$tW\.appServices\?\.avatarOverlay\?\.endDrag\(/);
+  assert.match(patchedRenamed, /s\.codexPetOverlayGestureId==null&&\$eD\.r\(\$tW\.appServices\?\.avatarOverlay\?\.endDrag\(/);
+  // Indirect `(0,eD.r)(…)` dispatch helpers remain accepted.
+  const indirect = fixture.replaceAll("eD.r(", "(0,eD.r)(");
+  assert.notEqual(indirect, fixture);
+  const patchedIndirect = applyPetOverlayGestureRendererPatch(indirect);
+  assert.doesNotThrow(() => new vm.Script(patchedIndirect));
+  assert.match(patchedIndirect, /s\.codexPetOverlayGestureId==null&&\(0,eD\.r\)\(tW\.appServices\?\.avatarOverlay\?\.endDrag\(/);
+  assert.match(patchedIndirect, /avatarOverlay\?\.startDrag\(\{codexPetOverlayGestureId:rA\.current\.codexPetOverlayGestureId,/);
   for (const anchor of ["beganOnQuickChatBar:", "let{hasMoved:", "avatarOverlay?.startDrag(", ".setQuickChatStashed(null)"])
     assert.throws(() => applyPetOverlayGestureRendererPatch(fixture.replaceAll(anchor, "drifted")));
   assert.throws(() => applyPetOverlayGestureRendererPatch(fixture + fixture));

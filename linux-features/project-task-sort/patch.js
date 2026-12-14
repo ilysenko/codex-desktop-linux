@@ -3,7 +3,8 @@
 const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
 
 const id = String.raw`[A-Za-z_$][\w$]*`;
-const call = String.raw`\(0,${id}\.${id}\)`;
+// Current bundles emit both indirect `(0,X.y)(…)` and direct `X.y(…)` calls.
+const call = String.raw`(?:\(0,${id}\.${id}\)|${id}\.${id})`;
 
 // The renderer now centralizes timestamp selection for populated local
 // summaries. Bind the helper to both a local row and the summary resolver;

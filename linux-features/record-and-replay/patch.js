@@ -443,7 +443,7 @@ function recordReplayGlobalDictationPattern(patched) {
     ? String.raw`\(\(\)=>\{let codexLinuxRecordReplayText=String\((?<capturedTranscript>${id})\?\?""\)\.trim\(\);[^\n]{0,900}?\}\)\(\);`
     : "";
   return new RegExp(
-    String.raw`else\{(?<capture>${capture})let (?<scope>${id})=\{stack:\[\],error:void 0,hasError:!1\};try\{\(0,${id}\.${id}\)\(\k<scope>,${id}(?:\.${id})*\.globalDictation\?\.complete\(\{sessionId:(?<session>${id})\.sessionId,text:(?<transcript>${id})\}\),!1\)\}catch\((?<error>${id})\)\{\k<scope>\.error=\k<error>,\k<scope>\.hasError=!0\}finally\{\(0,${id}\.${id}\)\(\k<scope>\)\}\}\k<session>\.analytics\.performance\.mark\("transcript_dispatched"\)`,
+    String.raw`else\{(?<capture>${capture})let (?<scope>${id})=\{stack:\[\],error:void 0,hasError:!1\};try\{${id}\.${id}\(\k<scope>,${id}(?:\.${id})*\.globalDictation\?\.complete\(\{sessionId:(?<session>${id})\.sessionId,text:(?<transcript>${id})\}\),!1\)\}catch\((?<error>${id})\)\{\k<scope>\.error=\k<error>,\k<scope>\.hasError=!0\}finally\{${id}\.${id}\(\k<scope>\)\}\}\k<session>\.analytics\.performance\.mark\("transcript_dispatched"\)`,
     "g",
   );
 }

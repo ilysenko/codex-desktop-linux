@@ -197,7 +197,7 @@ test("launcher hook shell syntax is valid", () => {
 // rspack chunk fixture: CommonJS chunk, Electron reached through a module-local
 // alias, double-quoted strings and `null==x` comparisons as in the signed bundle.
 const READY = 'async function boot(){let eT=Date.now();if(await ea.app.whenReady(),ew("main app.whenReady resolved",eT),!1){}return eT}';
-const FETCH = 'class Fetcher{constructor(){this.options={applicationNetwork:ea.net}}async performDesktopFetch(){let o={},n="GET",i=null,l="https://chatgpt.com/wham/usage",h={aborted:!1,addEventListener(){},removeEventListener(){}},m=!0,v=null,s="follow",C=()=>null,d=!1,e;if(null==i){let t={method:n,headers:o,body:C(),redirect:null==v?s:"error",signal:h,credentials:m?"include":"same-origin"};(d||!m&&(0,Pv.$o)(l,n))&&(t.credentials="omit"),e=await this.options.applicationNetwork.fetch(l,t)}else e=await this.performProgressRequest({body:C(),headers:o,method:n,onUploadProgress:i,resolvedUrl:l,redirect:null==v?void 0:"error",signal:h,useSessionCookies:m});return e}';
+const FETCH = 'class Fetcher{constructor(){this.options={applicationNetwork:ea.net}}async performDesktopFetch(){let o={},n="GET",i=null,l="https://chatgpt.com/wham/usage",h={aborted:!1,addEventListener(){},removeEventListener(){}},m=!0,v=null,s="follow",C=()=>null,d=!1,e;if(null==i){let t={method:n,headers:o,body:C(),redirect:null==v?s:"error",signal:h,credentials:m?"include":"same-origin"};(d||!m&&Pv.$(l,n))&&(t.credentials="omit"),e=await this.options.applicationNetwork.fetch(l,t)}else e=await this.performProgressRequest({body:C(),headers:o,method:n,onUploadProgress:i,resolvedUrl:l,redirect:null==v?void 0:"error",signal:h,useSessionCookies:m});return e}';
 const REQUEST = 'performProgressRequest({body:e,headers:t,method:r,onUploadProgress:n,resolvedUrl:i,redirect:s,signal:a,useSessionCookies:o}){return new Promise((l,c)=>{let d=this.options.applicationNetwork.request({method:r,url:i,redirect:s,headers:t,useSessionCookies:o}),u=-1,h=(e,t)=>{e!==u&&(u=e,n({loaded:e,total:t}))};d.on("upload-progress",h);let p=()=>{d.removeListener("upload-progress",h)},m=()=>{p(),a.removeEventListener("abort",f)},f=()=>{m(),d.abort(),c(new DOMException("The operation was aborted","AbortError"))};if(a.addEventListener("abort",f,{once:!0}),a.aborted)return void f();d.on("error",e=>{m(),c(e)}),d.on("response",e=>{p();let t=d.getUploadProgress();t.started&&h(t.current,t.total);let r=[];e.on("data",e=>{r.push(e)}),e.on("error",e=>{m(),c(e)}),e.on("end",()=>{m();let t=Buffer.concat(r),n=new Headers;for(let[t,r]of Object.entries(e.headers))for(let e of Array.isArray(r)?r:[r])n.append(t,e);l(new Response(0===t.length?null:t,{status:e.statusCode,statusText:e.statusMessage,headers:n}))})});let _=e instanceof ArrayBuffer?Buffer.from(e):e;d.end(_)})}}';
 
 function chunk(body) {
@@ -432,6 +432,14 @@ test("routes current authenticated proxy desktop fetch shape through ClientReque
   assert.equal(authenticatedResponse.status, 200);
   assert.equal(await authenticatedResponse.text(), "request");
   assert.deepEqual(credentials, { username: "user", password: "p@ss" });
+});
+
+test("accepts the indirect module-member call form in the credentials gate", () => {
+  const indirect = chunk(READY + FETCH.replace("Pv.$(l,n)", "(0,Pv.$o)(l,n)") + REQUEST);
+  assert.notEqual(indirect, CURRENT);
+  const patched = applyPatchTwiceWithoutWarnings(applyAuthenticatedProxyPatch, indirect);
+  assert.ok(patched.includes("if(null==i&&!codexLinuxProxyAuthEntry())"));
+  assert.doesNotThrow(() => new vm.Script(patched));
 });
 
 test("chunks without the app ready point stay untouched", () => {

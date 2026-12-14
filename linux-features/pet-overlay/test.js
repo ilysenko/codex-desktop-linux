@@ -4545,7 +4545,7 @@ test(
     assert.equal(applyPetOverlayRendererPatch(patched), patched);
     assert.equal(applyPetOverlayGestureRendererPatch(patched), patched);
     assert.match(patched, /=async\([\w$]+,[\w$]+\)=>\{/);
-    assert.match(patched, /codexPetOverlayGestureId==null&&\(0,[\w$]+\.[\w$]+\)\([\w$]+\.appServices\?\.avatarOverlay\?\.endDrag\(/);
+    assert.match(patched, /codexPetOverlayGestureId==null&&(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+)\([\w$]+\.appServices\?\.avatarOverlay\?\.endDrag\(/);
     assert.match(patched, /avatarOverlay\?\.startDrag\(\{codexPetOverlayGestureId:[\w$]+\.current\.codexPetOverlayGestureId,/);
     assert.match(patched, /await codexPetOverlayConfirmRendererDrag\([\w$]+,[\w$]+\.appServices\.avatarOverlay,/);
   },

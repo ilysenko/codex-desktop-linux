@@ -11,7 +11,9 @@ const translations = require("./translations.json");
 
 const ID = "[A-Za-z_$][\\w$]*";
 const MEMBER = `${ID}(?:\\.${ID})*`;
-const CALLEE = `(?:\\(0,${ID}\\.${ID}\\)|${ID})`;
+// Hooks are called directly (`h`), through a direct member call (`ns.h`), or
+// through the indirect form (`(0,ns.h)`), depending on the bundler output.
+const CALLEE = `(?:\\(0,${ID}\\.${ID}\\)|${ID}\\.${ID}|${ID})`;
 const UI = "codexLinuxReasoningVisibilitySetting";
 const MESSAGE_IDS = ["label", "description", "saveError"].map((suffix) => `settings.general.reasoningVisibility.${suffix}`);
 const SETTINGS_NEEDLES = ["settings.general.macMenuBar.description", ".macMenuBarEnabled"];
