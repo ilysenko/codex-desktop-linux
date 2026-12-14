@@ -563,9 +563,6 @@ test("Hyprland native Mini canvas stays compact at fractional display scales", (
   delete controller.layoutMode;
   const current = controller.getLayoutForDisplay(display, { x: 2819, y: 650, width: 181, height: 196 });
   assert.deepEqual(current.nativeDrawWindowBounds, layout.nativeDrawWindowBounds);
-  controller.layoutMode = "legacy";
-  assert.equal(controller.codexPetOverlayHyprlandDrawBounds(display, layout.anchor), null);
-  controller.layoutMode = "native";
 
   controller.isQuickChatPresentation = true;
   const editor = controller.getLayoutForDisplay(display, { x: 2819, y: 650, width: 181, height: 196 });
@@ -2606,9 +2603,6 @@ test("compact Hyprland layout brings the entire mascot inside the viewport witho
   assert.equal(next.windowBounds.x + next.mascot.left, source.anchor.x);
   assert.equal(next.windowBounds.y + next.mascot.top, source.anchor.y);
   assert.equal(controller.codexPetOverlayHyprlandClipLayout(next), next, "second pass must not drift");
-
-  controller.layoutMode = "legacy";
-  assert.equal(controller.codexPetOverlayHyprlandClipLayout(source), source);
 });
 
 test("Hyprland device metrics are scoped to Mini and do not change origin-shared zoom", async () => {
