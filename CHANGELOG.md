@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Computer Use: Work can drive the built-in browser when `computer-use-linux`
+  and Any App are enabled. Work clones its executor launch config from the original object,
+  which never received the verified plugin root, so staging the shared Browser
+  and Computer Use plugin failed with "Linux Computer Use trusted plugin root is
+  unavailable" and the Work REPL had no trusted browser service. The success
+  branch now clones the config with the root published on the selection, and
+  the patch fails closed when the Work clone does not match. Reported with a
+  tested fix in #1761.
 - Sync the embedded Computer Use backend to standalone v0.7.71. The crate is
   0.7.71. A targeted screenshot on niri no longer fails when niri reports no
   usable window bounds, as niri 26.04 does for tiled windows. With no forced

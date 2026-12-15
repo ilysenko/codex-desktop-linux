@@ -139,8 +139,19 @@ function startupPattern() {
     `hostServicesPipePath:null,includePrivateProcessEnv:!1\\}\\)\\)`, "gu");
 }
 
+function executorLaunchPattern(selection) {
+  const context = selection ? `,${CONTEXT_KEY}:${escapeRegExp(selection)}` : "";
+  const config = selection
+    ? `\\{\\.\\.\\.\\k<config>,${ROOT_KEY}:${escapeRegExp(selection)}\\.${ROOT_KEY}\\}`
+    : "\\k<config>";
+  return new RegExp(
+    `(?<call>\\}\\(\\{\\.\\.\\.(?<config>${ID}),codexHome:(?<codexHome>${ID}),marketplaceName:(?<marketplaceName>${ID}),` +
+    `marketplaces:(?<marketplaces>${ID})${context}\\}\\))\\)\\?structuredClone\\(${config}\\):null`, "gu");
+}
+
 function validateStartupContract(source) {
   const startup = unique(source, startupPattern(), "startup verified-root publication");
+  unique(source, executorLaunchPattern(startup.groups.selection), "Work executor verified-root publication");
   const semanticLookup = unique(source, new RegExp(
     `let (?<plugin>${ID})=${escapeRegExp(startup.groups.lookup)}\\(\\{` +
     `marketplaceName:(?<argument>${ID})\\.marketplaceName,marketplaces:\\k<argument>\\.marketplaces,` +
@@ -240,10 +251,7 @@ function applyModule(source) {
     `localVersion:\\k<plugin>\\.plugin\\.localVersion,marketplaceName:\\k<plugin>\\.marketplace\\.name,` +
     `pluginName:\\k<plugin>\\.plugin\\.name\\}\\);return await (?<sync>${ID})\\(\\k<root>,\\k<argument>\\)`, "gu"),
   "verified plugin root");
-  const invocation = unique(source, new RegExp(
-    `\\}\\(\\{\\.\\.\\.(?<config>${ID}),codexHome:(?<codexHome>${ID}),marketplaceName:(?<marketplaceName>${ID}),` +
-    `marketplaces:(?<marketplaces>${ID})\\}\\)`, "gu"),
-  "plugin synchronization invocation");
+  const invocation = unique(source, executorLaunchPattern(), "plugin synchronization and Work executor clone");
   const daemon = unique(source, new RegExp(
     `${escapeRegExp(builder.groups.builder)}\\(\\{browserBackends:(?<daemonSelection>${ID})\\.browserBackends,` +
     `deferTools:\\k<daemonSelection>\\.desktopFeatureAvailability\\.deferCuaTools,confirmationPolicyConfig:${ID}\\.confirmationPolicyConfig,` +
@@ -294,7 +302,10 @@ function applyModule(source) {
       `${root.groups.argument}.${CONTEXT_KEY}.${ROOT_KEY}=${root.groups.root};` +
       `return await ${root.groups.sync}(${root.groups.root},${root.groups.argument})`,
   );
-  const invocationWithContext = invocation[0].slice(0, -2) + `,${CONTEXT_KEY}:${selection}})`;
+  // Synchronization receives a spread copy. Work clones the original config,
+  // so carry over only the verified root published on the selection.
+  const invocationWithContext = invocation.groups.call.slice(0, -2) + `,${CONTEXT_KEY}:${selection}}))` +
+    `?structuredClone({...${invocation.groups.config},${ROOT_KEY}:${selection}.${ROOT_KEY}}):null`;
   const initialRoot = `/*${MARKERS[3]}*/("linux"===${selection}.runtimePaths.platform&&${selection}.computerUse&&(()=>{` +
     `let codexLinuxCuaPlugin=${root.groups.lookup}({marketplaceName:${invocation.groups.marketplaceName},` +
     `marketplaces:${invocation.groups.marketplaces},pluginName:${root.groups.pluginModule}.${root.groups.pluginName}});` +
