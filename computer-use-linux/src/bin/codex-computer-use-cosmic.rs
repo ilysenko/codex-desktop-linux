@@ -1,4 +1,7 @@
 use anyhow::{anyhow, bail, Context, Result};
+#[path = "../cosmic_protocols/mod.rs"]
+mod cosmic_protocols;
+
 use cosmic_protocols::{
     toplevel_info::v1::client::{zcosmic_toplevel_handle_v1, zcosmic_toplevel_info_v1},
     toplevel_management::v1::client::zcosmic_toplevel_manager_v1,
@@ -1136,7 +1139,6 @@ impl Dispatch<zcosmic_toplevel_handle_v1::ZcosmicToplevelHandleV1, ()> for AppDa
             | zcosmic_toplevel_handle_v1::Event::AppId { .. }
             | zcosmic_toplevel_handle_v1::Event::Done
             | zcosmic_toplevel_handle_v1::Event::Closed => {}
-            _ => unreachable!(),
         }
     }
 }
@@ -1157,7 +1159,6 @@ impl Dispatch<zcosmic_toplevel_manager_v1::ZcosmicToplevelManagerV1, ()> for App
                     .map(|chunk| WEnum::from(u32::from_ne_bytes(chunk.try_into().unwrap())))
                     .collect();
             }
-            _ => unreachable!(),
         }
     }
 }

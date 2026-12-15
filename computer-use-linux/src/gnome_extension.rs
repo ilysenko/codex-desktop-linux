@@ -316,6 +316,16 @@ fn render_extension_asset(asset: &str) -> String {
             identity::DEFAULT_DBUS_OBJECT_PATH,
             identity::DBUS_OBJECT_PATH,
         )
+        .replace(
+            &caller_prefix_line(identity::DEFAULT_CALLER_EXECUTABLE_PREFIX),
+            &caller_prefix_line(identity::CALLER_EXECUTABLE_PREFIX),
+        )
+}
+
+/// The extension.js line that names the allowed caller executables. Only
+/// this line is replaced: the prefix also appears in other text.
+fn caller_prefix_line(prefix: &str) -> String {
+    format!("const CALLER_EXECUTABLE_PREFIX = '{prefix}';")
 }
 
 fn run_gnome_extensions_enable() -> SetupCommandReport {
@@ -768,6 +778,10 @@ mod tests {
         assert!(rendered.contains(&format!(
             "const OBJECT_PATH = '{path}'",
             path = identity::DBUS_OBJECT_PATH
+        )));
+        assert!(rendered.contains(&caller_prefix_line(identity::CALLER_EXECUTABLE_PREFIX)));
+        assert!(EXTENSION_JS.contains(&caller_prefix_line(
+            identity::DEFAULT_CALLER_EXECUTABLE_PREFIX
         )));
     }
 

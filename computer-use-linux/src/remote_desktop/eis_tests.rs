@@ -188,9 +188,16 @@ async fn gnome_fractional_pointer_reaches_full_eis_region() {
         ((1919, 1199), (1535.0, 959.0)),
         ((790, 783), (632.0, 626.0)),
     ] {
-        let logical =
-            map_capture_point_to_stream_layout(&streams, &layout, capture.0, capture.1, 1920, 1200)
-                .unwrap();
+        let logical = map_capture_point_to_stream_layout(
+            &streams,
+            &layout,
+            capture.0,
+            capture.1,
+            1920,
+            1200,
+            &CaptureSpace::Unverified,
+        )
+        .unwrap();
         let (node, x, y) = streams[0].relative_point(logical.0, logical.1);
         notify_pointer_motion_absolute(&proxy, &session, node, x, y)
             .await

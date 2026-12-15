@@ -768,7 +768,7 @@ function buildDesktopApi() {
     help() {
       return [
         "Desktop JS REPL API (`desktop` / alias `cua`, persistent bindings, top-level await, sleep(ms), viewImage(shot)):",
-        "- Inventory & setup: await desktop.getState() | desktop.windows() | desktop.focused() | desktop.apps() | desktop.doctor() | desktop.setupAccessibility() | desktop.setupWindowTargeting()",
+        "- Inventory & setup: await desktop.getState() | desktop.windows() | desktop.focused() | desktop.apps() | desktop.doctor() | desktop.setupAccessibility() | desktop.setupWindowTargeting() | desktop.resetPortalSession(devices?)",
         "- Handles: const win = await desktop.window(titleOrApp) (alias desktop.app)",
         "- WindowHandle: win.focus(), win.move(x,y), win.resize(w,h), win.state(), win.tree(), win.summary()",
         "- Elements: const el = await win.find(matcher) | win.findAll(matcher) | win.waitFor(matcher)",
@@ -812,6 +812,10 @@ function buildDesktopApi() {
 
     async setupWindowTargeting() {
       return api.call("setup_window_targeting", {});
+    },
+
+    async resetPortalSession(devices) {
+      return api.call("reset_portal_session", devices ? { devices } : {});
     },
 
     async listWindows() {

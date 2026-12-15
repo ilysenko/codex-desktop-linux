@@ -16,7 +16,8 @@ use crate::remote_desktop::{
     click as portal_click, drag as portal_drag, fold_crlf, keysyms_for_text, press_key_chord,
     press_keycode_chord, scroll as portal_scroll, start_portal_keyboard_session,
     start_portal_pointer_session, type_text_with_keysyms, InputOperationGuard, PointerButton,
-    PortalKey, PortalKeyboardSession, PortalPointerSession, PortalRefusal, ScrollDirection,
+    PortalDeviceKind, PortalKey, PortalKeyboardSession, PortalPointerSession, PortalRefusal,
+    ScrollDirection,
 };
 use crate::screenshot::{
     capture_screenshot_raw, prepare_screenshot_payload, RawScreenshotCapture, ScreenshotCapture,
@@ -348,6 +349,8 @@ pub struct ComputerUseLinux {
 struct CaptureLayout {
     generation: u64,
     monitors: CaptureMonitors,
+    /// What the cached capture is known to show, for portal point mapping.
+    space: crate::remote_desktop::CaptureSpace,
 }
 
 /// Monitor rectangles (x, y, width, height), tagged with their space.
@@ -557,6 +560,10 @@ impl ComputerUseLinux {
             "doctor" => json_to_call_result(self.doctor().await),
             "setup_accessibility" => json_to_call_result(self.setup_accessibility().await),
             "setup_window_targeting" => json_to_call_result(self.setup_window_targeting().await),
+            "reset_portal_session" => match parse_args::<ResetPortalSessionParams>(name, args) {
+                Ok(p) => json_to_call_result(self.reset_portal_session(Parameters(p)).await),
+                Err(err) => err,
+            },
             "list_apps" => json_to_call_result(self.list_apps().await),
             "list_windows" => json_to_call_result(self.list_windows().await),
             "focused_window" => json_to_call_result(self.focused_window().await),
@@ -653,11 +660,11 @@ impl ComputerUseLinux {
         )
     )]
     async fn doctor(&self) -> Json<DoctorReport> {
-        Json(
-            tokio::task::spawn_blocking(doctor_report)
-                .await
-                .expect("diagnostics task panicked"),
-        )
+        let mut report = tokio::task::spawn_blocking(doctor_report)
+            .await
+            .expect("diagnostics task panicked");
+        report.readiness.last_screenshot_capture = crate::screenshot::last_capture_attempt();
+        Json(report)
     }
 
     #[tool(
@@ -692,6 +699,89 @@ impl ComputerUseLinux {
         let report = setup_window_targeting_report().await;
         self.diagnostics.invalidate();
         Json(report)
+    }
+
+    #[tool(
+        name = "reset_portal_session",
+        description = "Close this server's RemoteDesktop portal session and delete its saved grant, so the next action through the portal opens a new portal dialog. Use it when a pointer action is refused because the session shares only some monitors: after the reset, share every monitor the task needs in the new dialog. devices picks what to reset: \"pointer\" (default; the pointer session is the only one that selects monitors), \"keyboard\" (the keyboard and keyboard+clipboard sessions), or \"all\". The saved grant is the restore token kept with CODEX_COMPUTER_USE_PERSIST_REMOTE_DESKTOP=1. Sends no input and does not restart the server.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn reset_portal_session(
+        &self,
+        Parameters(params): Parameters<ResetPortalSessionParams>,
+    ) -> Json<ResetPortalSessionOutput> {
+        let devices = params.devices.unwrap_or_default();
+        // No portal action is in flight while its session is closed.
+        let _input_guard = Arc::clone(&self.input_operation_lock).lock_owned().await;
+        let mut closed = Vec::new();
+        let mut retired = Vec::new();
+        if devices.keyboard() {
+            let _clipboard_guard = self.kde_clipboard_lock.lock().await;
+            let taken = self.portal_clipboard_session.lock().await.take();
+            if let Some(mut session) = taken {
+                let label = PortalDeviceKind::KeyboardClipboard.label();
+                // A session that owns restored clipboard data keeps serving
+                // it until another owner takes over, as a retired paste
+                // session does. It sends no more input, but it is not closed.
+                if session.can_keep_alive_as_owner() {
+                    retired.push(label);
+                    session.keep_alive_until_replaced();
+                } else {
+                    if session.is_valid() {
+                        closed.push(label);
+                    }
+                    session.close().await;
+                }
+            }
+        }
+        // No session is starting while it is reset.
+        let _init_guard = self.portal_session_init_lock.lock().await;
+        if devices.pointer() {
+            let cached = self
+                .portal_pointer_session
+                .lock()
+                .ok()
+                .and_then(|mut cached| cached.take());
+            if let Some(session) = cached {
+                if session.is_valid() {
+                    closed.push(PortalDeviceKind::Pointer.label());
+                }
+                session.invalidate_and_close();
+            }
+        }
+        if devices.keyboard() {
+            let cached = self
+                .portal_keyboard_session
+                .lock()
+                .ok()
+                .and_then(|mut cached| cached.take());
+            if let Some(session) = cached {
+                if session.is_valid() {
+                    closed.push(PortalDeviceKind::Keyboard.label());
+                }
+                session.invalidate_and_close();
+            }
+        }
+        let mut forgotten = Vec::new();
+        let mut failures = Vec::new();
+        for kind in devices.kinds() {
+            match crate::remote_desktop::forget_restore_token(*kind).await {
+                Ok(true) => forgotten.push(kind.label()),
+                Ok(false) => {}
+                Err(error) => failures.push(format!(
+                    "could not delete the saved {} grant: {error}",
+                    kind.label()
+                )),
+            }
+        }
+        Json(reset_portal_session_output(
+            devices, closed, retired, forgotten, failures,
+        ))
     }
 
     #[tool(
@@ -1021,8 +1111,8 @@ impl ComputerUseLinux {
                 let _pipeline = crate::screenshot::screenshot_pipeline_permit().await?;
                 if let Some(window) = window_context.as_ref() {
                     if let Some(capture) = self.hyprland_background_capture(window).await {
+                        screenshot_captured = Some(capture.is_ok());
                         let (raw, note) = capture?;
-                        screenshot_captured = Some(true);
                         capture_note = note;
                         return crate::screenshot::run_image_task(move || {
                             prepare_screenshot_payload(raw, screenshot_options)
@@ -1041,6 +1131,7 @@ impl ComputerUseLinux {
                 screenshot_captured = Some(raw.is_ok());
                 let raw = raw?;
                 self.cache_desktop_size(raw.width, raw.height);
+                self.note_capture_space(&raw).await;
                 let crop = if let Some(window) = window_context.as_ref() {
                     Some(self.window_crop_rect_for_capture(window, &raw).await?)
                 } else {
@@ -1199,7 +1290,10 @@ impl ComputerUseLinux {
         }
         if let Some(captured) = screenshot_captured {
             diagnostics.readiness.record_screenshot_result(captured);
+        } else if !include_screenshot {
+            diagnostics.readiness.record_screenshot_skipped();
         }
+        diagnostics.readiness.last_screenshot_capture = crate::screenshot::last_capture_attempt();
         let snapshot_id = if accessibility_error.is_none() {
             // Record a pid only when the tree's roots were matched by it. An
             // explicit app-name filter can match another process when this pid
@@ -1490,6 +1584,7 @@ impl ComputerUseLinux {
                 .context("screenshot failed")?
         };
         self.cache_desktop_size(raw_capture.width, raw_capture.height);
+        self.note_capture_space(&raw_capture).await;
 
         // Warn when the target window extends past the visible desktop: the
         // portal only captures on-screen pixels, so the crop silently loses the
@@ -2202,6 +2297,12 @@ impl ComputerUseLinux {
             }
             ClickTarget::PrimaryAction { .. } => unreachable!(),
         };
+        // An element centre that KWin did not map is in AT-SPI space, not capture pixels.
+        let click_point_source = if element_click && kwin_click.is_none() {
+            PortalPointSource::Element
+        } else {
+            PortalPointSource::Capture
+        };
         self.indicator
             .pointer("click", (x, y), self.indicator_space())
             .await;
@@ -2331,11 +2432,13 @@ impl ComputerUseLinux {
                 .portal_off_screen_note(kwin_click.is_none().then_some((x, y)))
                 .await;
             let Some((portal_x, portal_y)) =
-                portal_target_point.or_else(|| self.logical_portal_point(&session, x, y))
+                self.portal_click_point(&session, portal_target_point, click_point_source, x, y)
             else {
-                self.clear_portal_pointer_session(&session);
                 return Json(with_notes(
-                    pointer_action_result(portal_coordinate_error("click", received)),
+                    pointer_action_result(
+                        self.portal_coordinate_refusal(&session, "click", received)
+                            .await,
+                    ),
                     portal_off_screen_note.clone(),
                 ));
             };
@@ -2384,12 +2487,18 @@ impl ComputerUseLinux {
                     let portal_off_screen_note = self
                         .portal_off_screen_note(kwin_click.is_none().then_some((x, y)))
                         .await;
-                    let Some((portal_x, portal_y)) =
-                        portal_target_point.or_else(|| self.logical_portal_point(&session, x, y))
-                    else {
-                        self.clear_portal_pointer_session(&session);
+                    let Some((portal_x, portal_y)) = self.portal_click_point(
+                        &session,
+                        portal_target_point,
+                        click_point_source,
+                        x,
+                        y,
+                    ) else {
                         return Json(with_notes(
-                            pointer_action_result(portal_coordinate_error("click", received)),
+                            pointer_action_result(
+                                self.portal_coordinate_refusal(&session, "click", received)
+                                    .await,
+                            ),
                             portal_off_screen_note.clone(),
                         ));
                     };
@@ -2948,6 +3057,12 @@ impl ComputerUseLinux {
             None => self.indicator.action("scroll").await,
         }
         let (dx, dy) = wheel_deltas(direction, units);
+        let scroll_point_source =
+            if params.x.zip(params.y).is_none() && params.element_index.is_some() {
+                PortalPointSource::Element
+            } else {
+                PortalPointSource::Capture
+            };
         // Element centres are AT-SPI logical points; pixelflux wants capture pixels.
         let pixelflux_point = match (params.x.zip(params.y), params.element_index) {
             (None, Some(index)) if crate::pixelflux::PixelfluxConfig::from_env().is_some() => {
@@ -3069,15 +3184,18 @@ impl ComputerUseLinux {
         let mut portal_start_failure = None;
         if let Some(session) = self.cached_portal_pointer_session() {
             let portal_off_screen_note = self.portal_off_screen_note(target_point).await;
-            let mapped_target = match (portal_target_point, target_point) {
-                (Some(point), _) => Some(Some(point)),
-                (None, Some((x, y))) => self.logical_portal_point(&session, x, y).map(Some),
-                (None, None) => Some(None),
-            };
+            let mapped_target = self.portal_scroll_target(
+                &session,
+                portal_target_point,
+                scroll_point_source,
+                target_point,
+            );
             let Some(portal_target_point) = mapped_target else {
-                self.clear_portal_pointer_session(&session);
                 return Json(with_notes(
-                    pointer_action_result(portal_coordinate_error("scroll", received)),
+                    pointer_action_result(
+                        self.portal_coordinate_refusal(&session, "scroll", received)
+                            .await,
+                    ),
                     portal_off_screen_note.clone(),
                 ));
             };
@@ -3123,15 +3241,18 @@ impl ComputerUseLinux {
                         }
                     }
                     let portal_off_screen_note = self.portal_off_screen_note(target_point).await;
-                    let mapped_target = match (portal_target_point, target_point) {
-                        (Some(point), _) => Some(Some(point)),
-                        (None, Some((x, y))) => self.logical_portal_point(&session, x, y).map(Some),
-                        (None, None) => Some(None),
-                    };
+                    let mapped_target = self.portal_scroll_target(
+                        &session,
+                        portal_target_point,
+                        scroll_point_source,
+                        target_point,
+                    );
                     let Some(portal_target_point) = mapped_target else {
-                        self.clear_portal_pointer_session(&session);
                         return Json(with_notes(
-                            pointer_action_result(portal_coordinate_error("scroll", received)),
+                            pointer_action_result(
+                                self.portal_coordinate_refusal(&session, "scroll", received)
+                                    .await,
+                            ),
                             portal_off_screen_note.clone(),
                         ));
                     };
@@ -3400,16 +3521,20 @@ impl ComputerUseLinux {
                 .await;
             let Some((start_x, start_y)) = self.logical_portal_point(&session, start.0, start.1)
             else {
-                self.clear_portal_pointer_session(&session);
                 return Json(with_notes(
-                    pointer_action_result(portal_coordinate_error("drag", received)),
+                    pointer_action_result(
+                        self.portal_coordinate_refusal(&session, "drag", received)
+                            .await,
+                    ),
                     portal_notes,
                 ));
             };
             let Some((end_x, end_y)) = self.logical_portal_point(&session, end.0, end.1) else {
-                self.clear_portal_pointer_session(&session);
                 return Json(with_notes(
-                    pointer_action_result(portal_coordinate_error("drag", received)),
+                    pointer_action_result(
+                        self.portal_coordinate_refusal(&session, "drag", received)
+                            .await,
+                    ),
                     portal_notes,
                 ));
             };
@@ -3453,17 +3578,21 @@ impl ComputerUseLinux {
                     let Some((start_x, start_y)) =
                         self.logical_portal_point(&session, start.0, start.1)
                     else {
-                        self.clear_portal_pointer_session(&session);
                         return Json(with_notes(
-                            pointer_action_result(portal_coordinate_error("drag", received)),
+                            pointer_action_result(
+                                self.portal_coordinate_refusal(&session, "drag", received)
+                                    .await,
+                            ),
                             portal_notes,
                         ));
                     };
                     let Some((end_x, end_y)) = self.logical_portal_point(&session, end.0, end.1)
                     else {
-                        self.clear_portal_pointer_session(&session);
                         return Json(with_notes(
-                            pointer_action_result(portal_coordinate_error("drag", received)),
+                            pointer_action_result(
+                                self.portal_coordinate_refusal(&session, "drag", received)
+                                    .await,
+                            ),
                             portal_notes,
                         ));
                     };
@@ -3525,7 +3654,7 @@ impl ComputerUseLinux {
     #[tool(
         name = "press_key",
         output_schema = rmcp::handler::server::tool::schema_for_output::<ActionToolOutput>(),
-        description = "Press a key or key-combination on the keyboard, optionally after focusing a target window or terminal selector. Key grammar (case-insensitive; hyphens/spaces ignored): combos join with '+', e.g. Ctrl+L or Ctrl+Shift+T. Modifiers: ctrl/control, alt/option, shift, meta/super/cmd/command. Named keys: enter/return, kp_enter (keypad Enter), escape/esc, tab, backspace, delete/del, space, home, end, pageup, pagedown, arrowleft/left, arrowright/right, arrowup/up, arrowdown/down, f1-f12. Plus single US letters a-z and digits 0-9. Anything else returns an error (never silently dropped). With PIXELFLUX_CU and PIXELFLUX_CU_TOKEN set, chords go to pixelflux. An unreachable pixelflux falls through to the routes below; a pixelflux error does not. On X11, chords go through xdotool (XTEST), or ydotool when xdotool is missing or cannot start. On Wayland, chords are sent through an active remote desktop portal keyboard session when one is available (or when ydotool is absent), falling back to ydotool otherwise. When ydotool is absent and the session has no RemoteDesktop portal (for example wlroots compositors) or CreateSession fails before any consent dialog, chords go through wtype instead; a request the user cancels in the portal dialog is never replayed. Portal chords send modifiers and named keys as keysyms so remapped keys (e.g. Caps Lock swapped with Control) follow the active keymap; letters and digits are physical US positions. On KDE Plasma every key in a portal chord is a physical keycode. Note: compositor-level shortcuts (e.g. Super+Up) may be consumed by GNOME before reaching the app. Pass delivery=\"background\" (the default when an element or browser_tab is named) to leave the user's keyboard focus alone: input goes to a named element through AT-SPI, to a browser tab over a DevTools port the user opened (CODEX_COMPUTER_USE_DEVTOOLS), or to a terminal's program through tmux; when no route serves the target (the reason says which setting or desktop would open one), the first such call in a server session sends nothing and returns a notice (background.retry_to_continue=true); repeating it, and every later such call, goes through normal focused input and reports background.used=false. The result's background field names the route used. On an element, only keys that mean an action map (Enter or space on a button or menu item, space on a check box, radio button or toggle, Enter on a link or a single-line field with an activate action); others have no route there. Pass screenshot_after (true, \"screen\", or \"window\") or include_tree=true to return post-action observation in the same result.",
+        description = "Press a key or key-combination on the keyboard, optionally after focusing a target window or terminal selector. Key grammar (case-insensitive; hyphens/spaces ignored): combos join with '+', e.g. Ctrl+L or Ctrl+Shift+T. Modifiers: ctrl/control, alt/option, shift, meta/super/cmd/command. Named keys: enter/return, kp_enter (keypad Enter), escape/esc, tab, backspace, delete/del, space, home, end, pageup, pagedown, arrowleft/left, arrowright/right, arrowup/up, arrowdown/down, f1-f12. Plus single US letters a-z and digits 0-9. Anything else returns an error (never silently dropped). With PIXELFLUX_CU and PIXELFLUX_CU_TOKEN set, chords go to pixelflux. An unreachable pixelflux falls through to the routes below; a pixelflux error does not. On X11, chords go through xdotool (XTEST), or ydotool when xdotool is missing or cannot start. On Wayland, chords are sent through an active remote desktop portal keyboard session when one is available (or when ydotool is absent), falling back to ydotool otherwise. When ydotool is absent and the session has no RemoteDesktop portal (for example wlroots compositors) or CreateSession fails before any consent dialog, chords go through wtype instead; a request the user cancels in the portal dialog is never replayed. Portal chords send modifiers and named keys as keysyms so remapped keys (e.g. Caps Lock swapped with Control) follow the active keymap; letters and digits are physical US positions. On KDE Plasma and COSMIC every key in a portal chord is a physical keycode, so a remapped modifier key is not followed there. Note: compositor-level shortcuts (e.g. Super+Up) may be consumed by GNOME before reaching the app. Pass delivery=\"background\" (the default when an element or browser_tab is named) to leave the user's keyboard focus alone: input goes to a named element through AT-SPI, to a browser tab over a DevTools port the user opened (CODEX_COMPUTER_USE_DEVTOOLS), or to a terminal's program through tmux; when no route serves the target (the reason says which setting or desktop would open one), the first such call in a server session sends nothing and returns a notice (background.retry_to_continue=true); repeating it, and every later such call, goes through normal focused input and reports background.used=false. The result's background field names the route used. On an element, only keys that mean an action map (Enter or space on a button or menu item, space on a check box, radio button or toggle, Enter on a link or a single-line field with an activate action); others have no route there. Pass screenshot_after (true, \"screen\", or \"window\") or include_tree=true to return post-action observation in the same result.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -3762,9 +3891,14 @@ impl ComputerUseLinux {
                         }
                     };
                     // KDE keeps physical keycodes: its keysym path is untested
-                    // here, and #191 was reported against mutter.
+                    // here, and #191 was reported against mutter. COSMIC does
+                    // too: it handles a portal keysym as a tap, pressed and
+                    // released at once, so a keysym modifier is up before the
+                    // key arrives (#556).
                     let (modifiers, key) = portal_key_chord(&params.key)
-                        .filter(|_| !self.is_kde_wayland_session())
+                        .filter(|_| {
+                            !self.is_kde_wayland_session() && !self.is_cosmic_wayland_session()
+                        })
                         .unwrap_or_else(|| {
                             let modifiers = chord_modifiers
                                 .iter()
@@ -4547,7 +4681,7 @@ impl ComputerUseLinux {
 
     #[tool(
         name = "js",
-        description = "Run JavaScript in a persistent desktop REPL worker (opt-in on stdio via CODEX_COMPUTER_USE_ENABLE_REPL=1 or CODEX_COMPUTER_USE_REPL_ONLY=1; disabled over HTTP). Executes multi-step workflows, AT-SPI tree filtering, waitFor loops, form filling, and post-action verification in a single turn. Not a sandbox: enabling it lets the model run code as the server user, the same trust as run_shell. The Node.js worker starts with an empty environment, string code generation refused, and Node's permission flag when available; these are defence in depth, not a security boundary. Supports top-level await, return, console.log, sleep(ms), viewImage(shot), persistent bindings across turns, and the `desktop` (alias `cua`) handle DSL: `const win = await desktop.window(titleOrApp)` returns a WindowHandle with `win.focus()`, `win.state()`, `win.summary()`, `win.find(matcher)` (returns ElementHandle with `.click()`, `.doubleClick()`, `.rightClick()`, `.setValue(v)`, `.type(t)`, `.press(k)`), `win.findAll(matcher)`, `win.waitFor(matcher)`, `win.click(targetOrX, y?)` (explicit x/y default to relative=true window coordinates; divide image pixels by shot.scale if scaled), `win.clickAll(targets, opts?)`, `win.fillForm(fields)`, `win.type(text)`, `win.press(key)`, `win.hotkey(['Ctrl','L'])`, `win.scroll(dir, pages)` (x/y also default to relative=true), `win.drag(x1,y1,x2,y2)` (full-capture coordinates), `win.screenshot()`. Top-level `desktop.getState()`, `desktop.windows()`, `desktop.focused()`, `desktop.setupAccessibility()`, `desktop.setupWindowTargeting()`, `desktop.click(x, y)` (full-capture coordinates), `desktop.doubleClick(...)`, `desktop.rightClick(...)`, `desktop.hotkey(...)`, `desktop.screenshot()`, `desktop.help()`, and `desktop.clearImages()` are also available. Captured screenshots (up to the last 2) return natively as MCP image blocks.",
+        description = "Run JavaScript in a persistent desktop REPL worker (opt-in on stdio via CODEX_COMPUTER_USE_ENABLE_REPL=1 or CODEX_COMPUTER_USE_REPL_ONLY=1; disabled over HTTP). Executes multi-step workflows, AT-SPI tree filtering, waitFor loops, form filling, and post-action verification in a single turn. Not a sandbox: enabling it lets the model run code as the server user, the same trust as run_shell. The Node.js worker starts with an empty environment, string code generation refused, and Node's permission flag when available; these are defence in depth, not a security boundary. Supports top-level await, return, console.log, sleep(ms), viewImage(shot), persistent bindings across turns, and the `desktop` (alias `cua`) handle DSL: `const win = await desktop.window(titleOrApp)` returns a WindowHandle with `win.focus()`, `win.state()`, `win.summary()`, `win.find(matcher)` (returns ElementHandle with `.click()`, `.doubleClick()`, `.rightClick()`, `.setValue(v)`, `.type(t)`, `.press(k)`), `win.findAll(matcher)`, `win.waitFor(matcher)`, `win.click(targetOrX, y?)` (explicit x/y default to relative=true window coordinates; divide image pixels by shot.scale if scaled), `win.clickAll(targets, opts?)`, `win.fillForm(fields)`, `win.type(text)`, `win.press(key)`, `win.hotkey(['Ctrl','L'])`, `win.scroll(dir, pages)` (x/y also default to relative=true), `win.drag(x1,y1,x2,y2)` (full-capture coordinates), `win.screenshot()`. Top-level `desktop.getState()`, `desktop.windows()`, `desktop.focused()`, `desktop.setupAccessibility()`, `desktop.setupWindowTargeting()`, `desktop.resetPortalSession(devices?)`, `desktop.click(x, y)` (full-capture coordinates), `desktop.doubleClick(...)`, `desktop.rightClick(...)`, `desktop.hotkey(...)`, `desktop.screenshot()`, `desktop.help()`, and `desktop.clearImages()` are also available. Captured screenshots (up to the last 2) return natively as MCP image blocks.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -5460,8 +5594,11 @@ struct GetAppStateParams {
     /// when possible.
     #[serde(default)]
     terminal_cwd: Option<String>,
-    /// Application id. Also scopes the accessibility tree when it matches an
-    /// AT-SPI root.
+    /// Application id from list_windows, ignoring ASCII case. A trailing
+    /// .desktop is optional (org.gnome.Calculator matches
+    /// org.gnome.Calculator.desktop), and a name without dots matches the last
+    /// part (Calculator). Also scopes the accessibility tree when it matches
+    /// an AT-SPI root.
     #[serde(default)]
     app_id: Option<String>,
     /// Window manager class. Also scopes the accessibility tree when it matches
@@ -5767,6 +5904,117 @@ fn app_state_result(
     screenshot: Option<ScreenshotCapture>,
 ) -> Result<CallToolResult, ErrorData> {
     structured_tool_result(output, screenshot)
+}
+
+/// Which RemoteDesktop portal sessions reset_portal_session closes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum PortalResetDevices {
+    /// The pointer session, the only one that selects monitors.
+    #[default]
+    Pointer,
+    /// The keyboard and keyboard+clipboard sessions.
+    Keyboard,
+    /// Pointer, keyboard and keyboard+clipboard.
+    All,
+}
+
+impl PortalResetDevices {
+    fn pointer(self) -> bool {
+        matches!(self, Self::Pointer | Self::All)
+    }
+
+    fn keyboard(self) -> bool {
+        matches!(self, Self::Keyboard | Self::All)
+    }
+
+    /// The saved grants this reset deletes.
+    fn kinds(self) -> &'static [PortalDeviceKind] {
+        match self {
+            Self::Pointer => &[PortalDeviceKind::Pointer],
+            Self::Keyboard => &[
+                PortalDeviceKind::Keyboard,
+                PortalDeviceKind::KeyboardClipboard,
+            ],
+            Self::All => &[
+                PortalDeviceKind::Pointer,
+                PortalDeviceKind::Keyboard,
+                PortalDeviceKind::KeyboardClipboard,
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+struct ResetPortalSessionParams {
+    /// "pointer" (default), "keyboard" or "all".
+    #[serde(default)]
+    devices: Option<PortalResetDevices>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct ResetPortalSessionOutput {
+    ok: bool,
+    /// Open portal sessions this call closed ("pointer", "keyboard",
+    /// "keyboard+clipboard").
+    closed_sessions: Vec<&'static str>,
+    /// Sessions that send no more input but stay open until another clipboard
+    /// owner takes over, so the clipboard data they restored is not lost
+    /// ("keyboard+clipboard").
+    retired_sessions: Vec<&'static str>,
+    /// Saved grants (restore tokens) this call deleted.
+    forgotten_grants: Vec<&'static str>,
+    message: String,
+}
+
+fn reset_portal_session_output(
+    devices: PortalResetDevices,
+    closed_sessions: Vec<&'static str>,
+    retired_sessions: Vec<&'static str>,
+    forgotten_grants: Vec<&'static str>,
+    failures: Vec<String>,
+) -> ResetPortalSessionOutput {
+    let what = match devices {
+        PortalResetDevices::Pointer => "pointer",
+        PortalResetDevices::Keyboard => "keyboard",
+        PortalResetDevices::All => "pointer or keyboard",
+    };
+    let mut message = match (closed_sessions.is_empty(), forgotten_grants.is_empty()) {
+        (true, true) if retired_sessions.is_empty() => {
+            "No portal session was open and no grant was saved.".to_string()
+        }
+        (true, true) => String::new(),
+        (false, true) => format!("Closed the {} portal session.", closed_sessions.join(", ")),
+        (true, false) => format!("Deleted the saved {} grant.", forgotten_grants.join(", ")),
+        (false, false) => format!(
+            "Closed the {} portal session and deleted the saved {} grant.",
+            closed_sessions.join(", "),
+            forgotten_grants.join(", ")
+        ),
+    };
+    for label in &retired_sessions {
+        message.push_str(&format!(
+            " The {label} session sends no more input; it stays open only to serve the clipboard it restored, until another clipboard owner takes over."
+        ));
+    }
+    message.push_str(&format!(
+        " The next {what} action through the portal opens a new portal dialog."
+    ));
+    let mut message = message.trim_start().to_string();
+    if devices.pointer() {
+        message.push_str(" Share every monitor the task needs there.");
+    }
+    let ok = failures.is_empty();
+    for failure in failures {
+        message.push_str(&format!(" Error: {failure}."));
+    }
+    ResetPortalSessionOutput {
+        ok,
+        closed_sessions,
+        retired_sessions,
+        forgotten_grants,
+        message,
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -7223,6 +7471,26 @@ impl ComputerUseLinux {
         cached.clone()
     }
 
+    /// A refused coordinate sends nothing, so the session stays and an "Allow
+    /// once" grant is not asked for again (#551). It is closed only when the
+    /// monitors changed since it started or cannot be read, as the next
+    /// action would close it. A kept session that leaves out a monitor says
+    /// so, since only a new session can share it.
+    async fn portal_coordinate_refusal(
+        &self,
+        session: &PortalPointerSession,
+        action: &str,
+        received: Option<serde_json::Value>,
+    ) -> ActionOutput {
+        let mut output = portal_coordinate_error(action, received);
+        if session.ensure_current_layout().await.is_err() {
+            self.clear_portal_pointer_session(session);
+        } else if !session.shares_every_monitor() {
+            output.message.push_str(PORTAL_PARTIAL_SHARE_NOTE);
+        }
+        output
+    }
+
     fn clear_portal_pointer_session(&self, failed: &PortalPointerSession) {
         failed.invalidate_and_close();
         if let Ok(mut cached) = self.portal_pointer_session.lock() {
@@ -7551,6 +7819,7 @@ impl ComputerUseLinux {
                         .context("post-action screenshot failed")?
                 };
                 self.cache_desktop_size(raw_capture.width, raw_capture.height);
+                self.note_capture_space(&raw_capture).await;
                 let off_screen_note = match crop_window
                     .as_ref()
                     .and_then(|window| window.bounds.as_ref())
@@ -8291,11 +8560,10 @@ impl ComputerUseLinux {
             // the explicit app identity either.
             let rejected = window_enumerated && window_context.is_none();
             let contradictory = window_context.is_some_and(|window| {
-                !window.app_id.as_deref().is_some_and(|actual| {
-                    actual.eq_ignore_ascii_case(app_id)
-                        || (!app_id.contains('.')
-                            && crate::windows::app_id_leaf(actual).eq_ignore_ascii_case(app_id))
-                })
+                !window
+                    .app_id
+                    .as_deref()
+                    .is_some_and(|actual| crate::windows::app_id_matches(actual, app_id))
             });
             if rejected || contradictory {
                 return Some(UNMATCHABLE_ACCESSIBILITY_APP_FILTER.to_string());
@@ -8364,8 +8632,7 @@ impl ComputerUseLinux {
         {
             return None;
         }
-        Some(
-            async {
+        let result = async {
                 let capture =
                     crate::windowing::backends::hyprland::capture_window(window).await?;
                 let note = capture.hidden_workspace.as_ref().map(|hidden| {
@@ -8397,8 +8664,9 @@ impl ComputerUseLinux {
                     note,
                 ))
             }
-            .await,
-        )
+            .await;
+        crate::screenshot::record_capture_attempt(result.as_ref().map(|(raw, _)| raw));
+        Some(result)
     }
 
     /// Hyprland background input: when opted in with
@@ -8523,6 +8791,63 @@ impl ComputerUseLinux {
         if let Ok(mut layout) = self.capture_layout.lock() {
             layout.generation = layout.generation.wrapping_add(1);
             layout.monitors = CaptureMonitors::Unread;
+            layout.space = crate::remote_desktop::CaptureSpace::Unverified;
+        }
+    }
+
+    /// Record what a fresh capture shows, right after `cache_desktop_size`.
+    /// Only COSMIC's portal screenshot is known to return every output in one
+    /// logical-pixel image, so any other source stays unverified. The layout is
+    /// read now, so a later click can tell the monitors changed since (#545).
+    async fn note_capture_space(&self, raw: &RawScreenshotCapture) {
+        if raw.source != crate::screenshot::PORTAL_SOURCE || !self.is_cosmic_wayland_session() {
+            return;
+        }
+        let Some(generation) = self
+            .capture_layout
+            .lock()
+            .ok()
+            .map(|layout| layout.generation)
+        else {
+            return;
+        };
+        let Some(monitors) = crate::remote_desktop::compositor_desktop_layout().await else {
+            return;
+        };
+        let (width, height) = (raw.width, raw.height);
+        let space = if crate::remote_desktop::CaptureSpace::needs_pixel_evidence(
+            &monitors, width, height,
+        ) {
+            // The size is also one monitor's own pixel size: let the image
+            // say whether it shows the gaps of the whole logical desktop.
+            let bytes = raw.bytes.clone();
+            tokio::task::spawn_blocking(move || {
+                let image = image::load_from_memory(&bytes).ok();
+                crate::remote_desktop::CaptureSpace::of_desktop_capture_with_alpha(
+                    &monitors,
+                    width,
+                    height,
+                    |x, y| {
+                        let image = image.as_ref()?;
+                        (image.width() == width && image.height() == height)
+                            .then(|| image::GenericImageView::get_pixel(image, x, y).0[3])
+                    },
+                )
+            })
+            .await
+            .unwrap_or_default()
+        } else {
+            crate::remote_desktop::CaptureSpace::of_desktop_capture_with_alpha(
+                &monitors,
+                width,
+                height,
+                |_, _| None,
+            )
+        };
+        if let Ok(mut layout) = self.capture_layout.lock() {
+            if layout.generation == generation {
+                layout.space = space;
+            }
         }
     }
 
@@ -8652,8 +8977,67 @@ impl ComputerUseLinux {
         x: i32,
         y: i32,
     ) -> Option<(i32, i32)> {
+        self.mapped_portal_point(session, PortalPointSource::Capture, x, y)
+    }
+
+    /// Map a point to the portal. Only a point in capture pixels may use what
+    /// the cached capture is known to show: an element centre comes from
+    /// AT-SPI extents, which on COSMIC are relative to the element's own
+    /// window, so it is mapped as on main and a mixed-scale desktop refuses it.
+    fn mapped_portal_point(
+        &self,
+        session: &PortalPointerSession,
+        source: PortalPointSource,
+        x: i32,
+        y: i32,
+    ) -> Option<(i32, i32)> {
         let capture_size = self.desktop_size.lock().ok().and_then(|guard| *guard);
-        session.logical_point_from_capture(x, y, capture_size)
+        let capture_space = match source {
+            PortalPointSource::Capture => self
+                .capture_layout
+                .lock()
+                .map(|layout| layout.space.clone())
+                .unwrap_or_default(),
+            PortalPointSource::Element => crate::remote_desktop::CaptureSpace::Unverified,
+        };
+        session.logical_point_from_capture(x, y, capture_size, &capture_space)
+    }
+
+    /// A window-relative point reaches the portal already mapped through its
+    /// window's logical rectangle, which reads the capture as the whole
+    /// desktop at one scale. On COSMIC that holds only for a capture the
+    /// mapper accepts, so the capture point has to map too (#547 review).
+    fn checks_window_portal_point(&self) -> bool {
+        self.is_cosmic_wayland_session()
+    }
+
+    fn portal_click_point(
+        &self,
+        session: &PortalPointerSession,
+        direct: Option<(i32, i32)>,
+        source: PortalPointSource,
+        x: i32,
+        y: i32,
+    ) -> Option<(i32, i32)> {
+        checked_portal_point(direct, self.checks_window_portal_point(), || {
+            self.mapped_portal_point(session, source, x, y)
+        })
+    }
+
+    /// None refuses the scroll; Some(None) scrolls under the pointer.
+    fn portal_scroll_target(
+        &self,
+        session: &PortalPointerSession,
+        direct: Option<(i32, i32)>,
+        source: PortalPointSource,
+        target_point: Option<(i32, i32)>,
+    ) -> Option<Option<(i32, i32)>> {
+        checked_portal_scroll_target(
+            direct,
+            target_point,
+            self.checks_window_portal_point(),
+            |x, y| self.mapped_portal_point(session, source, x, y),
+        )
     }
 
     /// Capture size for overlay points, which are in screenshot pixels like
@@ -13574,6 +13958,49 @@ fn portal_action_error(
     }
 }
 
+/// Where a point handed to the portal mapper came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PortalPointSource {
+    /// Screenshot pixels: the cached capture's verified space applies.
+    Capture,
+    /// An AT-SPI element centre, mapped as if the capture were unverified.
+    Element,
+}
+
+/// The portal point for a capture point. `direct` is one a caller mapped
+/// itself; with `check_direct` it is sent only when `mapped`, the capture
+/// mapper's answer for the same point, is not a refusal.
+fn checked_portal_point(
+    direct: Option<(i32, i32)>,
+    check_direct: bool,
+    mapped: impl FnOnce() -> Option<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    match direct {
+        Some(point) if !check_direct => Some(point),
+        Some(point) => mapped().map(|_| point),
+        None => mapped(),
+    }
+}
+
+/// `checked_portal_point` for a scroll, whose target point is optional. A
+/// direct point with no capture point to check is refused.
+fn checked_portal_scroll_target(
+    direct: Option<(i32, i32)>,
+    target_point: Option<(i32, i32)>,
+    check_direct: bool,
+    map: impl FnOnce(i32, i32) -> Option<(i32, i32)>,
+) -> Option<Option<(i32, i32)>> {
+    match (direct, target_point) {
+        (None, None) => Some(None),
+        (Some(point), None) => (!check_direct).then_some(Some(point)),
+        (direct, Some((x, y))) => {
+            checked_portal_point(direct, check_direct, || map(x, y)).map(Some)
+        }
+    }
+}
+
+const PORTAL_PARTIAL_SHARE_NOTE: &str = " This portal session shares only some monitors; to act on another monitor, call reset_portal_session, then share that monitor in the portal dialog the next pointer action opens.";
+
 fn portal_coordinate_error(action: &str, received: Option<serde_json::Value>) -> ActionOutput {
     ActionOutput {
         ok: false,
@@ -15657,6 +16084,131 @@ mod tests {
     use crate::windows::{WindowBounds, GNOME_SHELL_EXTENSION_BACKEND, NIRI_BACKEND};
     use std::os::unix::fs::PermissionsExt;
 
+    #[tokio::test]
+    async fn reset_portal_session_deletes_only_the_chosen_saved_grants() {
+        let root = std::env::temp_dir().join(format!(
+            "cul-reset-portal-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("codex-computer-use-linux");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let token = |name: &str| state.join(format!("remote-desktop-{name}.token"));
+        for name in ["pointer", "keyboard", "keyboard-clipboard"] {
+            std::fs::write(token(name), format!("{name}-token")).unwrap();
+            std::fs::set_permissions(token(name), std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        // Other tests that change the environment hold the same lock.
+        let _serial = SHELL_ENV_TEST_LOCK.lock().await;
+        let _state_home = EnvVarGuard::set("XDG_STATE_HOME", root.to_str().unwrap());
+        let server = ComputerUseLinux::default();
+
+        let Json(output) = server
+            .reset_portal_session(Parameters(ResetPortalSessionParams::default()))
+            .await;
+        assert!(output.ok, "{}", output.message);
+        assert!(output.closed_sessions.is_empty() && output.retired_sessions.is_empty());
+        assert_eq!(output.forgotten_grants, vec!["pointer"]);
+        assert!(!token("pointer").exists());
+        assert!(token("keyboard").exists() && token("keyboard-clipboard").exists());
+
+        let Json(output) = server
+            .reset_portal_session(Parameters(ResetPortalSessionParams {
+                devices: Some(PortalResetDevices::Keyboard),
+            }))
+            .await;
+        assert!(output.ok, "{}", output.message);
+        assert_eq!(
+            output.forgotten_grants,
+            vec!["keyboard", "keyboard+clipboard"]
+        );
+        assert!(!token("keyboard").exists() && !token("keyboard-clipboard").exists());
+
+        // Idempotent: nothing left to close or forget.
+        let Json(output) = server
+            .reset_portal_session(Parameters(ResetPortalSessionParams {
+                devices: Some(PortalResetDevices::All),
+            }))
+            .await;
+        assert!(output.ok);
+        assert!(output.forgotten_grants.is_empty());
+        assert!(output
+            .message
+            .starts_with("No portal session was open and no grant was saved."));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn reset_portal_session_schema_defaults_to_the_pointer() {
+        let params: ResetPortalSessionParams =
+            serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(
+            params.devices.unwrap_or_default(),
+            PortalResetDevices::Pointer
+        );
+        let params: ResetPortalSessionParams =
+            serde_json::from_value(serde_json::json!({"devices": "all"})).unwrap();
+        assert_eq!(params.devices, Some(PortalResetDevices::All));
+        assert!(serde_json::from_value::<ResetPortalSessionParams>(
+            serde_json::json!({"devices": "mouse"})
+        )
+        .is_err());
+        let output = reset_portal_session_output(
+            PortalResetDevices::Pointer,
+            vec!["pointer"],
+            Vec::new(),
+            vec!["pointer"],
+            Vec::new(),
+        );
+        assert!(output.ok);
+        assert_eq!(
+            output.message,
+            "Closed the pointer portal session and deleted the saved pointer grant. The next pointer action through the portal opens a new portal dialog. Share every monitor the task needs there."
+        );
+        let failed = reset_portal_session_output(
+            PortalResetDevices::Keyboard,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec!["could not delete the saved keyboard grant: timed out".to_string()],
+        );
+        assert!(!failed.ok);
+        let kept = reset_portal_session_output(
+            PortalResetDevices::Keyboard,
+            vec!["keyboard"],
+            vec!["keyboard+clipboard"],
+            Vec::new(),
+            Vec::new(),
+        );
+        assert_eq!(kept.closed_sessions, vec!["keyboard"]);
+        assert_eq!(kept.retired_sessions, vec!["keyboard+clipboard"]);
+        assert!(kept.message.starts_with("Closed the keyboard portal session. The keyboard+clipboard session sends no more input"));
+        let only_kept = reset_portal_session_output(
+            PortalResetDevices::Keyboard,
+            Vec::new(),
+            vec!["keyboard+clipboard"],
+            Vec::new(),
+            Vec::new(),
+        );
+        assert!(only_kept
+            .message
+            .starts_with("The keyboard+clipboard session sends no more input"));
+        assert!(!failed.ok);
+        assert!(failed
+            .message
+            .ends_with("Error: could not delete the saved keyboard grant: timed out."));
+    }
+
+    #[test]
+    fn a_partial_share_refusal_names_reset_portal_session() {
+        assert!(PORTAL_PARTIAL_SHARE_NOTE.contains("call reset_portal_session"));
+        assert!(!PORTAL_PARTIAL_SHARE_NOTE.contains("restart"));
+    }
+
     #[test]
     fn mcp_server_version_matches_cargo() {
         let info = rmcp::ServerHandler::get_info(&ComputerUseLinux::default());
@@ -17158,6 +17710,7 @@ case "$*" in *"-- 5001 1301"*) echo "xdotool: test failure" >&2; exit 1 ;; esac
                 can_send_development_input: true,
                 can_capture_screenshots: true,
                 screenshot_capture_status: crate::diagnostics::ScreenshotCaptureStatus::Verified,
+                last_screenshot_capture: None,
                 recommended_next_step: String::new(),
                 blockers: Vec::new(),
                 warnings: Vec::new(),
@@ -17205,6 +17758,32 @@ case "$*" in *"-- 5001 1301"*) echo "xdotool: test failure" >&2; exit 1 ;; esac
         assert_eq!(structured["screenshot"]["width"], 64);
         assert_eq!(structured["screenshot"]["mime_type"], "image/png");
         assert!(structured["screenshot"].get("data_url").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_tree_only_app_state_says_capture_was_skipped_not_unverified() {
+        // Issue #560: include_screenshot=false used to ask for a screenshot to
+        // verify capture on every call, even right after a capture worked.
+        let (server, _) = server_with_labelled_diagnostics(|| false, || true);
+        let state =
+            app_state_value(&server, serde_json::json!({"include_screenshot": false})).await;
+        let readiness = &state["readiness"];
+        assert_eq!(readiness["can_capture_screenshots"], false, "{readiness}");
+        assert_eq!(readiness["screenshot_capture_status"], "unverified");
+        let warnings = readiness["warnings"].as_array().unwrap();
+        assert!(
+            warnings
+                .iter()
+                .all(|warning| !warning.as_str().unwrap().contains("to verify capture")),
+            "{readiness}"
+        );
+        assert!(
+            warnings.iter().any(|warning| warning
+                .as_str()
+                .unwrap()
+                .starts_with("This request skipped screenshot capture")),
+            "{readiness}"
+        );
     }
 
     #[test]
@@ -18440,6 +19019,30 @@ esac
                 Some(UNMATCHABLE_ACCESSIBILITY_APP_FILTER)
             );
         }
+    }
+
+    #[tokio::test]
+    async fn app_id_without_desktop_suffix_keeps_its_resolved_window() {
+        let backend = ComputerUseLinux::default();
+        let window = window_info(
+            1,
+            Some("Calculator"),
+            Some("org.gnome.Calculator.desktop"),
+            None,
+            Some(123),
+        );
+        let params: GetAppStateParams =
+            serde_json::from_value(serde_json::json!({ "app_id": "org.gnome.Calculator" }))
+                .unwrap();
+        let resolved =
+            resolve_window_target(std::slice::from_ref(&window), &params.window_target()).unwrap();
+        let filter = backend
+            .resolve_accessibility_app_filter_with(&params, Some(resolved), true, || async {
+                Ok(Vec::new())
+            })
+            .await;
+        // The window's pid scopes the traversal; the filter is not refused.
+        assert_eq!(filter, None);
     }
 
     #[test]
@@ -27342,6 +27945,131 @@ mod pixelflux_routing_tests {
             None
         );
         assert_eq!(pixelflux_point_for_element(bounds, (2864, 1536), &[]), None);
+    }
+
+    // #547 review: a COSMIC window-relative point arrives already mapped
+    // through the window's logical rectangle. On a mixed-scale desktop that is
+    // only right for a capture verified as the logical desktop.
+    fn mixed_scale_capture_point(
+        x: i32,
+        y: i32,
+        space: &crate::remote_desktop::CaptureSpace,
+    ) -> Option<(i32, i32)> {
+        crate::remote_desktop::map_mixed_scale_capture_point_for_tests(x, y, (2773, 1280), space)
+    }
+
+    #[test]
+    fn window_relative_click_needs_a_verified_capture() {
+        let unverified = crate::remote_desktop::CaptureSpace::Unverified;
+        let logical = crate::remote_desktop::mixed_scale_logical_capture_for_tests();
+        let direct = Some((722, 49));
+        assert_eq!(
+            super::checked_portal_point(direct, true, || mixed_scale_capture_point(
+                722,
+                49,
+                &unverified
+            )),
+            None
+        );
+        assert_eq!(
+            super::checked_portal_point(direct, true, || mixed_scale_capture_point(
+                722, 49, &logical
+            )),
+            direct
+        );
+        // A point on the monitor the portal did not share stays refused.
+        assert_eq!(
+            super::checked_portal_point(Some((2311, 1127)), true, || {
+                mixed_scale_capture_point(2311, 1127, &logical)
+            }),
+            None
+        );
+        // Absolute clicks have no direct point and keep the mapper's answer.
+        assert_eq!(
+            super::checked_portal_point(None, true, || mixed_scale_capture_point(
+                722,
+                49,
+                &unverified
+            )),
+            None
+        );
+        assert_eq!(
+            super::checked_portal_point(None, true, || mixed_scale_capture_point(
+                722, 49, &logical
+            )),
+            Some((722, 49))
+        );
+        // Other desktops map their own points (KWin elements) and are not checked.
+        assert_eq!(
+            super::checked_portal_point(direct, false, || -> Option<(i32, i32)> {
+                panic!("an unchecked direct point does not consult the mapper")
+            }),
+            direct
+        );
+    }
+
+    #[test]
+    fn targeted_scroll_needs_a_verified_capture() {
+        let unverified = crate::remote_desktop::CaptureSpace::Unverified;
+        let logical = crate::remote_desktop::mixed_scale_logical_capture_for_tests();
+        let direct = Some((722, 49));
+        let target = Some((722, 49));
+        assert_eq!(
+            super::checked_portal_scroll_target(direct, target, true, |x, y| {
+                mixed_scale_capture_point(x, y, &unverified)
+            }),
+            None
+        );
+        assert_eq!(
+            super::checked_portal_scroll_target(direct, target, true, |x, y| {
+                mixed_scale_capture_point(x, y, &logical)
+            }),
+            Some(direct)
+        );
+        // A direct point with nothing to check it against is refused.
+        assert_eq!(
+            super::checked_portal_scroll_target(direct, None, true, |x, y| {
+                mixed_scale_capture_point(x, y, &logical)
+            }),
+            None
+        );
+        // No target at all scrolls under the pointer, as before.
+        assert_eq!(
+            super::checked_portal_scroll_target(None, None, true, |x, y| {
+                mixed_scale_capture_point(x, y, &unverified)
+            }),
+            Some(None)
+        );
+        assert_eq!(
+            super::checked_portal_scroll_target(None, target, true, |x, y| {
+                mixed_scale_capture_point(x, y, &unverified)
+            }),
+            None
+        );
+        assert_eq!(
+            super::checked_portal_scroll_target(
+                direct,
+                target,
+                false,
+                |_, _| -> Option<(i32, i32)> {
+                    panic!("an unchecked direct point does not consult the mapper")
+                }
+            ),
+            Some(direct)
+        );
+    }
+
+    #[test]
+    fn a_new_capture_forgets_what_the_previous_one_showed() {
+        let server = super::ComputerUseLinux::default();
+        server.cache_desktop_size(2773, 1280);
+        server.capture_layout.lock().unwrap().space =
+            crate::remote_desktop::CaptureSpace::LogicalDesktop(Vec::new());
+        server.cache_desktop_size(2773, 1280);
+        assert_eq!(
+            server.capture_layout.lock().unwrap().space,
+            crate::remote_desktop::CaptureSpace::Unverified
+        );
     }
 
     #[test]

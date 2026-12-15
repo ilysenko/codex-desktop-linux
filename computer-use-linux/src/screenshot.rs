@@ -41,6 +41,9 @@ pub const MIN_SCREENSHOT_JPEG_QUALITY: u8 = 1;
 pub const MAX_SCREENSHOT_JPEG_QUALITY: u8 = 95;
 const MIN_SCREENSHOT_MAX_BYTES: usize = 1024;
 
+/// `source` of a capture the XDG Screenshot portal returned.
+pub(crate) const PORTAL_SOURCE: &str = "xdg-desktop-portal";
+
 #[derive(Debug, Clone)]
 pub struct RawScreenshotCapture {
     pub mime_type: String,
@@ -393,8 +396,52 @@ pub(crate) fn dms_on_path() -> bool {
     })
 }
 
+/// The latest raw capture this process attempted, from any tool, for the
+/// readiness block of a later request that skips capture.
+static LAST_CAPTURE_ATTEMPT: std::sync::Mutex<Option<CaptureAttempt>> = std::sync::Mutex::new(None);
+
+#[derive(Debug, Clone)]
+struct CaptureAttempt {
+    /// The route that captured the image; `None` when the attempt failed.
+    source: Option<String>,
+    at: std::time::Instant,
+}
+
+impl CaptureAttempt {
+    fn new(result: Result<&RawScreenshotCapture, &anyhow::Error>, at: std::time::Instant) -> Self {
+        Self {
+            source: result.ok().map(|capture| capture.source.clone()),
+            at,
+        }
+    }
+
+    fn report(&self, now: std::time::Instant) -> crate::diagnostics::LastScreenshotCapture {
+        crate::diagnostics::LastScreenshotCapture {
+            ok: self.source.is_some(),
+            source: self.source.clone(),
+            age_seconds: now.saturating_duration_since(self.at).as_secs(),
+        }
+    }
+}
+
+/// Record a raw capture attempt, successful or not.
+pub(crate) fn record_capture_attempt(result: Result<&RawScreenshotCapture, &anyhow::Error>) {
+    if let Ok(mut last) = LAST_CAPTURE_ATTEMPT.lock() {
+        *last = Some(CaptureAttempt::new(result, std::time::Instant::now()));
+    }
+}
+
+/// The latest raw capture attempt of this process, aged to now.
+pub(crate) fn last_capture_attempt() -> Option<crate::diagnostics::LastScreenshotCapture> {
+    let last = LAST_CAPTURE_ATTEMPT.lock().ok()?;
+    last.as_ref()
+        .map(|attempt| attempt.report(std::time::Instant::now()))
+}
+
 pub async fn capture_screenshot_raw() -> Result<RawScreenshotCapture> {
-    let capture = capture_screenshot_raw_unrecorded().await?;
+    let capture = capture_screenshot_raw_unrecorded().await;
+    record_capture_attempt(capture.as_ref());
+    let capture = capture?;
     if let Ok(mut last) = LAST_CAPTURE_SIZE.lock() {
         *last = Some((capture.width, capture.height));
     }
@@ -855,7 +902,7 @@ async fn read_portal_png_as_capture(
         path: path.clone(),
         request,
     };
-    read_png_as_capture(path, "xdg-desktop-portal", cleanup).await
+    read_png_as_capture(path, PORTAL_SOURCE, cleanup).await
 }
 
 /// Upper bound on a `dms screenshot` run. It is tried ahead of the portal on
@@ -1320,6 +1367,35 @@ fn unique_suffix() -> String {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_capture_attempt_reports_its_outcome_route_and_age() {
+        let start = std::time::Instant::now();
+        let capture = RawScreenshotCapture {
+            mime_type: "image/png".to_string(),
+            bytes: Vec::new(),
+            source: PORTAL_SOURCE.to_string(),
+            width: 1,
+            height: 1,
+        };
+        let ok = CaptureAttempt::new(Ok(&capture), start);
+        assert_eq!(
+            ok.report(start + std::time::Duration::from_millis(12_400)),
+            crate::diagnostics::LastScreenshotCapture {
+                ok: true,
+                source: Some(PORTAL_SOURCE.to_string()),
+                age_seconds: 12,
+            }
+        );
+        let error = anyhow!("portal denied");
+        let failed = CaptureAttempt::new(Err(&error), start);
+        let report = failed.report(start);
+        assert!(!report.ok);
+        assert_eq!(report.source, None);
+        assert_eq!(report.age_seconds, 0);
+        let json = serde_json::to_value(&report).unwrap();
+        assert!(json.get("source").is_none(), "{json}");
+    }
 
     fn test_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(

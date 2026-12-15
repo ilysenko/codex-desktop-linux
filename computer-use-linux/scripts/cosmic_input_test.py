@@ -191,7 +191,12 @@ def run_private(directory):
                      ('type_text', {'text': 'implicit'}, False),
                      ('type_text', {'text': 'app selector', 'app_id': 'fixture.editor'}, False),
                      ('type_text', {'text': 'must not leak', 'window_id': 1}, True),
-                     ('press_key', {'key': 'Ctrl+A', 'window_id': 1}, False),
+                     # COSMIC taps a portal keysym (press and release at once), so a
+                     # chord goes out as physical keycodes, held and released in reverse.
+                     ('press_key', {'key': 'Ctrl+A', 'window_id': 1,
+                                    '_keys': [(29, 1), (30, 1), (30, 0), (29, 0)]}, False),
+                     ('press_key', {'key': 'Ctrl+Shift+Left', 'window_id': 1,
+                                    '_keys': [(29, 1), (42, 1), (105, 1), (105, 0), (42, 0), (29, 0)]}, False),
                      ('press_key', {'key': 'Enter'}, False),
                      ('press_key', {'key': 'Enter', 'window_id': 1}, True),
                      ('press_key', {'key': 'Enter', 'window_id': 1}, 'cancel'),
@@ -221,6 +226,7 @@ def run_private(directory):
         for name, arguments, denied in scenarios:
             introspect = arguments.pop('_introspect', False)
             notes = arguments.pop('_notes', [])
+            keys = arguments.pop('_keys', None)
             overview = False
             os.environ['CUL_TEST_KEEP_FOCUS'] = '1' if arguments.pop('_keep_focus', False) else '0'
             env['CUL_TEST_INTROSPECT'] = '1' if introspect else '0'
@@ -242,7 +248,7 @@ def run_private(directory):
                         assert result.get('isError') and not output['ok'], output
                         assert not log, log
                         if denied == 'cancel':
-                            assert 'RemoteDesktop Start denied' in output['message'], output
+                            assert 'RemoteDesktop Start (response code 1): was cancelled' in output['message'], output
                         if notes:
                             assert output['message'].endswith(' ' + ' '.join(notes)), output
                     else:
@@ -250,6 +256,10 @@ def run_private(directory):
                         assert log, 'no portal input recorded'
                         if name in ('type_text', 'press_key') or arguments.get('window_id') or arguments.get('app_id'):
                             assert all(item[1] == '1' for item in log), log
+                        if keys is not None:
+                            sent = [(item[0], tuple(item[2])) for item in log
+                                    if item[0].startswith('NotifyKeyboard')]
+                            assert sent == [('NotifyKeyboardKeycode', key) for key in keys], sent
                         if name in ('click', 'drag', 'scroll'):
                             # Every sent point is on a shared monitor, even where a drag crosses the gap.
                             assert 'WARNING' not in output['message'], output
