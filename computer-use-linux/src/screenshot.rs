@@ -360,8 +360,8 @@ pub(crate) fn last_capture_size() -> Option<(u32, u32)> {
 
 /// Whether the next capture on an Umbriel session is expected to cover every
 /// output, in the order `capture_screenshot_raw` picks a route: a forced
-/// backend decides alone, then Pixelflux when configured, then `dms` when it
-/// is on `PATH`. A guess for before the first capture; `last_capture_size`
+/// backend decides alone, then Pixelflux when configured, then `dms` or `grim`
+/// when available. A guess for before the first capture; `last_capture_size`
 /// is the fact afterwards.
 pub(crate) fn all_outputs_capture_expected() -> bool {
     if cfg!(test) {
@@ -371,6 +371,8 @@ pub(crate) fn all_outputs_capture_expected() -> bool {
         forced_backend(),
         crate::pixelflux::PixelfluxConfig::from_env().is_some(),
         dms_on_path(),
+        grim_preferred_now(),
+        grim_available(),
     )
 }
 
@@ -378,11 +380,14 @@ fn all_outputs_route_expected(
     forced: Result<Option<ScreenshotBackend>>,
     pixelflux_configured: bool,
     dms_on_path: bool,
+    grim_preferred: bool,
+    grim_available: bool,
 ) -> bool {
     match forced {
         Ok(Some(ScreenshotBackend::Dms)) => dms_on_path,
+        Ok(Some(ScreenshotBackend::Grim)) => grim_available,
         Ok(Some(_)) | Err(_) => false,
-        Ok(None) => !pixelflux_configured && dms_on_path,
+        Ok(None) => !pixelflux_configured && (dms_on_path || grim_preferred),
     }
 }
 
@@ -560,7 +565,7 @@ fn grim_preferred_now() -> bool {
 }
 
 /// True when PATH holds an executable `grim`.
-fn grim_available() -> bool {
+pub(crate) fn grim_available() -> bool {
     std::env::var_os("PATH").is_some_and(|path| crate::server::executable_in(&path, "grim"))
 }
 
@@ -1663,28 +1668,76 @@ mod tests {
     #[test]
     fn a_forced_backend_decides_the_all_outputs_route_ahead_of_pixelflux() {
         let forced = |backend| Ok(Some(backend));
-        // Forced dms wins over a configured Pixelflux, as in the capture chain.
+        // Forced dms or grim wins over a configured Pixelflux, as in the capture chain.
         assert!(all_outputs_route_expected(
             forced(ScreenshotBackend::Dms),
             true,
-            true
+            true,
+            false,
+            false
         ));
         assert!(!all_outputs_route_expected(
             forced(ScreenshotBackend::Dms),
+            false,
+            false,
+            true,
+            true
+        ));
+        assert!(all_outputs_route_expected(
+            forced(ScreenshotBackend::Grim),
+            true,
+            false,
+            false,
+            true
+        ));
+        assert!(!all_outputs_route_expected(
+            forced(ScreenshotBackend::Grim),
+            false,
+            true,
             false,
             false
         ));
         assert!(!all_outputs_route_expected(
             forced(ScreenshotBackend::Portal),
             false,
+            true,
+            true,
             true
         ));
-        // Unforced: Pixelflux is tried first.
-        assert!(!all_outputs_route_expected(Ok(None), true, true));
-        assert!(all_outputs_route_expected(Ok(None), false, true));
+        // Unforced: Pixelflux is tried first, then dms, then grim.
+        assert!(!all_outputs_route_expected(
+            Ok(None),
+            true,
+            true,
+            true,
+            true
+        ));
+        assert!(all_outputs_route_expected(
+            Ok(None),
+            false,
+            true,
+            false,
+            false
+        ));
+        assert!(all_outputs_route_expected(
+            Ok(None),
+            false,
+            false,
+            true,
+            true
+        ));
+        assert!(!all_outputs_route_expected(
+            Ok(None),
+            false,
+            false,
+            false,
+            true
+        ));
         assert!(!all_outputs_route_expected(
             Err(anyhow!("bad")),
             false,
+            true,
+            true,
             true
         ));
     }

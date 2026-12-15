@@ -695,6 +695,11 @@ pub(crate) async fn compositor_desktop_layout() -> Option<Vec<LogicalMonitor>> {
             return Some(layout);
         }
     }
+    if crate::windowing::backends::umbriel::is_umbriel_session() {
+        if let Some(layout) = crate::windowing::backends::umbriel::monitor_layout().await {
+            return Some(layout);
+        }
+    }
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         if let Some(layout) = crate::wlr_outputs::wlr_output_layout().await {
             return Some(layout);

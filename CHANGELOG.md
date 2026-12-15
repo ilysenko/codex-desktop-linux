@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync the embedded Computer Use backend to standalone v0.7.72. The crate is
+  0.7.72. Umbriel layouts whose outputs use different scales now work: `grim -`
+  captures all outputs at the greatest output scale, so window bounds,
+  per-monitor screenshots and the uinput pointer use that capture space, and
+  bounds are published before the first screenshot when `grim` is installed,
+  not only with `dms`. Umbriel 1.1 workspace names (`ws-<index>` and
+  `<output>:ws-<index>`) give the window's workspace index. On Umbriel,
+  `screenshot` with `raise_window=false` captures an unfocused, covered or
+  hidden-workspace window through `grim -T` (source `umbriel-grim-toplevel`)
+  without raising it, scaled to the window's bounds; when `grim -T` fails
+  (grim before 1.5), a visible window is still cropped from the desktop
+  capture. `doctor` names the Umbriel window backend and warns on a
+  multi-output Umbriel session when only the single-output portal can capture.
 - Computer Use: Work can drive the built-in browser when `computer-use-linux`
   and Any App are enabled. Work clones its executor launch config from the original object,
   which never received the verified plugin root, so staging the shared Browser
