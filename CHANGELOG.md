@@ -15,7 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   replaces the clipboard, so the backend saves the clipboard first and a hidden
   `codex-computer-use-linux` helper restores it when it still holds the
   captured PNG; the restore waits up to 500 ms for niri to set the selection.
-  When the restore is skipped, the result carries a `clipboard_note`.
+  When the restore is skipped, `screenshot` carries a `clipboard_note` and a
+  post-action screenshot adds the same text to `notes`. Read-only
+  `get_app_state` still refuses a window target without bounds.
 - Sync the embedded Computer Use backend to standalone v0.7.70. The crate is
   0.7.70. A click, scroll or drag through the uinput pointer at the point of
   the previous one moves the pointer there again: the kernel drops an absolute
