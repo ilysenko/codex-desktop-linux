@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync the embedded Computer Use backend to standalone v0.7.70. The crate is
+  0.7.70. A click, scroll or drag through the uinput pointer at the point of
+  the previous one moves the pointer there again: the kernel drops an absolute
+  event that repeats the axis's last value, so the press landed wherever the
+  physical mouse had moved. A repeated position now goes one unit off in its
+  own frame, then to the target; a drag step that repeats the previous one
+  sends nothing.
 - Sync the embedded Computer Use backend to standalone v0.7.69 (with v0.7.68).
   The crate is 0.7.69.
   - Security: the Codex GNOME Shell extension answers its `WindowControl`
