@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync the embedded Computer Use backend to standalone v0.7.71. The crate is
+  0.7.71. A targeted screenshot on niri no longer fails when niri reports no
+  usable window bounds, as niri 26.04 does for tiled windows. With no forced
+  screenshot backend (`CODEX_COMPUTER_USE_SCREENSHOT_BACKEND` or
+  `COMPUTER_USE_LINUX_SCREENSHOT_BACKEND`), `screenshot` and
+  `screenshot_after="window"` capture the window by id through niri's
+  `screenshot-window` action. That action shows a desktop notification and
+  replaces the clipboard, so the backend saves the clipboard first and a hidden
+  `codex-computer-use-linux` helper restores it when it still holds the
+  captured PNG; the restore waits up to 500 ms for niri to set the selection.
+  When the restore is skipped, the result carries a `clipboard_note`.
 - Sync the embedded Computer Use backend to standalone v0.7.70. The crate is
   0.7.70. A click, scroll or drag through the uinput pointer at the point of
   the previous one moves the pointer there again: the kernel drops an absolute

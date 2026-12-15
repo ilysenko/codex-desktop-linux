@@ -29,7 +29,7 @@ const PORTAL_DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_SCREENSHOT_INTERFACE: &str = "org.freedesktop.portal.Screenshot";
 const PORTAL_REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";
 const PORTAL_REQUEST_PATH_NAMESPACE: &str = "/org/freedesktop/portal/desktop/request";
-const MAX_SCREENSHOT_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_SCREENSHOT_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SCREENSHOT_SOURCE_PIXELS: u64 = 128 * 1024 * 1024;
 
 pub const DEFAULT_SCREENSHOT_MAX_DIMENSION: u32 = 1920;
@@ -660,6 +660,18 @@ fn forced_backend() -> Result<Option<ScreenshotBackend>> {
         }
     }
     Ok(None)
+}
+
+/// True when the environment pins a screenshot backend, including an invalid
+/// value that will be rejected by `forced_backend`.
+pub(crate) fn screenshot_backend_forced() -> bool {
+    [SCREENSHOT_BACKEND_ENV, SCREENSHOT_BACKEND_ENV_STANDALONE]
+        .into_iter()
+        .any(|key| screenshot_backend_forced_value(std::env::var(key).ok().as_deref()))
+}
+
+fn screenshot_backend_forced_value(value: Option<&str>) -> bool {
+    value.is_some_and(|value| !value.trim().is_empty())
 }
 
 pub async fn capture_screenshot() -> Result<ScreenshotCapture> {
@@ -1728,6 +1740,15 @@ mod tests {
         std::env::remove_var(SCREENSHOT_BACKEND_ENV);
         std::env::remove_var(SCREENSHOT_BACKEND_ENV_STANDALONE);
         assert_eq!(forced_backend().unwrap(), None);
+    }
+
+    #[test]
+    fn forced_backend_flag_treats_blank_as_unset() {
+        assert!(!screenshot_backend_forced_value(None));
+        assert!(!screenshot_backend_forced_value(Some("")));
+        assert!(!screenshot_backend_forced_value(Some("   ")));
+        assert!(screenshot_backend_forced_value(Some("portal")));
+        assert!(screenshot_backend_forced_value(Some("bogus")));
     }
 
     #[tokio::test]
