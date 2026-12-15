@@ -14,20 +14,34 @@ const {
   shortcutContract, patchSource, applyAnnotationSubmit, discoverAnnotationSubmitAssets, validateNativeEditor,
 } = require("./patches/selected-text-annotation-submit.js");
 
-// Keep the frozen behavioral VM excerpt and model the signed 26.1209.21633
+// Current rspack emits direct module-member calls (`lo.W7(l,e)`); only the
+// React compiler cache keeps the indirect `(0,lc.c)` form.
+function directModuleCalls(source) {
+  return source.replace(/\(0,(l[aio]\.[A-Za-z_$][\w$]*|tk\.e)\)/gu, "$1");
+}
+
+// Keep the frozen behavioral VM excerpt and model the signed 26.1212.21740
 // shortcut owner, which tests its editable-scoped commands with a variadic
 // membership helper instead of an equality chain.
-const shortcutOwner = official.shortcutOwner.replace('"focusPageBlockControls"===l||"copyPageLink"===l',
-  '(0,li.E)(l,"focusPageBlockControls","newPrivatePage","copyPageLink")');
+const shortcutOwner = directModuleCalls(official.shortcutOwner).replace('"focusPageBlockControls"===l||"copyPageLink"===l',
+  'li.E(l,"focusPageBlockControls","newPrivatePage","copyPageLink")');
 
 // Adapt the frozen minified capture handler's Enter branch to the verified
-// signed bundle's early guard and precomputed direct/saved mode.
-const annotationKeyDown = official.annotationKeyDown.replace(
+// signed bundle's early guard, shared primary-modifier helper, and resolved
+// modified (Ctrl+Enter) submit mode.
+const annotationKeyDown = directModuleCalls(official.annotationKeyDown).replace(
   'let a=e.nativeEvent.composedPath();if("Enter"===e.key&&',
   'if("Enter"!==e.key)return;let a=e.nativeEvent.composedPath();if(').replace(
+  "(e.metaKey||e.ctrlKey)&&", "t$.L(e)&&").replace(
   'if(e.preventDefault(),e.stopPropagation(),e.repeat)return;null!=nH&&ed&&ec?n8("direct","keyboard"):null==nH&&ed?n8(n7,"keyboard"):n8("saved","keyboard")',
   'e.preventDefault(),e.stopPropagation(),e.repeat||n8(ap,"keyboard")');
-const keyboardMode = 'ac="saved",ap=ed&&(null==nH||ec)&&"saved"===ac?"direct":"saved"';
+const keyboardMode = 'ac="saved",{activeCreateSubmitMode:az,primarySubmitMode:aO,modifiedSubmitMode:ap,' +
+  'createButtonMode:aH}=function({editCommentId:e,allowDirectSubmit:t,allowDirectSubmitOnEdit:n,' +
+  'defaultCreateSubmitMode:r,modifierActive:a}){let l=t?r:"saved";if(null!=e)return{activeCreateSubmitMode:l,' +
+  'primarySubmitMode:"saved",modifiedSubmitMode:t&&n?"direct":"saved",createButtonMode:l};' +
+  'let o=t&&"saved"===l?"direct":"saved";return{activeCreateSubmitMode:l,primarySubmitMode:l,' +
+  'modifiedSubmitMode:o,createButtonMode:a?o:l}}({editCommentId:nH,allowDirectSubmit:ed,' +
+  'allowDirectSubmitOnEdit:ec,defaultCreateSubmitMode:ac,modifierActive:!1})';
 
 const enabledContext = { feature: { settings: { tweaks: { selection: { annotationSubmit: { enabled: true } } } } } };
 
@@ -81,7 +95,7 @@ function nativeHandlers(source, eventState, { mode = "create", storedBody, draft
   deepEqual.current = [];
   const context = vm.createContext({ Element, Symbol, Promise, ...eventState,
     // Shortcut owner dependencies.
-    c: { c: memo, R: null }, lc: { c: memo }, la: { QR: () => false, TY: (target) => target instanceof Element },
+    c: { c: memo, R: null }, lc: { c: memo }, t$: { L: (event) => event.metaKey || event.ctrlKey }, la: { QR: () => false, TY: (target) => target instanceof Element },
     li: { ho: () => false, E: (value, ...options) => options.includes(value), EE: (options) => { registered = options; } },
     lo: { aP: () => false, W7: () => {
       generalCalls += 1;
@@ -145,7 +159,7 @@ function appFixture(t, source = shortcutOwner) {
 }
 
 const currentShortcutSource = shortcutOwner
-  .replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "((0,lo.W7)(l,e))&&(e.preventDefault(),");
+  .replace("lo.W7(l,e)&&(e.preventDefault(),", "(lo.W7(l,e))&&(e.preventDefault(),");
 
 function withWarnings(callback) {
   const messages = [];
@@ -268,7 +282,10 @@ test("missing, ambiguous, changed, and partially patched contracts leave assets 
     shortcutOwner.replace("clearAllUnreads", "renamedCommand"),
     shortcutOwner.replace('"newPrivatePage",', ""),
     shortcutOwner + shortcutOwner,
-    shortcutOwner.replace("(0,lo.W7)(l,e)&&(e.preventDefault(),", "(0,lo.W7)(l,e)&&(e.stopPropagation(),"),
+    shortcutOwner.replace("lo.W7(l,e)&&(e.preventDefault(),", "lo.W7(l,e)&&(e.stopPropagation(),"),
+    // The previous indirect-call bundle shape is no longer current.
+    shortcutOwner.replace("lo.W7(l,e)&&(e.preventDefault(),", "(0,lo.W7)(l,e)&&(e.preventDefault(),"),
+    shortcutOwner.replace('li.E(l,"focusPageBlockControls"', '(0,li.E)(l,"focusPageBlockControls"'),
     shortcutOwner.replace("onKeyDown:s}", "onKeyDown:otherHandler}"),
     // Retired handler preambles are no longer accepted.
     shortcutOwner.replace(handler,
@@ -276,7 +293,7 @@ test("missing, ambiguous, changed, and partially patched contracts leave assets 
     shortcutOwner.replace(handler,
       "s=e=>{let t=e.target instanceof Element?e.target:null;if(!e.defaultPrevented)return;"),
     // Retired 26.1204-shaped equality chains are no longer accepted.
-    shortcutOwner.replace('(0,li.E)(l,"focusPageBlockControls","newPrivatePage","copyPageLink")',
+    shortcutOwner.replace('li.E(l,"focusPageBlockControls","newPrivatePage","copyPageLink")',
       '"focusPageBlockControls"===l||"newPrivatePage"===l||"copyPageLink"===l'),
     shortcutOwner.replace("id:l,accelerator:", "id:otherCommand,accelerator:"),
     shortcutOwner + `/*${RUNTIME_MARKER}*/`,
@@ -321,9 +338,12 @@ test("missing or changed native annotation scope and Ctrl+Enter handling reject 
     (app) => rewrite(editor(app), "keyboardEventTarget:window,onDirectSubmit:T", "keyboardEventTarget:window"),
     (app) => fs.unlinkSync(card(app)),
     (app) => rewrite(card(app), "r.d(t,{s:()=>tq})", "r.d(t,{other:()=>tq})"),
-    (app) => rewrite(card(app), "e.ctrlKey", "e.changedModifier"),
+    (app) => rewrite(card(app), "t$.L(e)&&", ""),
+    (app) => rewrite(card(app), "t$.L(e)&&", "(e.metaKey||e.ctrlKey)&&"),
     (app) => rewrite(card(app), 'n8(ap,"keyboard")', 'n8(ac,"keyboard")'),
-    (app) => rewrite(card(app), '"saved"===ac?"direct":"saved"', '"saved"===ac?"saved":"saved"'),
+    (app) => rewrite(card(app), '"saved"===l?"direct":"saved"', '"saved"===l?"saved":"saved"'),
+    (app) => rewrite(card(app), 'modifiedSubmitMode:t&&n?"direct":"saved"', 'modifiedSubmitMode:"saved"'),
+    (app) => rewrite(card(app), "modifiedSubmitMode:ap,", "primaryMode:ap,"),
     (app) => rewrite(card(app), 'case"submit":"direct"===e?U(n.payload)', 'case"submit":"direct"===e?W(n.payload)'),
     (app) => rewrite(card(app), '}})};', '}}};'),
     (app) => rewrite(card(app), "if(e.defaultPrevented||e.nativeEvent.isComposing)return;", "if(e.defaultPrevented)return;"),

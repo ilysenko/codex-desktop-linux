@@ -11,13 +11,14 @@ const { loadLinuxFeaturePatchDescriptors } = require("../../scripts/lib/linux-fe
 const { applyWebviewAssetPatchDescriptors } = require("../../scripts/patches/engine.js");
 const { createPatchReport, captureWarnings, enabledFeatureFailuresFromReport } = require("../../scripts/lib/patch-report.js");
 
-// File-reference dispatch contract as compiled by official Linux 26.1029.61003
+// File-reference dispatch contract as compiled by official Linux 26.1212.21740
 // (rspack, one conditional chain); upstream minified names are deliberately
 // replaced by descriptive aliases. The branches before it handle file-manager
 // targets and artifact-template skills; the last branch opens the side panel.
 const fixture = "function click(file,modified,browser=false){directory?explicit():null!=template&&!modified&&artifactOpen()?resolved(file,null):" +
-  "!panel||browser||modified?!modified||(0,paths.previewable)(file)&&panel?(0,files.openWorkspaceFile)({scope:scope,artifactNavigationTarget:artifact,path:file,line:line,column:column,cwd:cwd,hostConfig:host,hostId:hostId,browserEnabled:browser,endLine:endLine,...panel&&!modified?{isPreview:preview}:{},modifiedClick:modified,openInSidePanel:panel,onOpenTargetResolved:resolved}):fallback():" +
-  "(0,files.openWorkspaceFile)({scope:scope,activatePresentationAnnotationOnboarding:!0,artifactNavigationTarget:artifact,path:file,line:line,column:column,cwd:cwd,hostConfig:host,hostId:hostId,endLine:endLine,isPreview:preview,openInSidePanel:panel,onOpenTargetResolved:resolved})}";
+  "!panel||browser||modified?!modified||paths.previewable(file)&&panel?files.openWorkspaceFile({scope:scope,artifactNavigationTarget:artifact,path:file,line:line,column:column,cwd:cwd,hostConfig:host,hostId:hostId,browserEnabled:browser,endLine:endLine,...panel&&!modified?{isPreview:preview}:{},modifiedClick:modified,openInSidePanel:panel,onOpenTargetResolved:resolved}):" +
+  "(async config=>{let{primaryTarget:primary}=targets(config);fallback({scope:scope,path:file,hostConfig:config,modifiedClick:!0,openInSidePanel:!1,target:primary?.target})})(host):" +
+  "files.openWorkspaceFile({scope:scope,activatePresentationAnnotationOnboarding:!0,artifactNavigationTarget:artifact,path:file,line:line,column:column,cwd:cwd,hostConfig:host,hostId:hostId,endLine:endLine,isPreview:preview,openInSidePanel:panel,onOpenTargetResolved:resolved})}";
 const chunk = (body) => "export const __rspack_esm_id=391924;export const __rspack_esm_ids=[391924];" +
   `export const __webpack_modules__={Ab12(e,t,n){${body}}};`;
 
@@ -28,7 +29,7 @@ function harness(source = apply(fixture)) {
     scope: {}, artifact: {}, line: 12, column: 7, cwd: "/repo",
     host: { id: "remote" }, hostId: "remote", endLine: 13,
     preview: true, resolved: () => {},
-    open: args => calls.push(args), fallback: () => calls.push("fallback"),
+    open: args => calls.push(args), fallback: () => calls.push("fallback"), targets: () => ({ primaryTarget: { target: "zed" } }),
     explicit: () => calls.push("directory"), artifactOpen: () => { calls.push("artifact"); return true; },
     paths: { previewable: file => /\.(?:html|png|pdf)$/.test(file) },
   };
@@ -112,7 +113,7 @@ test("idempotence and minified alias changes", () => {
 });
 
 test("missing, duplicate, changed and partially patched contracts fail closed", () => {
-  for (const source of ["", fixture + fixture, fixture.replace("onOpenTargetResolved", "changed"), fixture.replaceAll("hostConfig:host,", ""), fixture.replace("!modified||(0,paths", "modified||(0,paths"), fixture.replace("openInSidePanel:panel,onOpenTargetResolved:resolved})}", "openInSidePanel:other,onOpenTargetResolved:resolved})}"), "/*preferred-editor-file-links*/" + fixture, apply(fixture) + fixture]) {
+  for (const source of ["", fixture + fixture, fixture.replace("onOpenTargetResolved", "changed"), fixture.replaceAll("hostConfig:host,", ""), fixture.replace("!modified||paths", "modified||paths"), fixture.replace("!modified||paths.previewable(file)", "!modified||(0,paths.previewable)(file)"), fixture.replace("modifiedClick:!0,openInSidePanel:!1,", "modifiedClick:!0,openInSidePanel:!0,"), fixture.replace("})})(host):", "})}):"), fixture.replace("openInSidePanel:panel,onOpenTargetResolved:resolved})}", "openInSidePanel:other,onOpenTargetResolved:resolved})}"), "/*preferred-editor-file-links*/" + fixture, apply(fixture) + fixture]) {
     const result = captureWarnings(() => apply(source));
     assert.equal(result.value, source);
     assert.equal(result.warnings.length, 1);

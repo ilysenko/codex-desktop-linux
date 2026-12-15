@@ -203,8 +203,9 @@ function chronicleServiceClassMatches(source) {
 const LINUX_PLATFORM_CHECK = "\"linux\"===process.platform";
 const LINUX_PLATFORM_PATTERN = '"linux"===process\\.platform';
 // The feature-flag reader is imported from another module, so both the
-// main-process getter and the Chronicle service gate call it as `(0,ns.fn)()`.
-const FEATURE_FLAGS_CALL = `\\(0,(${IDENTIFIER}\\.${IDENTIFIER})\\)\\(\\)`;
+// main-process getter and the Chronicle service gate call it as a direct
+// namespace member call, `ns.fn()`.
+const FEATURE_FLAGS_CALL = `(${IDENTIFIER}\\.${IDENTIFIER})\\(\\)`;
 const GATE_REASON_LOOKAHEAD = `(?=async\\(\\)=>\\{[\\s\\S]{0,1500}?reason:${literal("skysight_gate_enabled")})`;
 
 function chronicleControllerInitMatches(source, patched) {
@@ -366,7 +367,7 @@ function applyChronicleSkysightMainBridgePatch(currentSource) {
   const linux = LINUX_PLATFORM_CHECK;
   const initReplacement = `(${init[1]}||${linux})&&(${init[2]}=new ${init[3]}({request:${linux}?codexLinuxChronicleRequest:${init[4]}.requestComputerUseWorker,reconcileComputerHistoryPluginInstallation:${linux}?()=>{}:`;
   const archiveDependencyReplacement = `archiveLegacyChronicleSkill:${linux}?async()=>{}:`;
-  const getterReplacement = `getSkysightRecorderController:()=>${linux}||(0,${getter[1]})().skysight?${getter[2]}:null,artifactSessionHostLifecycle:`;
+  const getterReplacement = `getSkysightRecorderController:()=>${linux}||${getter[1]}().skysight?${getter[2]}:null,artifactSessionHostLifecycle:`;
   const routed = `${currentSource.slice(0, entry.insertAt)}${fetchRouteSource(entry.webContentsVar, entry.requestVar)}${currentSource.slice(entry.insertAt)}`;
   let patched = routed
     .replace(init[0], () => initReplacement)

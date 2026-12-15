@@ -29,7 +29,7 @@ const [
 ] = CODEX_MICRO_GATE_CONTRACTS;
 
 function gate(namespace = "N") {
-  return `(0,${namespace}.Zj)("3207467860")`;
+  return `${namespace}.Z("3207467860")`;
 }
 
 function appShellSource(gates = 2) {
@@ -146,7 +146,8 @@ test("Codex Micro feature gate rejects incomplete or drifted contracts", () => {
   const marker = `!0/*${CODEX_MICRO_GATE_MARKER}*/`;
   const cases = {
     incomplete: appShellSource(1),
-    member: appShellSource().replace(gate(), `gates${gate()}`),
+    member: appShellSource().replace(gate(), `gates.${gate()}`),
+    legacyIndirect: appShellSource().replace(gate(), '(0,N.Zj)("3207467860")'),
     legacyTemplate: appShellSource().replace(gate(), "gg(`3207467860`)"),
     duplicate: `${appShellSource()};const extra="3207467860"`,
     mixed: appShellSource().replace(gate(), marker),

@@ -1762,7 +1762,8 @@ function rendererStatementEnd(source, from) {
 }
 
 // The rspack Mini page reaches the avatar overlay app service through an
-// imported member chain (for example `(0,eD.r)(ex.appServices?.avatarOverlay?.startDrag(...))`
+// imported member chain (for example `eF.r(eS.appServices?.avatarOverlay?.startDrag(...))`
+// or the older indirect `(0,eD.r)(ex.appServices?.avatarOverlay?.startDrag(...))`
 // and `ex.appServices.avatarOverlay?.setQuickChatStashed(null)`), so those captures
 // accept member chains.
 function applyPetOverlayGestureRendererPatch(source) {
@@ -1784,8 +1785,9 @@ function applyPetOverlayGestureRendererPatch(source) {
   const service = one(new RegExp(`(?<api>${member})\\.avatarOverlay\\?\\.setQuickChatStashed\\(null\\)`, "gu"), "gesture service").groups.api;
   const layout = one(new RegExp(`let\\{isGlobalRealtimeVoicePresentation:${ident},isVisible:${ident},layout:${ident},[^{};]+\\}=(?<message>${ident});`, "gu"), "gesture layout");
   const start = one(new RegExp(`(?<![\\w$.])${escapeRendererRegExp(ref)}\\.current=\\{beganOnQuickChatBar:`, "gu"), "gesture start");
-  // Drag calls are fire-and-forget service calls wrapped by one imported helper.
-  const dispatch = one(new RegExp(`(?<call>\\(0,${ident}(?:\\.${ident})*\\)\\(${ident}(?:\\??\\.${ident})*\\?\\.avatarOverlay\\?\\.)startDrag\\(\\{`, "gu"), "gesture dispatch");
+  // Drag calls are fire-and-forget service calls wrapped by one imported helper,
+  // emitted either as an indirect `(0,eD.r)(…)` or a direct `eF.r(…)` call.
+  const dispatch = one(new RegExp(`(?<call>(?:\\(0,${ident}(?:\\.${ident})*\\)|(?<![\\w$.])${ident}(?:\\.${ident})+)\\(${ident}(?:\\??\\.${ident})*\\?\\.avatarOverlay\\?\\.)startDrag\\(\\{`, "gu"), "gesture dispatch");
   const finish = one(new RegExp(`let\\{hasMoved:(?<moved>${ident}),releaseSample:(?<sample>${ident}),velocity:${ident}\\}=`, "gu"), "gesture result", body);
   const finishEnd = rendererStatementEnd(body, finish.index + finish[0].length);
   if (finishEnd === -1) throw Error("Pet overlay gesture result statement was not found");

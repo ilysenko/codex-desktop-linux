@@ -8,8 +8,8 @@ const {
   matchesNativeSettingsVisibilityContract,
 } = require("./settings.js");
 // rspack/SWC shape of the Settings → Computer use page owner.
-const fixture = 'function settings(){let i=(0,O.H)(e),{platform:o}=(0,q.V)();let s=(0,C.l)();return {computerUseAvailability:i,available:i.available,plugins:s.availablePlugins}}';
-const original = fixture.replace('(0,q.V)();let s=', '(0,q.V)(),s=');
+const fixture = 'function settings(){let i=O.H(e),{platform:o}=q.V();let s=C.l();return {computerUseAvailability:i,available:i.available,plugins:s.availablePlugins}}';
+const original = fixture.replace('q.V();let s=', 'q.V(),s=');
 function render(source, platform, plugins) {
   return vm.runInNewContext(`${source};settings()`, { e:{hostId:'local'}, O:{H:()=>({available:false,isFetching:true,isLoading:true})}, q:{V:()=>({platform})}, C:{l:()=>({availablePlugins:plugins})} });
 }
@@ -24,7 +24,7 @@ test('Linux availability uses genuine disabled plugin state and never fabricates
   assert.equal(render(patched,'darwin',[]).available,false);
   assert.equal(availability(patched),patched);
 });
-const filter='function Esc(e,t,n){if(0===t.length&&!n)return e;let r=new Set(t);return e.filter(e=>(!n||!(0,i.zG)(e.plugin.id))&&!r.has(e.plugin.id))}';
+const filter='function Esc(e,t,n){if(0===t.length&&!n)return e;let r=new Set(t);return e.filter(e=>(!n||!i.zG(e.plugin.id))&&!r.has(e.plugin.id))}';
 test('Plugins presentation hides only the bundled native component',()=>{
   const plugins=[{marketplaceName:'openai-bundled',plugin:{id:'computer-use@openai-bundled',name:'computer-use',enabled:false}},{marketplaceName:'openai-bundled',plugin:{id:'browser@openai-bundled',name:'browser'}},{marketplaceName:'custom',plugin:{id:'computer-use@custom',name:'computer-use'}}];
   const patched=visibility(filter);
@@ -41,7 +41,10 @@ test('unsupported and ambiguous contracts fail closed',()=>{
   // Pre-rspack template-literal and plain-call shapes are retired.
   assert.throws(()=>availability('function settings(){let i=Ft(r),{platform:a}=Ze(),o=ft();return {computerUseAvailability:i,available:i.available}}'),/contract/);
   assert.equal(matchesNativeSettingsVisibilityContract(filter.replace('0===t.length','t.length===0')),false);
-  assert.equal(matchesNativeSettingsVisibilityContract(filter.replace('(0,i.zG)','pqn')),false);
+  assert.equal(matchesNativeSettingsVisibilityContract(filter.replace('i.zG','pqn')),false);
+  // The previous indirect `(0,X.Y)(…)` call shape no longer occurs upstream.
+  assert.equal(matchesNativeSettingsVisibilityContract(filter.replace('!i.zG(','!(0,i.zG)(')),false);
+  assert.throws(()=>availability(original.replace('O.H(e)','(0,O.H)(e)').replace('q.V()','(0,q.V)()')),/contract/);
   assert.throws(()=>availability('function unrelated(){}'),/contract/);
   assert.throws(()=>availability(original+original),/contract/);
   assert.equal(matchesNativeSettingsVisibilityContract('function unrelated(){}'),false);

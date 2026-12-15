@@ -22,7 +22,7 @@ const {
 // The local row uses the same timestamp selector as the populated
 // conversation resolver; pending rows never call it.
 const currentProjectSource = [
-  'function local(s,t,n){return {kind:"local",key:(0,Y.z3)((0,B.A)(t,n,s.hostId)),at:choose(s,t(F.aG)),summary:s}}',
+  'function local(s,t,n){return {kind:"local",key:z.z(K.A(t,n,s.hostId)),at:choose(s,t(V.W)),summary:s}}',
   'function pending(n){return {kind:"local",key:n.key,at:n.createdAt,summary:null,pendingThreadStart:n}}',
   'function resolve(e,t,n){let r=lookup(e,t,e(cache,t));return null==r?0:choose(r,n)}',
   'function choose(e,t){return finite("updated_at"===t?e.recencyAt??e.updatedAt:e.createdAt,e.createdAt)}',
@@ -133,6 +133,13 @@ test("semantic matching is independent of minified aliases", () => {
   );
 });
 
+test("indirect module-member calls in the local row are still recognized", () => {
+  const indirect = currentProjectSource.replace("key:z.z(K.A(t,n,s.hostId))", "key:(0,z.z)((0,K.A)(t,n,s.hostId))");
+  assert.notEqual(indirect, currentProjectSource);
+  assert.equal(matchesProjectTaskSortContract(indirect), true);
+  assert.notEqual(applyPatchTwice(indirect), indirect);
+});
+
 test("drift and duplicate semantic comparators fail closed byte-identically", () => {
   const patched = applyProjectTaskSortPatch(currentProjectSource);
   const drifted = currentProjectSource.replace(":e.createdAt,e.createdAt)", ":e.otherAt,e.createdAt)");
@@ -202,12 +209,17 @@ test("the signed official webview has one patchable project-task timestamp selec
   const [signed] = sources;
   // The signed renderer projects the live list's source thread ID onto its
   // summary, and likewise normalizes the source thread ID for catalog rows.
-  const liveProducer = signed.match(/getListSummary\(\w+\)\{[^{}]{0,250}?(\w+)\(\w+,this\.access\.getHostId\(\)\)/);
+  // The producers live in a sibling chunk of the comparator.
+  const producers = findWebviewAssetsContaining(signedApp, ["getListSummary(", "createdAt:1e3*"])
+    .map(name => fs.readFileSync(path.join(signedApp, "webview", "assets", name), "utf8"));
+  assert.equal(producers.length, 1);
+  const [producer] = producers;
+  const liveProducer = producer.match(/getListSummary\(\w+\)\{[^{}]{0,250}?([\w$]+)\(\w+,this\.access\.getHostId\(\)\)/);
   assert.ok(liveProducer, "live list summary producer is missing");
   const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
-  assert.match(signed, new RegExp(
+  assert.match(producer, new RegExp(
     String.raw`function ${escapeRegExp(liveProducer[1])}\(([\w$]+),[\w$]+\)\{return\{conversationId:\1\.id,[^{}]{0,110}createdAt:\1\.createdAt,updatedAt:\1\.updatedAt,recencyAt:\1\.recencyAt,`,
   ));
-  assert.match(signed, /function [\w$]+\(([\w$]+),[\w$]+\)\{return\{conversationId:\(0,[\w$]+\.[\w$]+\)\(\1\.threadId\),hostId:\1\.hostId,createdAt:1e3\*\1\.sourceCreatedAt,/);
+  assert.match(producer, /function [\w$]+\(([\w$]+),[\w$]+\)\{return\{conversationId:(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+)\(\1\.threadId\),hostId:\1\.hostId,createdAt:1e3\*\1\.sourceCreatedAt,/);
   assert.notEqual(applyPatchTwice(signed), signed);
 });

@@ -74,9 +74,9 @@ function codexMicroFeatureGateContract(source, expected) {
     return null;
   }
 
-  // rspack/SWC shape: `(0,n.Zj)("3207467860")`.
+  // rspack/SWC shape: a direct module-member call such as `F.Z("3207467860")`.
   const directGate = new RegExp(
-    `(^|[^A-Za-z0-9_$.])\\(0,${JS_IDENT}\\.${JS_IDENT}\\)\\("${CODEX_MICRO_GATE_ID}"\\)`,
+    `(^|[^A-Za-z0-9_$.])${JS_IDENT}\\.${JS_IDENT}\\("${CODEX_MICRO_GATE_ID}"\\)`,
     "g",
   );
   const patchedGate = new RegExp(

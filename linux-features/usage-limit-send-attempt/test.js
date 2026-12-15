@@ -15,7 +15,7 @@ const {
 } = require("./patch.js");
 
 // Reduced fixture of the current signed shared disabled-reason selector.
-const composer = 'let c=usageLimitAtom,p=(0,r.i1)(a.u,(e,{get:t})=>' +
+const composer = 'let c=usageLimitAtom,p=r.i(a.u,(e,{get:t})=>' +
   '[t(l.F9,e)&&"reserve-limit","local"===e&&t(c)&&"usage-limit"].filter(Boolean).join(","));' +
   'exportReason(p);';
 

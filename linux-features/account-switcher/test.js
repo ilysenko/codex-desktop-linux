@@ -461,7 +461,7 @@ function loadProfile(source, context, imports) {
 }
 
 test("semantic contracts preserve renamed symbols, reject partial drift, and route the Polish menu action", async () => {
-  const main = 'class AppServerService{connections;window;constructor(c,w){this.connections=c,this.window=w}replayState(){for(let t of this.connections.getAllHostIds());}async request(e){let{hostId:t,request:r,retainResponse:i}=e,n=gate(t)?local.send(r):{type:"request",request:r};if("response"===n.type)return reply(e,n.response);let s=()=>this.connections.getConnection(t).handleClientRequest(this.window,n.request,{});return s()}}async function config(options){return[...(0,helpers.computeConfig)(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
+  const main = 'class AppServerService{connections;window;constructor(c,w){this.connections=c,this.window=w}replayState(){for(let t of this.connections.getAllHostIds());}async request(e){let{hostId:t,request:r,retainResponse:i}=e,n=gate(t)?local.send(r):{type:"request",request:r};if("response"===n.type)return reply(e,n.response);let s=()=>this.connections.getConnection(t).handleClientRequest(this.window,n.request,{});return s()}}async function config(options){return[...helpers.computeConfig(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
   for (const [source, apply, drift] of [[main, applyMain, "secretAuthStorageConfigOverrides"], [UI_CHUNK, applyUi, "accountSwitcher"]]) {
     const patched = apply(source);
     assert.notEqual(patched, source);
@@ -478,6 +478,10 @@ test("semantic contracts preserve renamed symbols, reject partial drift, and rou
     assert.deepEqual(Array.from(overrides), ["base", "policy", "extras",
       ...(id === "local" ? ['cli_auth_credentials_store="file"', "features.secret_auth_storage=false"] : [])]);
   }
+  // The indirect `(0,m.X)(...)` module-member call form is still accepted.
+  const indirect = main.replace("...helpers.computeConfig(", "...(0,helpers.computeConfig)(");
+  assert.notEqual(indirect, main);
+  assert.match(applyMain(indirect), /features\.secret_auth_storage=false/);
   // The retired pre-26.1021 config list with a trailing call is no longer accepted.
   const retiredConfig = main.replace("await extras(options)]", "await extras(options),mode(options)]");
   assert.equal(applyMain(retiredConfig), retiredConfig);
@@ -591,7 +595,7 @@ test("rendered switch action releases the app-server reply handle", async () => 
 });
 
 test("main app-server service answers the switcher method and gates other requests while busy", async () => {
-  const main = 'class AppServerService{connections;window;constructor(c,w){this.connections=c,this.window=w}replayState(){for(let t of this.connections.getAllHostIds());}async request(e){let{hostId:t,request:r,retainResponse:i}=e,n=gate(t)?local.send(r):{type:"request",request:r};if("response"===n.type)return reply(e,n.response);let s=()=>this.connections.getConnection(t).handleClientRequest(this.window,n.request,{});return s()}}async function config(options){return[...(0,helpers.computeConfig)(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
+  const main = 'class AppServerService{connections;window;constructor(c,w){this.connections=c,this.window=w}replayState(){for(let t of this.connections.getAllHostIds());}async request(e){let{hostId:t,request:r,retainResponse:i}=e,n=gate(t)?local.send(r):{type:"request",request:r};if("response"===n.type)return reply(e,n.response);let s=()=>this.connections.getConnection(t).handleClientRequest(this.window,n.request,{});return s()}}async function config(options){return[...helpers.computeConfig(options.globalState,options.hostConfig),...await options.secretAuthStorageConfigOverrides,...await extras(options)]}';
   const forwarded = [];
   const remote = { hostConfig: { id: "ssh", kind: "ssh" }, handleClientRequest: (_window, request) => forwarded.push(request.method) };
   const local = { hostConfig: { id: "local", kind: "local" }, handleClientRequest: (_window, request) => forwarded.push(request.method) };

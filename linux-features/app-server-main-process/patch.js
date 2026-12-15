@@ -8,7 +8,7 @@ const MAIN = new RegExp(
   "g",
 );
 const MAIN_LAUNCH = new RegExp(
-  String.raw`\(0,${ID}\.${ID}\)\("app-server-host"\),${ID}=\(0,${ID}\.${ID}\)\("app-server-host"\);${ID}\.once\("spawn",\(\)=>${ID}\.info\("App server utility started"`,
+  String.raw`(?<![\w$.])${ID}\.${ID}\("app-server-host"\),${ID}=${ID}\.${ID}\("app-server-host"\);${ID}\.once\("spawn",\(\)=>${ID}\.info\("App server utility started"`,
   "g",
 );
 const MAIN_MAPPING = '"app-server-host":{entry:"app-server-host.js",serviceName:"App server host"}';

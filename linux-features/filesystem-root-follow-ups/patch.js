@@ -7,13 +7,14 @@ const guardProperty = "workspaceRootsForSubmit:";
 // function called with the composer submission state:
 // `function(e){let{composerMode:t,workspaceRootsForSubmit:n,isRemoteProjectExecution:a}=e;return…}(e)`.
 // It reports a missing workspace when the non-placeholder roots are all `/`.
+// The placeholder-root predicate is a direct module-member call (`i.w(n)`).
 // Capture minified aliases rather than pinning bundle symbols.
 const guardParts = [
   String.raw`function\((?<param>${identifier})\)\{let\{composerMode:(?<mode>${identifier}),workspaceRootsForSubmit:(?<roots>${identifier}),isRemoteProjectExecution:(?<remote>${identifier})\}=\k<param>;`,
   String.raw`return"cloud"!==\k<mode>&&!\k<param>\.workspaceRootsLoading&&`,
   String.raw`\("local"!==\k<mode>\|\|!\k<param>\.isProjectlessConversation&&!\k<param>\.isBrowserEnvironmentSelectionActive&&`,
   String.raw`\(!!\k<remote>\|\|null==\k<param>\.followUp\|\|\k<param>\.currentLocalExecutionHostId!==${identifier}\.${identifier}\)\)&&`,
-  String.raw`\((?:\(0,${identifier}\.${identifier}\)|${identifier})\(\k<roots>\)\?"local"!==\k<mode>\|\|!\k<param>\.canUseProjectlessThreads:`,
+  String.raw`\(${identifier}\.${identifier}\(\k<roots>\)\?"local"!==\k<mode>\|\|!\k<param>\.canUseProjectlessThreads:`,
   String.raw`(?<rootOnly>!\k<remote>&&\k<roots>\.every\((?<item>${identifier})=>"\/"===\k<item>\))`,
   String.raw`(?<addition>&&!\("local"===\k<mode>&&\k<param>\.followUp\?\.type==="local"\))?\)\}\((?<state>${identifier})\)`,
 ];

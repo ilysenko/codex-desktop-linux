@@ -74,7 +74,7 @@ function sha256(contents) {
 
 function currentBundleFixture() {
   return [
-    'class CurrentWatcher{runsInsideWsl;processOwner;workspaceRoot=new Root(this);hostConfig={id:"local",' +
+    'class CurrentWatcher{runsInsideWsl;processOwner;stopSpawning;workspaceRoot=new Root(this);hostConfig={id:"local",' +
       'display_name:"Local",kind:"local"};id="local";isLocal=!0;',
     "async platformPath(){return x}",
     "getFileSystemPath(e){return e}",
@@ -104,7 +104,7 @@ const CURRENT_WORKER_LOCAL_FILE_WATCH = [
 ].join("");
 
 const CURRENT_BOOTSTRAP_LOCAL_FILE_WATCH = [
-  "async startFileWatch(e){let t=(0,q.udX)(),n=!1,r=await this.platformPath(),",
+  "async startFileWatch(e){let t=q.D9(),n=!1,r=await this.platformPath(),",
   "i=(0,ep.watch)(this.getFileSystemPath(e.path),{recursive:e.recursive},(t,n)=>{",
   "let i=null==n?null:r.join(e.path,...n.split(this.runsInsideWsl?",
   "em().win32.sep:em().sep)),a=null==i?[]:[i];null!=i&&\"rename\"===t&&",
@@ -135,13 +135,13 @@ const CURRENT_PARCEL_HELPER =
   "async function oye(e,t){return new sye(await Promise.resolve().then(" +
   "()=>r.t(93861,23)),e,t).start()}";
 const CURRENT_GIT_ROUTE_PREFIX =
-  'case"git":{let s=getIgnoreSource(),e=new t0.Que(s,e=>{let t=e.getPid();if(null==t)return;notify(e)});' +
+  'case"git":{let s=ig.e(),a=new AbortController,c=new Set,e=new t0.Que(s,e=>{let t=e.getPid();if(null==t)return;notify(e)},a.signal);' +
   'return"darwin"===process.platform&&null!=n&&(e.onWorktreeRootReady=async()=>{try{await n.onWorktreeRootReady(e.id)}catch{}}),' +
-  "{git:{getWatchIgnoreSources:s?void 0:" +
+  "{stopGitSpawnsAndWait:async()=>{a.abort(),await Promise.all(c)},git:{getWatchIgnoreSources:s?void 0:" +
   "()=>({getEnvironment:async()=>(function(){let e=process.env.HOME;" +
   'return{defaultExcludesFile:null==e?null:`${e}/.config/git/ignore`,globalConfigFiles:[]}})(),' +
   'getWatchTargets:Bee,pruneIgnoredDirectories:"darwin"===process.platform?"observed":"all"}),' +
-  "createExecutionHost:h=>{if(h.id===e.id&&!isRemote(h))return e;" +
+  "createExecutionHost:h=>{if(h.id===e.id&&!rm.r(h))return e;" +
   'if(null==n)throw Error("Git hosts require a main RPC connection");' +
   "return new nde(n,h)},startMetadataWatch:(t,n)=>t.isLocal?" +
   '"linux"===process.platform&&!1!==n.recursive?oye(n,{ignoredPaths:[]}):' +
@@ -163,7 +163,7 @@ function currentWorkerSource(route = CURRENT_PARCEL_ROUTE) {
     "(()=>{var n={",
     CURRENT_PARCEL_EXTERNAL,
     ",83481(e,t,r){\"use strict\";",
-    'class Que{runsInsideWsl;processOwner;workspaceRoot=new WorkerRoot(this);hostConfig={id:"local",display_name:"Local",' +
+    'class Que{runsInsideWsl;processOwner;stopSpawning;workspaceRoot=new WorkerRoot(this);hostConfig={id:"local",display_name:"Local",' +
       'kind:"local"};id="local";isLocal=!0;',
     CURRENT_WORKER_LOCAL_FILE_WATCH,
     "}class CurrentWorkerRemote{",
@@ -183,7 +183,7 @@ function currentBootstrapSource() {
     "exports.ids=[339],exports.modules={41251(e,t,n){\"use strict\";",
     "class CurrentSrcRemote{",
     CURRENT_BOOTSTRAP_REMOTE_FILE_WATCH,
-    '}class uq{runsInsideWsl;processOwner;workspaceRoot=new SrcRoot(this);hostConfig={id:"local",display_name:"Local",' +
+    '}class uq{runsInsideWsl;processOwner;stopSpawning;workspaceRoot=new SrcRoot(this);hostConfig={id:"local",display_name:"Local",' +
       'kind:"local"};id="local";isLocal=!0;',
     CURRENT_BOOTSTRAP_LOCAL_FILE_WATCH,
     "}}};",
@@ -340,12 +340,13 @@ test("correlates minified aliases instead of pinning their spellings", () => {
     "async function parcelStart(root,settings){return new ParcelWatcher(" +
     "await Promise.resolve().then(()=>load.t(93861,23)),root,settings).start()}";
   const gitRoutePrefix =
-    "case\"git\":{let ignoreSource=getIgnoreSource(),localHost=new LocalHost(ignoreSource,event=>{notify(event)});" +
+    "case\"git\":{let ignoreSource=ignoreModule.read(),spawnAbort=new AbortController,spawned=new Set," +
+    "localHost=new LocalHost(ignoreSource,event=>{notify(event)},spawnAbort.signal);" +
     "return\"darwin\"===process.platform&&null!=mainConnection&&(localHost.onWorktreeRootReady=async()=>{" +
-    "try{await mainConnection.onWorktreeRootReady(localHost.id)}catch{}}),{git:{" +
+    "try{await mainConnection.onWorktreeRootReady(localHost.id)}catch{}}),{stopGitSpawnsAndWait:async()=>{spawnAbort.abort(),await Promise.all(spawned)},git:{" +
     "getWatchIgnoreSources:ignoreSource?void 0:()=>({getEnvironment:async()=>(function(){return readIgnoreEnvironment()})()," +
     'getWatchTargets:getWatchTargets,pruneIgnoredDirectories:"darwin"===process.platform?"observed":"all"}),createExecutionHost:executionOptions=>{' +
-    "if(executionOptions.id===localHost.id&&!isRemote(executionOptions))return localHost;" +
+    "if(executionOptions.id===localHost.id&&!hosts.isRemote(executionOptions))return localHost;" +
     "if(null==mainConnection)" +
     "throw Error(\"Git hosts require a main RPC connection\");" +
     "return new RemoteHost(mainConnection,executionOptions)}," +
@@ -657,8 +658,8 @@ test("rejects dual ownership, unrelated lookalikes, and unproven minified aliase
     {
       name: "a routed local host with a different class",
       worker: currentWorkerSource().replace(
-        'case"git":{let s=getIgnoreSource(),e=new t0.Que',
-        'case"git":{let s=getIgnoreSource(),e=new t0.OtherHost',
+        'case"git":{let s=ig.e(),a=new AbortController,c=new Set,e=new t0.Que',
+        'case"git":{let s=ig.e(),a=new AbortController,c=new Set,e=new t0.OtherHost',
       ),
     },
     {
@@ -691,6 +692,28 @@ test("rejects dual ownership, unrelated lookalikes, and unproven minified aliase
       worker: currentWorkerSource().replace(
         "await n.onWorktreeRootReady(e.id)",
         "await other.onWorktreeRootReady(e.id)",
+      ),
+    },
+    {
+      name: "the retired Git route without spawn shutdown",
+      worker: currentWorkerSource()
+        .replace("a=new AbortController,c=new Set,", "")
+        .replace("notify(e)},a.signal);", "notify(e)});")
+        .replace("stopGitSpawnsAndWait:async()=>{a.abort(),await Promise.all(c)},", ""),
+    },
+    {
+      name: "a local host spawn signal from an uncorrelated controller",
+      worker: currentWorkerSource().replace("notify(e)},a.signal);", "notify(e)},other.signal);"),
+    },
+    {
+      name: "the retired indirect ignore-source call",
+      worker: currentWorkerSource().replace("let s=ig.e(),", "let s=(0,ig.e)(),"),
+    },
+    {
+      name: "a local host class without the spawn-stop field",
+      worker: currentWorkerSource().replace(
+        "class Que{runsInsideWsl;processOwner;stopSpawning;",
+        "class Que{runsInsideWsl;processOwner;",
       ),
     },
   ];
@@ -809,8 +832,8 @@ test("rejects missing, duplicate, and partial current contracts", (t) => {
       name: "completed route retargeted to a different local class",
       overrides: {
         worker: completedWorker.replace(
-          'case"git":{let s=getIgnoreSource(),e=new t0.Que',
-          'case"git":{let s=getIgnoreSource(),e=new t0.OtherHost',
+          'case"git":{let s=ig.e(),a=new AbortController,c=new Set,e=new t0.Que',
+          'case"git":{let s=ig.e(),a=new AbortController,c=new Set,e=new t0.OtherHost',
         ),
         bootstrap: completedBootstrap,
       },

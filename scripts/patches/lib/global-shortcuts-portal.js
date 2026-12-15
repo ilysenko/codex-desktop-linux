@@ -431,14 +431,14 @@ function installPortalBackend(source) {
   const { accelerator: e, callbacks: t } = contract;
   const entryMatch = contract.body.match(new RegExp(
     `if\\(\\[\\.\\.\\.(?<registry>${IDENT})\\]\\.some\\((?<item>${IDENT})=>\\k<item>\\.registrationHotkey===(?<key>${IDENT})\\)\\)return null;` +
-    `let (?<entry>${IDENT})=\\{onCancelled:(?<callbacks>${IDENT})\\.onCancelled,hotkey:${escapeRegExp(e)},onPressed:[\\s\\S]{0,400}?,registrationHotkey:\\k<key>,generation:0,registered:!1\\},${IDENT}=(?<activate>${IDENT})\\(\\k<entry>\\)`, "u"));
+    `let (?<entry>${IDENT})=\\{onCancelled:(?<callbacks>${IDENT})\\.onCancelled,onRegistrationChanged:\\k<callbacks>\\.onRegistrationChanged,hotkey:${escapeRegExp(e)},onPressed:[\\s\\S]{0,400}?,registrationHotkey:\\k<key>,generation:0,registered:!1\\},${IDENT}=(?<activate>${IDENT})\\(\\k<entry>\\)`, "u"));
   if (!entryMatch) throw new Error("global shortcut registry lifecycle was not found");
   const { registry, entry, callbacks, activate } = entryMatch.groups;
   const electron = contract.body.match(new RegExp(`(${IDENT})\\.globalShortcut\\.unregister\\(`, "u"))?.[1];
   if (!electron) throw new Error("global shortcut Electron backend was not found");
   let body = contract.body.replace(`let ${entry}={onCancelled:`,
     `let ${entry}={linuxCommandId:${t}.linuxCommandId,linuxCallbacks:{...${callbacks},onUnavailable:${t}.onUnavailable},onCancelled:`);
-  body = replaceUnique(body, new RegExp(`handlesRelease:${notNull(`(${IDENT})`)}(?=,unregister:)`, "u"),
+  body = replaceUnique(body, new RegExp(`handlesRelease:${notNull(`(${IDENT})`)}(?=,get registered\\(\\)\\{return ${escapeRegExp(entry)}\\.registered\\},unregister:)`, "u"),
     (match) => `${match}||null!=${entry}.portalRegistration`, "release-aware registration handle");
   body = replaceUnique(body, new RegExp(`${escapeRegExp(electron)}\\.globalShortcut\\.unregister\\(${escapeRegExp(entry)}\\.registrationHotkey\\)`, "u"),
     `null!=${entry}.portalRegistration?${entry}.portalRegistration.unregister():${electron}.globalShortcut.unregister(${entry}.registrationHotkey)`, "registration disposal");
@@ -452,7 +452,7 @@ function installPortalBackend(source) {
   };
   // Application access lives in a shared module that the shortcut module
   // imports as a namespace: read readiness and subscribe through that import.
-  const accessReads = [...patched.matchAll(new RegExp(`let (?<value>${IDENT})=\\(0,(?<access>${IDENT})\\.(?<getAccess>${IDENT})\\)\\(\\);return(?:[^;{}]{0,80}?&&)?` +
+  const accessReads = [...patched.matchAll(new RegExp(`let (?<value>${IDENT})=(?<access>${IDENT})\\.(?<getAccess>${IDENT})\\(\\);return(?:[^;{}]{0,80}?&&)?` +
     `${literal("ready")}===\\k<value>\\.status&&\\(\\k<value>\\.codexLocalAccess\\|\\|\\k<value>\\.workCloudAccess\\|\\|\\k<value>\\.workLocalAccess\\)`, "gu"))];
   if (accessReads.length === 0) throw new Error("application access readiness matched 0 times");
   const { access, getAccess } = accessReads[0].groups;
@@ -460,7 +460,7 @@ function installPortalBackend(source) {
     if (read.groups.access !== access || read.groups.getAccess !== getAccess) throw new Error("application access readiness is ambiguous");
     assertSameModule(patched, patched.indexOf(anchorText), read.index, "application access readiness");
   }
-  const { subscribeAccess } = uniqueAnchor(new RegExp(`this\\.unsubscribeAccess=\\(0,${escapeRegExp(access)}\\.(?<subscribeAccess>${IDENT})\\)\\(`, "u"),
+  const { subscribeAccess } = uniqueAnchor(new RegExp(`this\\.unsubscribeAccess=${escapeRegExp(access)}\\.(?<subscribeAccess>${IDENT})\\(`, "u"),
     "application access subscription").groups;
   const quitting = new RegExp(
     `markAppQuitting:\\(\\)=>\\{(?=[^{}]{0,240}?(?:${IDENT}(?:\\?\\.|\\.)markAppQuitting\\(\\),){2,}${IDENT}\\.dispose\\(\\)\\})`,

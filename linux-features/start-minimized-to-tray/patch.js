@@ -213,7 +213,7 @@ const traySetupSource = (enabled, setup) =>
 // screen and revealed later unless this is a background launch, and that
 // reveal is the interactive-launch callback.
 function startupContracts(source) {
-  const state = unique(source, new RegExp(`let ${ID}=\\(0,${ID}\\.${ID}\\)\\(\\),(${ID})=await \\(0,${ID}\\.${ID}\\)\\(\\{moduleDir:__dirname\\}\\),`, "g"));
+  const state = unique(source, new RegExp(`let ${ID}=${ID}\\.${ID}\\(\\),(${ID})=await ${ID}\\.${ID}\\(\\{moduleDir:__dirname\\}\\),`, "g"));
   const startup = unique(source, new RegExp(`shouldShowPrimaryWindow:\\(\\)=>!\\(?(${ID})\\.isBackgroundLaunch`, "g"));
   const windowCreation = unique(source, new RegExp(
     `let (${ID})=${ID}\\.deepLinks\\.isWakeOnlyLaunch\\(\\)&&!${ID}\\?null:await (${ID})\\.ensureWindow\\(\\{background:!0,startupScreen:!0,restoreLastRoute:${ID}\\("startup"\\)\\}\\),` +
@@ -332,7 +332,7 @@ function factoryImports(factory, source, name) {
 }
 
 function settingsContract(source) {
-  const owner = unique(source, new RegExp(`function (${ID})\\((${ID})\\)\\{let [^;]*?\\{platform:(${ID})\\}=\\(0,(${MEMBER})\\)\\(\\),.{0,200}?(${ID})=\\(0,${MEMBER}\\)\\(${MEMBER}\\.macMenuBarEnabled\\);if\\("macOS"!==\\3\\)return null;`, "g"));
+  const owner = unique(source, new RegExp(`function (${ID})\\((${ID})\\)\\{let [^;]*?\\{platform:(${ID})\\}=(${MEMBER})\\(\\),.{0,200}?(${ID})=${MEMBER}\\(${MEMBER}\\.macMenuBarEnabled\\);if\\("macOS"!==\\3\\)return null;`, "g"));
   const factories = owner && webpackModuleFactories(source);
   const factory = factories?.find(({ open, end }) => open < owner.index && end > owner.index);
   if (!factory) return null;
@@ -342,7 +342,7 @@ function settingsContract(source) {
   const row = unique(body, new RegExp(`\\(0,(${ID})\\.jsx\\)\\((${MEMBER}),\\{entry:${MEMBER},description:${ID},control:${ID}\\}\\)`, "g"));
   const toggle = unique(body, new RegExp(`\\(0,${ID}\\.jsx\\)\\((${MEMBER}),\\{checked:${ID},onChange:${ID},ariaLabel:${ID}\\}\\)`, "g"));
   const intlUse = unique(body, new RegExp(`(${ID})\\.formatMessage\\(\\{id:"settings\\.general\\.macMenuBar\\.ariaLabel"`, "g"));
-  const intl = intlUse && unique(body, new RegExp(`(?<![\\w$.])${escapeRegExp(intlUse[1])}=\\(0,(${MEMBER})\\)\\(\\)`, "g"));
+  const intl = intlUse && unique(body, new RegExp(`(?<![\\w$.])${escapeRegExp(intlUse[1])}=(${MEMBER})\\(\\)`, "g"));
   const factorySource = source.slice(factory.open, factory.end + 1);
   const reactUses = [...factorySource.matchAll(new RegExp(`\\(0,(${ID})\\.use(?:State|Effect)\\)\\(`, "g"))].map((match) => match[1]);
   const react = reactUses.length > 0 && reactUses.every((name) => name === reactUses[0]) ? reactUses[0] : null;

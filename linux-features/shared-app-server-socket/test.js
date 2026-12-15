@@ -1733,7 +1733,7 @@ function syntheticCurrentBundle() {
     'constructor(options){this.options=options}}},',
     '2(e,t,r){var local=r(1);globalThis.create=function(e,h,o){let{isPackaged:p=!1,...rest}=e.options;',
     'return new local.Ctor({...rest,hostConfig:h,getConfigOverrides:async()=>{',
-    'let{overrides:a,windowsFrameworkRoot:b}=await o();return(0,x.y)(b),a}})}},',
+    'let{overrides:a,windowsFrameworkRoot:b}=await o();return x.y(b),a}})}},',
     '4(e,t){t.Cn=FakeWebSocketTransport}',
     '};function load(id){const exports={};modules[id]({},exports,load);return exports}',
     'load.d=(exports,getters)=>{for(const [key,get] of Object.entries(getters))',
@@ -1872,8 +1872,8 @@ test("descriptor leaves factory options and WebSocket connection drift unchanged
   const wrapperHost = current.replace("hostConfig:h,", "hostConfig:h.hostConfig,");
   const nestedCallback = current
     .replace("getConfigOverrides:async", "...function(o){return{getConfigOverrides:async")
-    .replace("return(0,x.y)(b),a}})}},",
-      'return(0,x.y)(b),a}}}(async()=>{const v=await o();return{...v,overrides:[...v.overrides,"native-extra"]}})})}},');
+    .replace("return x.y(b),a}})}},",
+      'return x.y(b),a}}}(async()=>{const v=await o();return{...v,overrides:[...v.overrides,"native-extra"]}})})}},');
   const adapterContext = current
     .replace("connect(){return new n.Cn", "connect(context){return new n.Cn")
     .replace("}).connect();", "}).connect(context);");
@@ -1948,7 +1948,7 @@ test("descriptor rejects method-local, shadowed, and reassigned transport bindin
   );
   const factoryShadowedByParameter = current
     .replace("globalThis.create=function", "register(local);function register(local){globalThis.create=function")
-    .replace("return(0,x.y)(b),a}})}},", "return(0,x.y)(b),a}})}}},");
+    .replace("return x.y(b),a}})}},", "return x.y(b),a}})}}},");
   const factoryBindingReassigned = current.replace("var local=r(1);", "var local=r(1);local=r(1);");
   const [{ apply }] = descriptors;
   const { root, buildDir } = writeHostBundles(t, {});
@@ -1968,6 +1968,32 @@ test("descriptor rejects method-local, shadowed, and reassigned transport bindin
     });
     assert.equal(fs.readFileSync(host, "utf8"), source);
   }
+});
+
+test("descriptor treats short member names as member accesses, not adapter binding uses", (t) => {
+  // Current rspack emits one-character exports such as `S.n(r)` inside the
+  // native class; they must not count as uses of the adapter binding `n`.
+  const current = syntheticCurrentBundle();
+  const memberAccess = current.replace(
+    "class NativeLocal{connect(){",
+    "class NativeLocal{probe(){return S.n(r)}connect(){",
+  );
+  const spreadUse = current.replace(
+    "class NativeLocal{connect(){",
+    "class NativeLocal{probe(){return[...n]}connect(){",
+  );
+  const [{ apply }] = descriptors;
+  const { root, buildDir } = writeHostBundles(t, {});
+  const host = path.join(buildDir, "host.js");
+  fs.writeFileSync(host, memberAccess);
+  assert.deepEqual(apply(root), { changed: true });
+  assert.match(fs.readFileSync(host, "utf8"), /class CodexLinuxSharedAppServerSocketTransport/u);
+  fs.writeFileSync(host, spreadUse);
+  assert.throws(() => apply(root), {
+    name: "Error",
+    message: /local transport or WebSocket adapter is outside its expected module scope/,
+  });
+  assert.equal(fs.readFileSync(host, "utf8"), spreadUse);
 });
 
 test("descriptor leaves the host unchanged when a temporary write fails partway", (t) => {

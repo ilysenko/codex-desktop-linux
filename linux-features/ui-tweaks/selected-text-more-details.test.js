@@ -16,17 +16,17 @@ const { BINDINGS_EXPORT, OPEN_EXPORT, AVAILABLE_EXPORT, RUNTIME_MARKER, OVERLAY_
 // Chat owner, the ChatGPT sender, its native follow-up submitter, and the
 // selected-text overlay whose toolbar module owns the More details action.
 const quickModule = 'quick(e,t,n){n.d(t,{G2:()=>V,ZE:()=>Q});var a=n("cap"),s=n("hosts"),I=n("accounts"),' +
-  'y=n("ids"),r=n("store");var L=n("dock"),M=n("telemetry");let F=(0,r.vP)(!1),' +
-  'q=(0,r.m3)("has-opened-quick-chat-v1",!1),$=(0,r.vP)(null),Y=(0,r.vP)(null);function B(e,t){e.set($,t)}' +
+  'y=n("ids"),r=n("store");var L=n("dock"),M=n("telemetry");let F=r.vP(!1),' +
+  'q=(0,r.m3)("has-opened-quick-chat-v1",!1),$=r.vP(null),Y=r.vP(null);function B(e,t){e.set($,t)}' +
   'function V(e,{projectId:t=null,projectName:n=null,preservePreviousSession:r=!1,pageOwnerKey:c,previewSession:p,...i}={}){' +
   'var o;let l;if(!e.get(a.G,{name:"chatgpt.quick-chat"}).isCapable)' +
-  'return;(function(e,{conversationId:t=(0,y.co)(),contextSourceThread:n=null,projectId:r=null,projectName:i=null,' +
-  'preservePreviousSession:a=!1,pageOwnerKey:c,previewSession:p}={}){(0,L.Nk)(e,0);let s=e.get($);a||s?.conversationId===t||es(e,s),' +
+  'return;(function(e,{conversationId:t=y.co(),contextSourceThread:n=null,projectId:r=null,projectName:i=null,' +
+  'preservePreviousSession:a=!1,pageOwnerKey:c,previewSession:p}={}){L.Nk(e,0);let s=e.get($);a||s?.conversationId===t||es(e,s),' +
   'B(e,{contextSourceThread:n,conversationId:t,hasConversation:!1,pageOwnerKey:c,previewId:p?.previewId,projectId:r,' +
   'projectName:i,title:null}),e.set(Y,null)})' +
   '(e,{contextSourceThread:(o=e,null==(l=o.get(a.current))?null:{threadId:l,hostId:o.get(s.qX,l)}),projectId:t,' +
   'projectName:n,preservePreviousSession:r,pageOwnerKey:c,previewSession:p}),ea(e,!1),' +
-  '(0,M.yR)(e,{action:M.Zs.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED,...i})}' +
+  'M.yR(e,{action:M.Zs.CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED,...i})}' +
   'function Q(e,t){return async function(e,{sourceThread:n}){let i=await async function' +
   '(e,{sourceThread:{threadId:t,hostId:n}}){let u=e.get(I.p);if(null==u)return null;let d=()=>{if(e.get(I.p)!==u)' +
   'throw new DOMException("Context window or account changed","AbortError")};return d(),null}(e,{sourceThread:n});' +
@@ -36,19 +36,19 @@ const quickModule = 'quick(e,t,n){n.d(t,{G2:()=>V,ZE:()=>Q});var a=n("cap"),s=n(
 const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var p=n("lockdown"),D=n("dispatch");' +
   'async function tr(e,{requestInput:t,extraDeveloperInstructions:w=[],messageMetadata:j,' +
   'toolApproval:ea,conversationId:g,...rest}){let eb=null!=ea;if(!eb&&e.get(p.Nk))throw new ' +
-  'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return await (0,D.S)(e,' +
+  'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return await D.S(e,' +
   '{...rest,conversationId:g,extraDeveloperInstructions:w,messageMetadata:j})}}';
 const dispatchModule = 'dispatch(e,t,n){n.d(t,{S:()=>ts});var eo=n("service");' +
   'function ts(e,t){let c=e.get(tn,t.conversationId),u=null,i={cacheStatus:"missing",clientPrepareState:"none",' +
   'inFlightPrepared:null};return(async()=>{t.first&&c.onModelMessage(t.first);t.recovered&&c.onModelMessage(t.recovered);' +
-  'let l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},onPrepareRequestStart:()=>{},' +
+  'let s={...t.extra},l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},onPrepareRequestStart:()=>{},' +
   'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&null==u&&(t.requireResponseAcceptance&&c?.resolve(null))},onTiming:e=>{},' +
   'onStreamData:c.onStreamData,onComplete:()=>{},onTransportClose:()=>{},onError:e=>{},onRecoverableError:e=>{},' +
   'inFlightPrepared:i.inFlightPrepared,request:t});return l})()}let tn="overrides"}';
 const followModule = 'follow(e,t,n){n.d(t,{submitChatGptFollowUp:()=>s});var r=n("composer"),i=n("status"),' +
-  'a=n("sender");async function s(e,{conversationId:t,prompt:h}){let g=e.get(i.SL,t),_=e.get(i.F1,t),y=(0,i.QN)(_);' +
+  'a=n("sender");async function s(e,{conversationId:t,prompt:h}){let g=e.get(i.SL,t),_=e.get(i.F1,t),y=i.QN(_);' +
   'if(e.get(r.Mb,t)||e.get(i.PH,t)||y&&null==g)return!1;let v=e.get(r.ch,t),k=null==h?void 0:{};e.set(r.Mb,t,!0);try{return null!=await ' +
-  '(0,a.submitChatGPTCompletion)(e,{conversationId:t,model:v.slug,prompt:h,thinkingEffort:v.thinkingEffort,' +
+  'a.submitChatGPTCompletion(e,{conversationId:t,model:v.slug,prompt:h,thinkingEffort:v.thinkingEffort,' +
   'systemHints:[]})}finally{e.set(r.Mb,t,!1)}}}';
 const runtimeStubModules = ["cap", "hosts", "accounts", "ids", "store", "dock", "telemetry", "lockdown", "service",
   "composer", "status"].map((id) => `${id}(e,t,n){t.stub=${JSON.stringify(id)}}`);
@@ -64,21 +64,21 @@ function runtimeFixture(replace = (source) => source) {
 
 const overlayModule = 'overlay(e,t,n){n.d(t,{O:()=>S});var i=n("jsx"),r=n("memo"),l=n("store"),p=n("scopes"),' +
   'm=n("toolbar"),u=n("zoom"),y=n("annotations");function w(e){let t,n,o,a,u,f=(0,r.c)(20),{actions:m,' +
-  'canOpenSideChat:b,scopeToThread:w,targetSelector:I}=e,S=(0,l.gh)(p.PR);f[2]!==S?(n=(0,p.ah)(S),f[2]=S,f[3]=n):' +
-  'n=f[3];let _=n,k=null;f[4]!==S?(o=(e,t,n)=>(0,y.vo)(S,e,t,n),f[4]=S,f[8]=o):o=f[8];let R=b?m.onOpenSideChat:void 0;' +
+  'canOpenSideChat:b,scopeToThread:w,targetSelector:I}=e,S=l.gh(p.PR);f[2]!==S?(n=p.ah(S),f[2]=S,f[3]=n):' +
+  'n=f[3];let _=n,k=null;f[4]!==S?(o=(e,t,n)=>y.vo(S,e,t,n),f[4]=S,f[8]=o):o=f[8];let R=b?m.onOpenSideChat:void 0;' +
   'return f[9]!==w?(a=w?[]:void 0,f[9]=w,f[13]=a):a=f[13],f[14]!==k||f[15]!==o||f[16]!==R||f[17]!==a||f[18]!==I?' +
   '(u=(0,i.jsx)(x,{readAloudConversationId:k,onAddResponseTextAnnotation:o,onOpenSideChat:R,targetContainerRefs:a,' +
   'targetSelector:I}),f[14]=k,f[15]=o,f[16]=R,f[17]=a,f[18]=I,f[19]=u):u=f[19],u}function x(e){let t,n,' +
   'o=(0,r.c)(9),{onAddResponseTextAnnotation:a,onOpenSideChat:l,readAloudConversationId:v,targetContainerRefs:s,' +
-  'targetSelector:c}=e,d=(0,u.dz)();return null==a&&null==l&&null==v?null:(o[0]!==a||o[1]!==l||o[2]!==v||' +
-  'o[3]!==d?(t=(e,t)=>{let{portalTarget:n,rect:r,selectedText:o,selectionRange:s,target:c}=e,u=(0,y.eM)(c,s,o);' +
+  'targetSelector:c}=e,d=u.dz();return null==a&&null==l&&null==v?null:(o[0]!==a||o[1]!==l||o[2]!==v||' +
+  'o[3]!==d?(t=(e,t)=>{let{rect:r,selectedText:o,selectionRange:s,target:c}=e,u=y.eM(c,s,o);' +
   'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,selectionRange:s,' +
   'readReplyAction:null,onAddSelectedText:null==u||' +
   'null==a?void 0:()=>{a(u,{x:r.right/d,y:r.top/d},t())},onOpenSideChat:l})})},o[0]=a,o[1]=l,o[2]=v,o[3]=d,o[4]=t):' +
   't=o[4],o[5]!==t||o[6]!==s||o[7]!==c?(n=(0,i.jsx)("surface",{targetContainerRefs:s,targetSelector:c,children:t}),' +
   'o[5]=t,o[6]=s,o[7]=c,o[8]=n):n=o[8],n)}function S(e){return(0,i.jsx)(w,e)}t.parent=w,t.leaf=x}';
 const toolbarModule = 'toolbar(e,t,n){n.d(t,{q:()=>u});var a=n("intl");function u(e){let{onMoreDetails:C,' +
-  'onOpenSideChat:x,selectedText:S}=e,k=(0,a.A)();return null!=C?k.formatMessage({id:"selectedTextOverlay.moreDetails",' +
+  'onOpenSideChat:x,selectedText:S}=e,k=a.A();return null!=C?k.formatMessage({id:"selectedTextOverlay.moreDetails",' +
   'defaultMessage:"More details"}):null}}';
 const overlayStubModules = ["jsx", "memo", "scopes", "zoom", "annotations", "intl"]
   .map((id) => `${id}(e,t,n){t.stub=${JSON.stringify(id)}}`);
@@ -189,7 +189,10 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
     (source) => source.replace("has-opened-quick-chat-v1", "has-opened-quick-chat-v2"),
     (source) => source.replace("CODEX_QUICK_CHAT_LIFECYCLE_ACTION_OPENED", "CODEX_QUICK_CHAT_LIFECYCLE_ACTION_SHOWN"),
     // The copied session constructor must not use the factory's own locals.
-    (source) => source.replace("(0,L.Nk)(e,0)", "(0,L.Nk)(e,l)"),
+    (source) => source.replace("L.Nk(e,0)", "L.Nk(e,l)"),
+    // The previous indirect-call bundle shape is no longer current.
+    (source) => source.replace("conversationId:t=y.co()", "conversationId:t=(0,y.co)()"),
+    (source) => source.replace("await a.submitChatGPTCompletion(e,", "await (0,a.submitChatGPTCompletion)(e,"),
     // Native modules must be registered with the Quick Chat runtime chunk.
     (source) => source.replace("composer(e,t,n){", "composerElsewhere(e,t,n){"),
     // The require parameter must remain visible to the appended runtime.
@@ -203,7 +206,9 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
     (source) => source.replace("o=(0,r.c)(9)", "o=(0,r.c)(10)"),
     (source) => source.replace('id:"selectedTextOverlay.moreDetails"', 'id:"selectedTextOverlay.moreDetailsChanged"'),
     (source) => source.replace("{onMoreDetails:C,", "{"),
-    (source) => source.replace("(0,a.A)()", "a.A"),
+    (source) => source.replace("k=a.A()", "k=a.A"),
+    (source) => source.replace("d=u.dz()", "d=(0,u.dz)()"),
+    (source) => source.replace("let{rect:r,", "let{portalTarget:n,rect:r,"),
     (source) => source.replace("toolbar(e,t,n){", "toolbarElsewhere(e,t,n){"),
     (source) => source.replace("return null==a&&null==l&&null==v?null:", "return null==a&&null==l?null:"),
     (source) => source.replace("selectionRange:s,readReplyAction:null,", "selectionRange:s,"),
