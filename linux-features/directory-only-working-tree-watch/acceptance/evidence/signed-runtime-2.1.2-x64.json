@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "kind": "codex-watchbound-signed-runtime-acceptance",
   "verdict": "passed",
-  "recordedAt": "2026-08-19T09:19:20.587Z",
+  "recordedAt": "2026-12-16T11:59:11.556Z",
   "scope": "signed OpenAI Linux x64 executable; ARM64 unavailable",
   "inputs": {
     "files": {
-      "linux-features/directory-only-working-tree-watch/acceptance/run-signed-runtime.mjs": "bf8a2ebea1dcf02e6417123b8afcbc826271ac3a3a01816834157edd5bf34544",
-      "linux-features/directory-only-working-tree-watch/acceptance/runtime-harness.mjs": "c8a38b877840254cd6617b52ddaf347f78dc5f4e04b637d42a75d9e5f0428f79",
+      "linux-features/directory-only-working-tree-watch/acceptance/run-signed-runtime.mjs": "117943a4564b55aa1b9e0a01c8eb25c7a8d7aec733d12a361cda3e7a61d60e54",
+      "linux-features/directory-only-working-tree-watch/acceptance/runtime-harness.mjs": "ff2933342dfb9902606dc9f0601c16a755663bdec50674925cae3a0aecc3d592",
       "linux-features/directory-only-working-tree-watch/acceptance/installed-package-smoke-helpers.mjs": "da6d2a3721a7066a76fb0781d5f6a8ea611f528342303f3547edce8da9bb9152",
       "linux-features/directory-only-working-tree-watch/acceptance/fixtures/exclusion-smoke-helpers.cjs": "234a277c0ba0c513d131e07e00252bcddce342a46383d2fbda1503f5a423ad11",
-      "linux-features/directory-only-working-tree-watch/patch.js": "66222e9b24c438e224e7779468407b8e334fa20aa0d9fcf3ed4103679c74ff76",
+      "linux-features/directory-only-working-tree-watch/patch.js": "a24271f5d862f5a252eb341746baf013f53e55dcc46fe8cb5aa4d1d78e3aee3a",
       "linux-features/directory-only-working-tree-watch/watchbound-artifacts.json": "c87d026d282d1be85d47d3aa602527ed9ccb6ace9001df940195d6dae76aa291",
-      "nix/upstream-linux-packages.json": "4f17ce3bdbe0f190c655c5d378c34dd0389c97e096fc3d144dbc367698854852"
+      "nix/upstream-linux-packages.json": "3b660056c6716385ddac09ab564a900f602a01db6076a61575037bc1163c390d"
     },
     "generatedProductionAdapterSha256": "2b18143c4ce1ee280a6cb4c44bc87ace989d66486fa313303ccda304f1b6e2ce",
     "watchboundArchives": {
@@ -38,8 +38,8 @@
       }
     },
     "signedStablePackage": {
-      "repositoryPath": "pool/main/c/chatgpt/chatgpt_26.814.41957_amd64.deb",
-      "sha256": "4778b26a7abd08647214d5b05c17bd3ebe2d9688d146dabf017c1a2faf93ac7d",
+      "repositoryPath": "pool/main/c/chatgpt/chatgpt_26.1212.42035_amd64.deb",
+      "sha256": "fd244a5d0ca4da1b451b78ef310871e44960d15e5c05b4ba12a6adfc081c964f",
       "pinSource": "nix/upstream-linux-packages.json"
     }
   },
@@ -50,28 +50,28 @@
     "sourceTreeClean": true
   },
   "signedRuntime": {
-    "executableSha256": "85e03c4bb5814e943eb23ae7eb370ea8f7eeab67c646e46d17596a07eedfb5b6",
-    "sourceAsarSha256": "1a43bb2a6547cd2a4945a669fb14f0b15b6eddc1fc1177f51dffc554e3c5ad98",
-    "generatedAcceptanceAsarSha256": "5160ac1c90f95e2bee8adab2d034cd96af03653e1737c633f5248dd8ec6fc260",
+    "executableSha256": "f9506fa1e0617425a229db2f5cf550400dad5d43af53d4bdb40705a0c5ae8b19",
+    "sourceAsarSha256": "3c732c6c3c06a99f621e86d8700c2c44062ab2cfb47a8d1f33bd16941cbdfe05",
+    "generatedAcceptanceAsarSha256": "3f3dda3b99f0cae8a87343f9ace065848c4b63c6c34b5b37478122dc2fb96455",
     "officialPackage": {
       "name": "openai-codex-electron",
-      "version": "26.814.41957",
+      "version": "26.1212.42035",
       "main": ".vite/build/early-bootstrap.js",
-      "repositoryPath": "pool/main/c/chatgpt/chatgpt_26.814.41957_amd64.deb",
-      "debSha256": "4778b26a7abd08647214d5b05c17bd3ebe2d9688d146dabf017c1a2faf93ac7d",
-      "dataPayloadInventorySha256": "057ca1a94dcb2794dba42ec5c800cc7bdf3570d88813c7afeab6f60aa1363a61",
-      "dataPayloadInventoryEntries": 5148,
+      "repositoryPath": "pool/main/c/chatgpt/chatgpt_26.1212.42035_amd64.deb",
+      "debSha256": "fd244a5d0ca4da1b451b78ef310871e44960d15e5c05b4ba12a6adfc081c964f",
+      "dataPayloadInventorySha256": "35fc655832c6a4f078d432cc5f2046df605c8d7bbe750c0b1c3084a1b39fc60a",
+      "dataPayloadInventoryEntries": 3029,
       "verifiedAgainstDebDataPayload": true
     },
     "officialMainPreserved": true,
     "platform": "linux",
     "architecture": "x64",
-    "kernel": "7.1.8-arch1-3",
-    "glibc": "2.44",
+    "kernel": "7.0.0-48-generic",
+    "glibc": "2.43",
     "processVersions": {
-      "electron": "151.0.7922.137",
-      "chrome": "151.0.7922.137",
-      "node": "24.14.0",
+      "electron": "159.0.8154.108",
+      "chrome": "159.0.8154.108",
+      "node": "26.13.1",
       "napi": 10
     }
   },
@@ -144,14 +144,14 @@
     "platform": "linux",
     "architecture": "x64",
     "armAbi": null,
-    "kernel": "7.1.8-arch1-3",
+    "kernel": "7.0.0-48-generic",
     "libc": {
       "family": "glibc",
-      "version": "2.44",
+      "version": "2.43",
       "evidence": "elf-interpreter-version"
     },
     "node": {
-      "version": "24.14.0",
+      "version": "26.13.1",
       "api": 10
     }
   },
@@ -182,18 +182,18 @@
         "outputOverflow": false,
         "terminationRequested": false,
         "killEscalated": false,
-        "elapsedMs": 2604
+        "elapsedMs": 2689
       },
       "lifecycleAssertions": {
         "expectedRuntimeIdentity": {
-          "expectedElectron": "151.0.7922.137",
-          "observedElectron": "151.0.7922.137",
+          "expectedElectron": "159.0.8154.108",
+          "observedElectron": "159.0.8154.108",
           "electronMatches": true,
-          "expectedChrome": "151.0.7922.137",
-          "observedChrome": "151.0.7922.137",
+          "expectedChrome": "159.0.8154.108",
+          "observedChrome": "159.0.8154.108",
           "chromeMatches": true,
-          "expectedNode": "24.14.0",
-          "observedNode": "24.14.0",
+          "expectedNode": "26.13.1",
+          "observedNode": "26.13.1",
           "nodeMatches": true,
           "nodeApiMinimum": 6,
           "observedNodeApi": 10,
@@ -259,14 +259,14 @@
       },
       "processResources": {
         "baseline": {
-          "fileDescriptors": 223,
-          "tasks": 46,
+          "fileDescriptors": 229,
+          "tasks": 55,
           "watchboundThreads": 0,
           "inotifyDescriptors": 1
         },
         "final": {
-          "fileDescriptors": 223,
-          "tasks": 46,
+          "fileDescriptors": 229,
+          "tasks": 55,
           "watchboundThreads": 0,
           "inotifyDescriptors": 1
         },
@@ -286,18 +286,18 @@
         "outputOverflow": false,
         "terminationRequested": false,
         "killEscalated": false,
-        "elapsedMs": 2615
+        "elapsedMs": 2639
       },
       "lifecycleAssertions": {
         "expectedRuntimeIdentity": {
-          "expectedElectron": "151.0.7922.137",
-          "observedElectron": "151.0.7922.137",
+          "expectedElectron": "159.0.8154.108",
+          "observedElectron": "159.0.8154.108",
           "electronMatches": true,
-          "expectedChrome": "151.0.7922.137",
-          "observedChrome": "151.0.7922.137",
+          "expectedChrome": "159.0.8154.108",
+          "observedChrome": "159.0.8154.108",
           "chromeMatches": true,
-          "expectedNode": "24.14.0",
-          "observedNode": "24.14.0",
+          "expectedNode": "26.13.1",
+          "observedNode": "26.13.1",
           "nodeMatches": true,
           "nodeApiMinimum": 6,
           "observedNodeApi": 10,
@@ -363,14 +363,14 @@
       },
       "processResources": {
         "baseline": {
-          "fileDescriptors": 223,
-          "tasks": 45,
+          "fileDescriptors": 229,
+          "tasks": 55,
           "watchboundThreads": 0,
           "inotifyDescriptors": 1
         },
         "final": {
-          "fileDescriptors": 224,
-          "tasks": 45,
+          "fileDescriptors": 229,
+          "tasks": 55,
           "watchboundThreads": 0,
           "inotifyDescriptors": 1
         },
@@ -390,18 +390,18 @@
         "outputOverflow": false,
         "terminationRequested": false,
         "killEscalated": false,
-        "elapsedMs": 2574
+        "elapsedMs": 3043
       },
       "lifecycleAssertions": {
         "expectedRuntimeIdentity": {
-          "expectedElectron": "151.0.7922.137",
-          "observedElectron": "151.0.7922.137",
+          "expectedElectron": "159.0.8154.108",
+          "observedElectron": "159.0.8154.108",
           "electronMatches": true,
-          "expectedChrome": "151.0.7922.137",
-          "observedChrome": "151.0.7922.137",
+          "expectedChrome": "159.0.8154.108",
+          "observedChrome": "159.0.8154.108",
           "chromeMatches": true,
-          "expectedNode": "24.14.0",
-          "observedNode": "24.14.0",
+          "expectedNode": "26.13.1",
+          "observedNode": "26.13.1",
           "nodeMatches": true,
           "nodeApiMinimum": 6,
           "observedNodeApi": 10,
@@ -467,14 +467,14 @@
       },
       "processResources": {
         "baseline": {
-          "fileDescriptors": 223,
-          "tasks": 46,
+          "fileDescriptors": 229,
+          "tasks": 55,
           "watchboundThreads": 0,
           "inotifyDescriptors": 1
         },
         "final": {
-          "fileDescriptors": 223,
-          "tasks": 46,
+          "fileDescriptors": 229,
+          "tasks": 55,
           "watchboundThreads": 0,
           "inotifyDescriptors": 1
         },
@@ -499,12 +499,12 @@
       "state": "qualified",
       "kernelFloor": {
         "state": "satisfied",
-        "observed": "7.1.8-arch1-3",
+        "observed": "7.0.0-48-generic",
         "minimum": "5.15"
       },
       "glibcFloor": {
         "state": "satisfied",
-        "observed": "2.44",
+        "observed": "2.43",
         "minimum": "2.35"
       },
       "wsl": {
@@ -521,7 +521,7 @@
       "lexicalAndPhysicalPathsEqual": true,
       "filesystem": {
         "kind": "ordinary-local",
-        "magic": "0x9123683e"
+        "magic": "0xef53"
       }
     }
   },
@@ -564,56 +564,56 @@
   },
   "rawArtifacts": [
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/build.json",
-      "sha256": "68969bbe5ee65ab21589463d580850854cfc4db2e4d88f177b60759aec7c06d9"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/build.json",
+      "sha256": "31574312348455d38f3bc82dea62c122af36198ec490e0c8cda4191d59b67f70"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-1.json",
-      "sha256": "dec00e8a7714a2875cccd1ca894a4b2fe00a83a75275cfea3a1c010f8fb11611"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-1.json",
+      "sha256": "44dc09b685787b3126d7a0ce0301b8f8f52402b125061a79f1d12dcff415abd6"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-1.stderr.log",
-      "sha256": "c9dc3195d8c6dcbdbb3a1fd85bc4bcd1c963f355e281090378fed324aa2739f7"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-1.stderr.log",
+      "sha256": "2fd65f424fa0fe65a77578c8ce8997b32a4bba53750922663c9626443b253743"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-1.stdout.log",
-      "sha256": "ae83cfbac9879120dc104df01fb53a81695777708ffe7251ea3a5d7532a7ab20"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-1.stdout.log",
+      "sha256": "d9552ae97fdea25b8240049756ddd3bf36d7caed20d105231a031b4e8f03d4db"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-2.json",
-      "sha256": "76c8e1684d93a1bb96afba67e9ae1eb7146a0c85fff1b319992b4b3892fa0edb"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-2.json",
+      "sha256": "eab9eb722c2ed49ecd8b428292efe72a61bfb9061fbce9efeef25a62d5860bd8"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-2.stderr.log",
-      "sha256": "f5eb742a7895c5400966a3264bfee8bb950de1dafdb4e4877b7fb5360f34580b"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-2.stderr.log",
+      "sha256": "2a941efd13cdf6261951fd7a700d6cdb7f8bf28e477213ec09ed2e91e33656c9"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-2.stdout.log",
-      "sha256": "a14a0447b2c6ff39b37e6b4a0e46ea7efcee7bc5ec59e5eef1d3da17831ac894"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-2.stdout.log",
+      "sha256": "40390455ed488f5495580fa0887a2735e04b3161ab1c5aedb7e3ed2df000ca38"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-3.json",
-      "sha256": "b9ffc93f321b31e772bcedee6c319e92760c9d6d3a238a84c60397c7980590a5"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-3.json",
+      "sha256": "63825d088cc826639cbeb4e0184807d729068b2e32a738f76059a490f40160ba"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-3.stderr.log",
-      "sha256": "6f2ee6c5ed84edcffb9e293a228df81595da2541114efa52c1469c1cca0e7333"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-3.stderr.log",
+      "sha256": "2cf62ec0a6d3245ad95e725c45b303eb4cb577e17ea22c0638d40d8dc5bfc8ba"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/cold-3.stdout.log",
-      "sha256": "6317154a11498be0030cea5d6d90110415a8e92e18f35e4c0c03a625fd6a87ec"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/cold-3.stdout.log",
+      "sha256": "fec4b6f762e16659a024646f8340613fffebd2ab0800334e3b3e6be3efcf01b3"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/negative-integrity.json",
-      "sha256": "8799517663bec458c140d958802f56b015f62726c52e3837b1f918c5ed4630a0"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/negative-integrity.json",
+      "sha256": "7a2c9bdaf67aff98871e9098028ae9fbbcb9d2be68bc9b6093022f8157b87306"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/negative-integrity.stderr.log",
-      "sha256": "85c9334405db1e42fab1caf5426ac33bd4b015e46c627aa6207b7968ba673a65"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/negative-integrity.stderr.log",
+      "sha256": "749cc78c1778efa8da7acfc67cd88d5a75807b8969a67ecbd0fc47adda4d3684"
     },
     {
-      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/per-root-acceptance/negative-integrity.stdout.log",
-      "sha256": "110c31864dbde21d4f6f13acaccd64d2f54f74de738d4d71c9c68d012e733eef"
+      "filename": "reports/watchbound-signed-runtime/2.1.2-x64/negative-integrity.stdout.log",
+      "sha256": "a4fe478a67603f847d12c91a4923517defea941c6f02a92e3f4baecbb61d9425"
     }
   ],
   "reproduction": {

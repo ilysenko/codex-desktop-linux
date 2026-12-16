@@ -1018,16 +1018,23 @@ function deferred() {
 }
 
 function parseOptions(args) {
+  // Signed Owl builds with the onlyLoadAppFromAsar fuse treat a positional
+  // argument as an external app selection, so the runner passes --flag=value.
+  // Bare switches such as --no-first-run carry no value.
   const parsed = {};
-  for (let index = 0; index < args.length; index += 2) {
+  for (let index = 0; index < args.length; index += 1) {
     const flag = args[index];
-    const value = args[index + 1];
-    if (!flag?.startsWith("--") || value === undefined) {
+    if (!flag?.startsWith("--")) {
       throw new Error(
-        "usage: check-signed-runtime.mjs --project <path> --wrapper <name> --package-version <version> --native-sha256 <digest> --route <route> [--native-target <id>] [--wrapper-path <path>] [--evidence <path>] [--wait-timeout-ms <milliseconds>]",
+        "usage: check-signed-runtime.mjs --project=<path> --wrapper=<name> --package-version=<version> --native-sha256=<digest> --route=<route> [--native-target=<id>] [--wrapper-path=<path>] [--evidence=<path>] [--wait-timeout-ms=<milliseconds>]",
       );
     }
-    parsed[flag.slice(2)] = value;
+    const separator = flag.indexOf("=");
+    if (separator === -1) {
+      parsed[flag.slice(2)] = true;
+    } else {
+      parsed[flag.slice(2, separator)] = flag.slice(separator + 1);
+    }
   }
   for (const required of [
     "project",
@@ -1036,7 +1043,7 @@ function parseOptions(args) {
     "native-sha256",
     "route",
   ]) {
-    assert.ok(parsed[required], `--${required} is required`);
+    assert.ok(typeof parsed[required] === "string" && parsed[required] !== "", `--${required} is required`);
   }
   assert.match(parsed["native-sha256"], /^[0-9a-f]{64}$/u);
   return parsed;
