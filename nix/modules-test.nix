@@ -55,6 +55,8 @@ let
     chmod +x "$out/bin/codex-desktop"
     printf '#!/bin/sh\nexit 0\n' > "$out/opt/codex-desktop/resources/codex"
     chmod +x "$out/opt/codex-desktop/resources/codex"
+    printf '#!/bin/sh\nexit 0\n' > "$out/opt/codex-desktop/resources/codex-code-mode-host"
+    chmod +x "$out/opt/codex-desktop/resources/codex-code-mode-host"
     printf '[Desktop Entry]\nExec=%s/bin/codex-desktop\nActions=new-window;\n\n[Desktop Action new-window]\nName=New Window\nExec=%s/bin/codex-desktop --codex-community-new-window\n' \
       "$out" "$out" > "$out/share/applications/codex-desktop.desktop"
   '';
@@ -259,6 +261,8 @@ assert lib.assertMsg
   "a context-bearing environmentFile was accepted";
 pkgs.runCommand "codex-desktop-module-evaluation" { } ''
   test -x ${fakeBundledCli}/bin/codex
+  test "$(readlink ${fakeBundledCli}/bin/codex)" = ${fakeDesktop}/opt/codex-desktop/resources/codex
+  test "$(readlink ${fakeBundledCli}/bin/codex-code-mode-host)" = ${fakeDesktop}/opt/codex-desktop/resources/codex-code-mode-host
   test "$(${builtins.head bundledHome.home.packages}/bin/codex-desktop)" = "${fakeBundledCli}/bin/codex"
   test "$(${builtins.head bundledNixOS.environment.systemPackages}/bin/codex-desktop)" = "${fakeBundledCli}/bin/codex"
   test "$(${homeCliPackage}/bin/codex-desktop)" = "${fakeCli}/bin/codex"

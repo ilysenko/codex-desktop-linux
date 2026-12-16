@@ -94,6 +94,8 @@ jobs:
         run: nix build ".#checks.${{ matrix.system }}.modules" --no-link
       - name: Build audited default runtime
         run: nix build ".#checks.${{ matrix.system }}.nix-runtime" --no-link
+      - name: Check the bundled Codex CLI output
+        run: nix build ".#checks.${{ matrix.system }}.codex-cli" --no-link
       - name: Build audited Chronicle-only runtime
         run: nix build ".#checks.${{ matrix.system }}.nix-runtime-chronicle-skysight" --no-link
       - name: Build audited Computer Use runtime

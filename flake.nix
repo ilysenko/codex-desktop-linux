@@ -637,6 +637,12 @@
           };
 
         codexDesktop = lib.makeOverridable mkCodexDesktop { };
+        # The bundled CLI from the default package, so terminal Codex and
+        # Desktop follow one pin and share one closure.
+        codexCli = import ./nix/bundled-codex-cli.nix {
+          inherit pkgs;
+          desktopPackage = codexDesktop;
+        };
         remoteMobile = codexDesktop.override { linuxFeatureIds = [ "remote-mobile-control" ]; };
         computerUse = codexDesktop.override { linuxFeatureIds = [ "computer-use-linux" ]; };
         chronicleSkysight = codexDesktop.override { linuxFeatureIds = [ "chronicle-skysight" ]; };
@@ -1153,6 +1159,7 @@
         packages = {
           default = codexDesktop;
           codex-desktop = codexDesktop;
+          codex-cli = codexCli;
           codex-desktop-computer-use-ui = computerUse;
           codex-desktop-remote-mobile-control = remoteMobile;
           codex-desktop-computer-use-ui-remote-mobile-control = codexDesktop.override {
@@ -1165,6 +1172,7 @@
         apps = {
           default = { type = "app"; program = "${codexDesktop}/bin/codex-desktop"; };
           codex-desktop = { type = "app"; program = "${codexDesktop}/bin/codex-desktop"; };
+          codex-cli = { type = "app"; program = "${codexCli}/bin/codex"; };
           codex-desktop-computer-use-ui = { type = "app"; program = "${computerUse}/bin/codex-desktop"; };
           codex-desktop-remote-mobile-control = { type = "app"; program = "${remoteMobile}/bin/codex-desktop"; };
           codex-desktop-computer-use-ui-remote-mobile-control = {
@@ -1181,6 +1189,20 @@
           touch "$out"
         '';
         checks.modules = import ./nix/modules-test.nix { inherit pkgs self system; };
+        checks.codex-cli = pkgs.runCommand "codex-cli-check" { } ''
+          set -euo pipefail
+          export HOME="$TMPDIR/home"
+          mkdir -p "$HOME"
+          resources=${codexDesktop}/opt/codex-desktop/resources
+          test "$(readlink -f ${codexCli}/bin/codex)" = "$(readlink -f "$resources/codex")"
+          test "$(readlink -f ${codexCli}/bin/codex-code-mode-host)" = "$(readlink -f "$resources/codex-code-mode-host")"
+          # The CLI resolves its sibling tools next to the real executable.
+          test -x "$(dirname "$(readlink -f ${codexCli}/bin/codex)")/codex-code-mode-host"
+          cli_version="$(${codexCli}/bin/codex --version)"
+          case "$cli_version" in codex-cli\ [0-9]*) ;; *) echo "unexpected version: $cli_version" >&2; exit 1 ;; esac
+          test "$cli_version" = "$("$resources/codex" --version)"
+          touch "$out"
+        '';
         checks.desktop-new-window =
           let package = codexDesktop.override { linuxFeatureIds = [ "desktop-new-window" ]; };
           in pkgs.runCommand "desktop-new-window-check" {
