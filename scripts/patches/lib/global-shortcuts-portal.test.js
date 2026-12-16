@@ -190,7 +190,8 @@ test("portal shortcut IDs stay stable so saved compositor bindings survive upgra
     'dictation.registerHotkeyOrThrow("Ctrl+Alt+D",{isOwner:()=>true});' +
     'dictation.registerToggleHotkeyOrThrow("Ctrl+Alt+T",{isOwner:()=>true})', ctx);
   for (const [id, key] of [["hotkeyWindow", "Ctrl+Alt+G"], ["openAvatarOverlay", "Super+Alt+P"],
-    ["appshots", "Ctrl+Alt+A"], ["realtimeVoice", "Ctrl+Alt+V"], ["meetings", "Ctrl+Alt+M"]]) {
+    ["appshots", "Ctrl+Alt+A"], ["appshotsDot", "Ctrl+Alt+S"], ["appshotsOtherChat", "Ctrl+Alt+O"],
+    ["realtimeVoice", "Ctrl+Alt+V"], ["meetings", "Ctrl+Alt+M"]]) {
     assert.notEqual(registerPortal(ctx, key, {}, id), null);
   }
   await spawned(ctx, 1);
@@ -198,7 +199,7 @@ test("portal shortcut IDs stay stable so saved compositor bindings survive upgra
   const ids = args.flatMap((value, index) => args[index - 1] === "--shortcut" ? [value] : []);
   // Hold-to-talk was registered as `global-dictation` before the shared backend.
   assert.deepEqual(ids, ["global-dictation", "global-dictation-single-tap", "hotkeyWindow",
-    "openAvatarOverlay", "appshots", "realtimeVoice", "meetings"]);
+    "openAvatarOverlay", "appshots", "appshots-dot", "appshots-other-chat", "realtimeVoice", "meetings"]);
   assert.deepEqual(ctx.__checks.slice(0, 2).map(([, check]) => Array.from(check)), [
     ["check", "--shortcut", "global-dictation", "Dictation: hold to talk", "Ctrl+Alt+D"],
     ["check", "--shortcut", "global-dictation-single-tap", "Dictation: start / stop", "Ctrl+Alt+T"],

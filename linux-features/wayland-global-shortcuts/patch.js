@@ -36,10 +36,14 @@ function normalizeCurrentPortalLifecycle(source) {
   return source;
 }
 // Appshots registers one accelerator per destination ("chat", "dot",
-// "otherChat") through a shared private method. Only the chat destination
-// keeps the stable "appshots" portal ID; the other destinations stay on the
-// upstream Electron path.
-function tagAppshotsChatCommand(source) {
+// "otherChat") through a shared private method. Each destination gets its own
+// portal action; chat keeps the stable "appshots" ID so saved bindings survive.
+const APPSHOTS_DESTINATIONS = '["chat","dot","otherChat"]';
+const APPSHOTS_COMMAND_IDS = '{chat:"appshots",dot:"appshotsDot",otherChat:"appshotsOtherChat"}';
+function tagAppshotsCommands(source) {
+  const destinations = new RegExp(`(?<![\\w$.])let ${IDENT}=${escapeRegExp(APPSHOTS_DESTINATIONS)},`, "gu");
+  const lists = [...source.matchAll(destinations)];
+  if (lists.length !== 1) throw new Error(`appshots destination list matched ${lists.length} times`);
   const register = escapeRegExp(registrationFunction(source));
   const pattern = new RegExp(
     `${register}\\((${IDENT}),\\{(?=onRegistrationChanged:"dot"===(${IDENT})\\?this\\.${IDENT}:void 0,` +
@@ -47,7 +51,7 @@ function tagAppshotsChatCommand(source) {
     "u",
   );
   return replaceUnique(source, pattern,
-    (match, _accelerator, destination) => `${match}linuxCommandId:"chat"===${destination}?"appshots":void 0,`,
+    (match, _accelerator, destination) => `${match}linuxCommandId:${APPSHOTS_COMMAND_IDS}[${destination}],`,
     "appshots global shortcut identity");
 }
 function applyWaylandGlobalShortcutsPatch(source) {
@@ -63,7 +67,7 @@ function applyWaylandGlobalShortcutsPatch(source) {
     ]) {
       patched = tagCommand(patched, id, key, callback);
     }
-    patched = tagAppshotsChatCommand(patched);
+    patched = tagAppshotsCommands(patched);
     return installPortalBackend(`var codexLinuxWaylandGlobalShortcutsPatch=${JSON.stringify(PATCH_MARKER)};${patched}`);
   } catch (error) {
     console.warn(`WARN: ${error.message} - skipping Wayland global shortcuts patch`);

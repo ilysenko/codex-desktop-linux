@@ -164,6 +164,8 @@ function codexLinuxGlobalShortcutsPortalRegistration(accelerator, callbacks, com
     globalDictationHold: ["global-dictation", "Dictation: hold to talk"],
     globalDictationSingleTap: ["global-dictation-single-tap", "Dictation: start / stop"],
     appshots: ["appshots", "Capture app context (Appshots)"],
+    appshotsDot: ["appshots-dot", "Capture app context for Mini (Appshots)"],
+    appshotsOtherChat: ["appshots-other-chat", "Capture app context for another chat (Appshots)"],
     realtimeVoice: ["realtimeVoice", "Open voice chat"],
     meetings: ["meetings", "Take meeting notes"],
   }[commandId] ?? [];

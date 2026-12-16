@@ -6224,17 +6224,17 @@ test("the durable historical Owl acceptance record is passing and sanitized", ()
   );
   assert.equal(
     evidence.signedRuntime.executableSha256,
-    "85e03c4bb5814e943eb23ae7eb370ea8f7eeab67c646e46d17596a07eedfb5b6",
+    "f9506fa1e0617425a229db2f5cf550400dad5d43af53d4bdb40705a0c5ae8b19",
   );
-  assert.equal(evidence.signedRuntime.officialPackage.version, "26.814.41957");
+  assert.equal(evidence.signedRuntime.officialPackage.version, "26.1212.42035");
   assert.equal(
     evidence.signedRuntime.sourceAsarSha256,
-    "1a43bb2a6547cd2a4945a669fb14f0b15b6eddc1fc1177f51dffc554e3c5ad98",
+    "3c732c6c3c06a99f621e86d8700c2c44062ab2cfb47a8d1f33bd16941cbdfe05",
   );
   assert.deepEqual(evidence.signedRuntime.processVersions, {
-    electron: "151.0.7922.137",
-    chrome: "151.0.7922.137",
-    node: "24.14.0",
+    electron: "159.0.8154.108",
+    chrome: "159.0.8154.108",
+    node: "26.13.1",
     napi: 10,
   });
   assert.equal(evidence.loaderAssertions.javascriptAdmission, ">=18.15.0");
@@ -6258,7 +6258,7 @@ test("the durable historical Owl acceptance record is passing and sanitized", ()
   delete acceptanceFiles["nix/upstream-linux-packages.json"];
   assert.equal(
     acceptedPinSha256,
-    "4f17ce3bdbe0f190c655c5d378c34dd0389c97e096fc3d144dbc367698854852",
+    "3b660056c6716385ddac09ab564a900f602a01db6076a61575037bc1163c390d",
   );
   // The current route anchors rotate with the signed Desktop package. The
   // historical record remains bound to its accepted patch while current
@@ -6268,7 +6268,7 @@ test("the durable historical Owl acceptance record is passing and sanitized", ()
   delete acceptanceFiles["linux-features/directory-only-working-tree-watch/patch.js"];
   assert.equal(
     acceptedPatchSha256,
-    "66222e9b24c438e224e7779468407b8e334fa20aa0d9fcf3ed4103679c74ff76",
+    "a24271f5d862f5a252eb341746baf013f53e55dcc46fe8cb5aa4d1d78e3aee3a",
   );
   assert.deepEqual(Object.keys(acceptanceFiles), [
     "linux-features/directory-only-working-tree-watch/acceptance/run-signed-runtime.mjs",
@@ -6306,8 +6306,8 @@ test("the durable historical Owl acceptance record is passing and sanitized", ()
     });
   }
   assert.deepEqual(evidence.inputs.signedStablePackage, {
-    repositoryPath: "pool/main/c/chatgpt/chatgpt_26.814.41957_amd64.deb",
-    sha256: "4778b26a7abd08647214d5b05c17bd3ebe2d9688d146dabf017c1a2faf93ac7d",
+    repositoryPath: "pool/main/c/chatgpt/chatgpt_26.1212.42035_amd64.deb",
+    sha256: "fd244a5d0ca4da1b451b78ef310871e44960d15e5c05b4ba12a6adfc081c964f",
     pinSource: "nix/upstream-linux-packages.json",
   });
   assert.equal(

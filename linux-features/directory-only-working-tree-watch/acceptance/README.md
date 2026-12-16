@@ -7,7 +7,7 @@ executes the byte-identical signed ELF as a normal Owl application.
 It does not use system Node, stock Electron, or `ELECTRON_RUN_AS_NODE`.
 
 The checked-in JSON is a historical acceptance record for OpenAI Desktop
-`26.814.41957`. Its signed deb identity is bound to the Nix pin recorded when
+`26.1212.42035`. Its signed deb identity is bound to the Nix pin recorded when
 the evidence was created; it does not track the repository's rolling current
 Nix pin. Reproducing this exact record therefore requires the corresponding
 historical checkout, whose `nix/upstream-linux-packages.json` still contains
@@ -23,7 +23,7 @@ byte-verifies the three selected for x64. The usual
 ```bash
 node linux-features/directory-only-working-tree-watch/acceptance/run-signed-runtime.mjs \
   --watchbound-source /path/to/watchbound \
-  --signed-deb /path/to/chatgpt_26.814.41957_amd64.deb \
+  --signed-deb /path/to/chatgpt_26.1212.42035_amd64.deb \
   --raw-dir reports/watchbound-signed-runtime/2.1.2-x64 \
   --evidence linux-features/directory-only-working-tree-watch/acceptance/evidence/signed-runtime-2.1.2-x64.json
 ```
@@ -31,11 +31,14 @@ node linux-features/directory-only-working-tree-watch/acceptance/run-signed-runt
 The runner fails before constructing a fixture unless Watchbound is clean and
 checked out at `fa188992ef2cc800f9e65b9395139f85ef945c45`, its report-free
 runtime parent is `4996ff1d027a95d6ffb677e41236399eae400a16`, and the signed
-26.814.41957 deb, executable, and official ASAR have their recorded SHA-256
+26.1212.42035 deb, executable, and official ASAR have their recorded SHA-256
 values. The deb must match that historical checkout's signed-stable APT pin,
 and the runner compares the complete application file/symlink inventory against
 the deb data payload before using the supplied extraction. Three
 fresh-profile lifecycle processes and one tampered native process are then run.
+Harness options are passed as `--flag=value`: the signed executable's
+`onlyLoadAppFromAsar` fuse treats a positional argument as an external app and
+exits.
 Every process first calls the exact injected production adapter with no module
 override, resolves the bare `watchbound` specifier, and proves Parcel was not
 selected. The tampered native must fail through that adapter without falling
@@ -55,7 +58,7 @@ portable evidence. The temporary hybrid application is deleted after the run.
 
 A new acceptance run is a new record: use the package selected by the current
 verified signed-stable pin, establish the corresponding runtime expectations,
-and produce new evidence. Do not treat the `26.814.41957` command or its
+and produce new evidence. Do not treat the `26.1212.42035` command or its
 recorded pin hash as validation of a newer rolling pin.
 
 No `process.report` shim is installed or referenced. Watchbound's unmodified

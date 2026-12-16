@@ -17,9 +17,11 @@ reuse the packaged helper. Its binary name is shared with the dictation feature
 and the GNOME paste companion.
 
 The desktop portal backend must implement GlobalShortcuts. X11 and other
-platforms retain the application's existing shortcut path. Appshots routes its
-chat-destination shortcut through the portal; its dot and other-chat
-destination shortcuts keep the application's existing shortcut path. Application-local
+platforms retain the application's existing shortcut path. Each Appshots
+destination shortcut (chat, Mini and other chat) is its own portal action; the
+chat action keeps its earlier `appshots` ID. Bare-modifier triggers such as
+Double Shift cannot be portal shortcuts and keep the application's existing
+path. Application-local
 commands such as New chat and Quick Chat retain their existing handling.
 
 The portal may request approval on first registration of an action. Requests are
