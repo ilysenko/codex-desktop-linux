@@ -53,7 +53,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus python3-gi \
-            gir1.2-gtk-3.0 at-spi2-core xvfb tmux screen openbox xterm xinput x11-utils wmctrl xdotool
+            gir1.2-gtk-3.0 at-spi2-core xvfb tmux screen openbox xterm xinput x11-utils wmctrl xdotool \
+            gjs libglib2.0-bin
       - name: Test embedded Computer Use in isolation
         env:
           CARGO_BUILD_JOBS: '2'

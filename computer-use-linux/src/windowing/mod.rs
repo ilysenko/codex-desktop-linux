@@ -16,7 +16,7 @@ pub use target::{
     resolve_window_target, window_permission_hint,
 };
 #[allow(unused_imports)]
-pub(crate) use types::app_id_leaf;
+pub(crate) use types::{app_id_leaf, app_id_matches};
 #[allow(unused_imports)]
 pub use types::{WindowBounds, WindowFocusResult, WindowInfo, WindowTarget};
 
@@ -378,6 +378,83 @@ mod tests {
 
         assert!(error.contains("matched multiple applications"));
         assert!(error.contains("full app_id"));
+    }
+
+    fn resolve_app_id(windows: &[WindowInfo], app_id: &str) -> anyhow::Result<u64> {
+        resolve_window_target(
+            windows,
+            &WindowTarget {
+                app_id: Some(app_id.to_string()),
+                ..Default::default()
+            },
+        )
+        .map(|window| window.window_id)
+    }
+
+    #[test]
+    fn app_id_matches_reverse_dns_id_with_or_without_desktop_suffix() {
+        // The table in issue #561, plus the reverse direction and case.
+        let cases = [
+            ("org.gnome.Nautilus.desktop", "org.gnome.Nautilus.desktop"),
+            ("org.gnome.Nautilus.desktop", "Nautilus"),
+            ("org.gnome.Nautilus.desktop", "org.gnome.Nautilus"),
+            ("org.gnome.Calculator.desktop", "org.gnome.Calculator"),
+            ("org.gnome.Calculator.desktop", "ORG.GNOME.CALCULATOR"),
+            ("org.gnome.Calculator", "org.gnome.Calculator.desktop"),
+            ("org.gnome.Calculator", "org.gnome.calculator.DESKTOP"),
+            ("firefox.desktop", "firefox"),
+            ("firefox", "firefox.desktop"),
+        ];
+        for (actual, requested) in cases {
+            let windows = vec![window(1, "App", actual, "app")];
+            assert_eq!(
+                resolve_app_id(&windows, requested).ok(),
+                Some(1),
+                "{requested} should match {actual}"
+            );
+        }
+    }
+
+    #[test]
+    fn dotted_app_id_never_falls_back_to_its_last_segment() {
+        let windows = vec![window(
+            1,
+            "Calculator",
+            "org.gnome.Calculator.desktop",
+            "org.gnome.Calculator",
+        )];
+        for requested in [
+            "com.example.Calculator",
+            "com.example.Calculator.desktop",
+            "gnome.Calculator",
+            "org.gnome.Calc",
+            "org.gnome.Calculator.desktop.desktop",
+            ".desktop",
+            "desktop",
+        ] {
+            let error = resolve_app_id(&windows, requested).unwrap_err().to_string();
+            assert!(
+                error.contains("No window matched app_id"),
+                "{requested}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_app_id_precedes_desktop_suffix_alias() {
+        let windows = vec![
+            window(1, "Suffixed", "org.gnome.Calculator.desktop", "calc"),
+            window(2, "Bare", "org.gnome.Calculator", "calc"),
+        ];
+        assert_eq!(resolve_app_id(&windows, "org.gnome.Calculator").unwrap(), 2);
+        assert_eq!(
+            resolve_app_id(&windows, "org.gnome.Calculator.desktop").unwrap(),
+            1
+        );
+        let error = resolve_app_id(&windows, "Calculator")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("matched multiple applications"), "{error}");
     }
 
     #[test]

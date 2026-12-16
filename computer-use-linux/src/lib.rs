@@ -12,6 +12,7 @@ mod http_listen;
 mod hyprland_input;
 pub mod indicator;
 mod keyboard_keymap;
+mod niri_clipboard;
 mod pixelflux;
 mod pointer_path;
 

@@ -207,6 +207,162 @@ pub(crate) struct LogicalMonitor {
     pub(crate) scale: f64,
 }
 
+/// What a cached capture is known to show, beyond its size. The size alone
+/// cannot tell the whole desktop in logical pixels from one scaled monitor in
+/// its own pixels, so the capture has to say (#545).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) enum CaptureSpace {
+    /// Only the size is known. Mixed scales and a partly shared desktop are
+    /// refused, as they are ambiguous without more.
+    #[default]
+    Unverified,
+    /// The whole desktop in logical pixels, with the monitors it was taken on.
+    LogicalDesktop(Vec<LogicalMonitor>),
+}
+
+impl CaptureSpace {
+    /// Classify a capture whose source returns every output in one image,
+    /// taken while the desktop had `layout`. It is the logical desktop only
+    /// when it has the layout's logical size and that size cannot also be one
+    /// monitor in its own pixels.
+    #[cfg(test)]
+    pub(crate) fn of_desktop_capture(layout: &[LogicalMonitor], width: u32, height: u32) -> Self {
+        Self::of_desktop_capture_with_alpha(layout, width, height, |_, _| None)
+    }
+
+    /// `of_desktop_capture` that can settle a size shared with one monitor
+    /// from the image itself. `alpha` reads the alpha of a capture pixel.
+    ///
+    /// When the logical size is also one monitor's own pixel size, the size
+    /// cannot tell the two apart. The pixels can when the monitors leave part
+    /// of their bounding box uncovered: a whole-desktop capture leaves that
+    /// part fully transparent, while one monitor's image is opaque everywhere.
+    /// Without such a gap, or with any opaque pixel in it, it stays
+    /// unverified.
+    pub(crate) fn of_desktop_capture_with_alpha(
+        layout: &[LogicalMonitor],
+        width: u32,
+        height: u32,
+        alpha: impl Fn(u32, u32) -> Option<u8>,
+    ) -> Self {
+        let known_scales = layout
+            .iter()
+            .all(|monitor| monitor.scale.is_finite() && monitor.scale > 0.0);
+        if !known_scales || !capture_has_logical_size(layout, width, height) {
+            return Self::Unverified;
+        }
+        if capture_size_fits_one_monitor(layout, width, height) {
+            let gaps = uncovered_capture_points(layout, width, height);
+            let transparent_gaps =
+                !gaps.is_empty() && gaps.iter().all(|&(x, y)| alpha(x, y) == Some(0));
+            if !transparent_gaps {
+                return Self::Unverified;
+            }
+        }
+        Self::LogicalDesktop(layout.to_vec())
+    }
+
+    /// True when the size alone cannot tell this capture from one monitor in
+    /// its own pixels, so `of_desktop_capture_with_alpha` reads the image.
+    pub(crate) fn needs_pixel_evidence(layout: &[LogicalMonitor], width: u32, height: u32) -> bool {
+        capture_has_logical_size(layout, width, height)
+            && capture_size_fits_one_monitor(layout, width, height)
+    }
+
+    /// True when this capture is the logical desktop of `layout` as it is now:
+    /// the monitors have not changed since the capture and the size still fits.
+    fn is_logical_desktop_of(&self, layout: &[LogicalMonitor], width: u32, height: u32) -> bool {
+        match self {
+            Self::Unverified => false,
+            Self::LogicalDesktop(at_capture) => {
+                same_monitor_layout(at_capture, layout)
+                    && capture_has_logical_size(layout, width, height)
+            }
+        }
+    }
+}
+
+/// One of several monitors is, in its own pixels, as large as the capture.
+fn capture_size_fits_one_monitor(layout: &[LogicalMonitor], width: u32, height: u32) -> bool {
+    layout.len() > 1
+        && layout.iter().any(|monitor| {
+            let physical = |logical: i32| (f64::from(logical) * monitor.scale).round() as i64;
+            (i64::from(width) - physical(monitor.width)).abs() <= 1
+                && (i64::from(height) - physical(monitor.height)).abs() <= 1
+        })
+}
+
+/// Capture pixels, one per uncovered cell, where a capture of the whole
+/// logical desktop shows no monitor: the centres of the parts of the layout's
+/// bounding box that no monitor covers. Empty when the monitors fill it.
+fn uncovered_capture_points(layout: &[LogicalMonitor], width: u32, height: u32) -> Vec<(u32, u32)> {
+    let Some(left) = layout.iter().map(|monitor| i64::from(monitor.x)).min() else {
+        return Vec::new();
+    };
+    let Some(top) = layout.iter().map(|monitor| i64::from(monitor.y)).min() else {
+        return Vec::new();
+    };
+    let edges = |starts: &mut dyn Iterator<Item = (i64, i64)>| {
+        let mut edges = Vec::new();
+        for (start, size) in starts {
+            edges.push(start);
+            edges.push(start + size);
+        }
+        edges.sort_unstable();
+        edges.dedup();
+        edges
+    };
+    let xs = edges(
+        &mut layout
+            .iter()
+            .map(|monitor| (i64::from(monitor.x), i64::from(monitor.width))),
+    );
+    let ys = edges(
+        &mut layout
+            .iter()
+            .map(|monitor| (i64::from(monitor.y), i64::from(monitor.height))),
+    );
+    let covered = |x: i64, y: i64| {
+        layout.iter().any(|monitor| {
+            x >= i64::from(monitor.x)
+                && x < i64::from(monitor.x) + i64::from(monitor.width)
+                && y >= i64::from(monitor.y)
+                && y < i64::from(monitor.y) + i64::from(monitor.height)
+        })
+    };
+    let mut points = Vec::new();
+    for x_cell in xs.windows(2) {
+        for y_cell in ys.windows(2) {
+            let (x, y) = ((x_cell[0] + x_cell[1]) / 2, (y_cell[0] + y_cell[1]) / 2);
+            if x_cell[1] - x_cell[0] < 2 || y_cell[1] - y_cell[0] < 2 || covered(x, y) {
+                continue;
+            }
+            let to_capture = |value: i64, origin: i64, size: u32| {
+                (value - origin).clamp(0, i64::from(size.max(1)) - 1) as u32
+            };
+            points.push((to_capture(x, left, width), to_capture(y, top, height)));
+        }
+    }
+    points
+}
+
+/// The capture is as large as the layout's logical bounding box, within a
+/// pixel of rounding.
+fn capture_has_logical_size(layout: &[LogicalMonitor], width: u32, height: u32) -> bool {
+    if layout.is_empty() {
+        return false;
+    }
+    let (mut left, mut top, mut right, mut bottom) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+    for monitor in layout {
+        left = left.min(i64::from(monitor.x));
+        top = top.min(i64::from(monitor.y));
+        right = right.max(i64::from(monitor.x) + i64::from(monitor.width));
+        bottom = bottom.max(i64::from(monitor.y) + i64::from(monitor.height));
+    }
+    (i64::from(width) - (right - left)).abs() <= 1
+        && (i64::from(height) - (bottom - top)).abs() <= 1
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PortalKey {
     Keysym(i32),
@@ -536,6 +692,11 @@ pub(crate) async fn compositor_desktop_layout() -> Option<Vec<LogicalMonitor>> {
     }
     if env_token_contains("XDG_CURRENT_DESKTOP", "niri") {
         if let Some(layout) = crate::windowing::backends::niri::monitor_layout().await {
+            return Some(layout);
+        }
+    }
+    if crate::windowing::backends::umbriel::is_umbriel_session() {
+        if let Some(layout) = crate::windowing::backends::umbriel::monitor_layout().await {
             return Some(layout);
         }
     }
@@ -1241,7 +1402,14 @@ impl PortalPointerSession {
         Ok(())
     }
 
-    async fn ensure_current_layout(&self) -> Result<()> {
+    /// False when the grant leaves out a monitor of the session's layout.
+    pub(crate) fn shares_every_monitor(&self) -> bool {
+        self.desktop_layout
+            .as_deref()
+            .is_none_or(|layout| streams_share_every_monitor(&self.streams, layout))
+    }
+
+    pub(crate) async fn ensure_current_layout(&self) -> Result<()> {
         self.ensure_valid()?;
         let expected = self
             .desktop_layout
@@ -1270,6 +1438,7 @@ impl PortalPointerSession {
         x: i32,
         y: i32,
         capture_size: Option<(u32, u32)>,
+        capture_space: &CaptureSpace,
     ) -> Option<(i32, i32)> {
         let (width, height) = capture_size?;
         map_capture_point_to_stream_layout(
@@ -1279,6 +1448,7 @@ impl PortalPointerSession {
             y,
             width,
             height,
+            capture_space,
         )
     }
 
@@ -1338,6 +1508,71 @@ fn same_monitor_layout(expected: &[LogicalMonitor], current: &[LogicalMonitor]) 
     })
 }
 
+/// COSMIC with a 4K monitor at scale 2 and a rotated 1920x1280 panel at scale
+/// 1.5, where a restored grant shares only the first: the desktop of #545.
+#[cfg(test)]
+fn mixed_scale_desktop_for_tests() -> ([PortalStream; 1], [LogicalMonitor; 2]) {
+    let streams = [PortalStream {
+        node_id: 1,
+        position: Some((0, 0)),
+        size: Some((1920, 1080)),
+        pixel_scale: 1.0,
+    }];
+    let layout = [
+        LogicalMonitor {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 2.0,
+        },
+        LogicalMonitor {
+            x: 1920,
+            y: 0,
+            width: 853,
+            height: 1280,
+            scale: 1.5,
+        },
+    ];
+    (streams, layout)
+}
+
+/// That desktop's 2773x1280 portal capture, verified as its logical desktop.
+#[cfg(test)]
+pub(crate) fn mixed_scale_logical_capture_for_tests() -> CaptureSpace {
+    let (_, layout) = mixed_scale_desktop_for_tests();
+    CaptureSpace::of_desktop_capture(&layout, 2773, 1280)
+}
+
+/// The capture mapper on that desktop, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn map_mixed_scale_capture_point_for_tests(
+    x: i32,
+    y: i32,
+    (capture_width, capture_height): (u32, u32),
+    capture_space: &CaptureSpace,
+) -> Option<(i32, i32)> {
+    let (streams, layout) = mixed_scale_desktop_for_tests();
+    map_capture_point_to_stream_layout(
+        &streams,
+        &layout,
+        x,
+        y,
+        capture_width,
+        capture_height,
+        capture_space,
+    )
+}
+
+fn streams_share_every_monitor(streams: &[PortalStream], layout: &[LogicalMonitor]) -> bool {
+    layout.iter().all(|monitor| {
+        streams.iter().any(|stream| {
+            stream.position == Some((monitor.x, monitor.y))
+                && stream.size == Some((monitor.width, monitor.height))
+        })
+    })
+}
+
 fn map_capture_point_to_stream_layout(
     streams: &[PortalStream],
     desktop_layout: &[LogicalMonitor],
@@ -1345,6 +1580,7 @@ fn map_capture_point_to_stream_layout(
     y: i32,
     capture_width: u32,
     capture_height: u32,
+    capture_space: &CaptureSpace,
 ) -> Option<(i32, i32)> {
     if capture_width == 0
         || capture_height == 0
@@ -1375,9 +1611,20 @@ fn map_capture_point_to_stream_layout(
         .iter()
         .map(|monitor| (monitor.x, monitor.y, monitor.width, monitor.height))
         .collect::<Vec<_>>();
+    // Mixed per-monitor scales are only ambiguous when the capture is in physical pixels.
+    // When the capture is known to be the whole logical desktop (COSMIC's portal does this),
+    // capture pixels are logical pixels on every monitor and the mapping below is exact.
+    // The size alone does not prove it: one 2x monitor can be as large as a logical desktop.
+    let capture_is_logical =
+        capture_space.is_logical_desktop_of(desktop_layout, capture_width, capture_height);
     stream_rects.sort_unstable();
     monitor_rects.sort_unstable();
-    if stream_rects != monitor_rects {
+    // A portal may share only some monitors (COSMIC restores a single-output grant).
+    // With a logical capture the mapping stays exact; the final check below still refuses
+    // any point that is not on a shared stream.
+    if stream_rects != monitor_rects
+        && !(capture_is_logical && stream_rects.iter().all(|rect| monitor_rects.contains(rect)))
+    {
         return None;
     }
 
@@ -1385,7 +1632,7 @@ fn map_capture_point_to_stream_layout(
         && desktop_layout
             .iter()
             .any(|monitor| !monitor.scale.is_finite() || monitor.scale <= 0.0);
-    if desktop_layout.len() > 1 && !unknown_multi_monitor_scale {
+    if desktop_layout.len() > 1 && !unknown_multi_monitor_scale && !capture_is_logical {
         let first_scale = desktop_layout.first()?.scale;
         if desktop_layout
             .iter()
@@ -1538,14 +1785,23 @@ const RESTORE_TOKEN_MAX_LEN: usize = 4096;
 const RESTORE_LOCK_WAIT: Duration = Duration::from_secs(3);
 const RESTORE_LOCK_POLL: Duration = Duration::from_millis(20);
 
-#[derive(Clone, Copy)]
-enum PortalDeviceKind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PortalDeviceKind {
     Pointer,
     Keyboard,
     KeyboardClipboard,
 }
 
 impl PortalDeviceKind {
+    /// The name a reset reports for this kind's session and grant.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Pointer => "pointer",
+            Self::Keyboard => "keyboard",
+            Self::KeyboardClipboard => "keyboard+clipboard",
+        }
+    }
+
     fn token_file_name(self) -> &'static str {
         match self {
             Self::Pointer => "remote-desktop-pointer.token",
@@ -1778,6 +2034,45 @@ fn lacks_interface(introspection: &str, interface: &str) -> bool {
             .iter()
             .any(|item| item.name().as_str() == interface)
     })
+}
+
+/// Deletes the saved restore token of `kind`, so its next session opens a
+/// portal dialog instead of restoring the old grant. Holds the token lock,
+/// so it waits, bounded, for a session start in another process. True when
+/// a token was deleted. No state directory means nothing is saved.
+pub(crate) async fn forget_restore_token(kind: PortalDeviceKind) -> io::Result<bool> {
+    let joined = tokio::task::spawn_blocking(move || {
+        let directory = match remote_desktop_state_dir_from_env() {
+            Ok(directory) => directory,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        forget_restore_token_in(&directory, kind, RESTORE_LOCK_WAIT)
+    })
+    .await;
+    match joined {
+        Ok(result) => result,
+        Err(error) => Err(io::Error::other(error)),
+    }
+}
+
+fn forget_restore_token_in(
+    directory: &Path,
+    kind: PortalDeviceKind,
+    wait: Duration,
+) -> io::Result<bool> {
+    match fs::symlink_metadata(directory) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+        Ok(_) => {}
+    }
+    ensure_private_dir(directory)?;
+    let lock = open_lock_file(&directory.join(kind.lock_file_name()))?;
+    lock_exclusive(&lock, wait)?;
+    let path = directory.join(kind.token_file_name());
+    let existed = fs::symlink_metadata(&path).is_ok();
+    remove_token_file(&path)?;
+    Ok(existed)
 }
 
 async fn claim_restore_permit(
@@ -2687,6 +2982,35 @@ mod eis_tests;
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn streams_share_every_monitor_needs_each_monitor() {
+        let stream = |x, y, width, height| PortalStream {
+            node_id: 1,
+            position: Some((x, y)),
+            size: Some((width, height)),
+            pixel_scale: 1.0,
+        };
+        let monitor = |x, y, width, height, scale| LogicalMonitor {
+            x,
+            y,
+            width,
+            height,
+            scale,
+        };
+        let layout = [
+            monitor(0, 0, 1920, 1080, 2.0),
+            monitor(1920, 0, 853, 1280, 1.5),
+        ];
+        assert!(streams_share_every_monitor(
+            &[stream(1920, 0, 853, 1280), stream(0, 0, 1920, 1080)],
+            &layout
+        ));
+        assert!(!streams_share_every_monitor(
+            &[stream(0, 0, 1920, 1080)],
+            &layout
+        ));
+    }
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use xkeysym::key;
@@ -3033,7 +3357,15 @@ mod tests {
         }];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 1280, 800, 2560, 1600),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                1280,
+                800,
+                2560,
+                1600,
+                &CaptureSpace::Unverified
+            ),
             Some((960, 600))
         );
     }
@@ -3083,7 +3415,15 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 386, 1092, 2128, 1152),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                386,
+                1092,
+                2128,
+                1152,
+                &CaptureSpace::Unverified
+            ),
             Some((193, 546))
         );
 
@@ -3093,8 +3433,207 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &kscreen, 386, 1092, 2128, 1152),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &kscreen,
+                386,
+                1092,
+                2128,
+                1152,
+                &CaptureSpace::Unverified
+            ),
             None
+        );
+    }
+
+    #[test]
+    fn logical_capture_maps_mixed_scale_layout_with_partial_streams() {
+        // COSMIC: 4K at scale 2 plus a rotated 1920x1280 panel at scale 1.5. The portal
+        // capture is the 2773x1280 logical desktop, and a restored grant shares one output.
+        let streams = [PortalStream {
+            node_id: 1,
+            position: Some((0, 0)),
+            size: Some((1920, 1080)),
+            pixel_scale: 1.0,
+        }];
+        let layout = [
+            LogicalMonitor {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 2.0,
+            },
+            LogicalMonitor {
+                x: 1920,
+                y: 0,
+                width: 853,
+                height: 1280,
+                scale: 1.5,
+            },
+        ];
+        let map = |x, y, width, height, space: &CaptureSpace| {
+            map_capture_point_to_stream_layout(&streams, &layout, x, y, width, height, space)
+        };
+        let logical = CaptureSpace::of_desktop_capture(&layout, 2773, 1280);
+        assert_eq!(logical, CaptureSpace::LogicalDesktop(layout.to_vec()));
+        assert_eq!(map(722, 49, 2773, 1280, &logical), Some((722, 49)));
+        // A point on the monitor the portal did not share is still refused.
+        assert_eq!(map(2311, 1127, 2773, 1280, &logical), None);
+        // The size alone is not enough: the capture has to say what it shows.
+        assert_eq!(map(722, 49, 2773, 1280, &CaptureSpace::Unverified), None);
+        // A physical-pixel capture of the same mixed-scale layout stays refused.
+        assert_eq!(
+            CaptureSpace::of_desktop_capture(&layout, 5120, 2160),
+            CaptureSpace::Unverified
+        );
+        assert_eq!(map(722, 49, 5120, 2160, &logical), None);
+        assert_eq!(map(722, 49, 5120, 2160, &CaptureSpace::Unverified), None);
+        // So does a capture taken before the monitors changed.
+        let mut before = layout.to_vec();
+        before[1].scale = 1.0;
+        assert_eq!(
+            map(722, 49, 2773, 1280, &CaptureSpace::LogicalDesktop(before)),
+            None
+        );
+    }
+
+    // #546 review: a 3840x2160 image of one 2x monitor is as large as this
+    // desktop's logical bounds. Read as logical it sent (1000,500) where the
+    // monitor's own point is (500,250).
+    #[test]
+    fn one_monitor_capture_as_large_as_the_logical_desktop_is_refused() {
+        let shared = PortalStream {
+            node_id: 1,
+            position: Some((0, 0)),
+            size: Some((1920, 1080)),
+            pixel_scale: 1.0,
+        };
+        let other = PortalStream {
+            node_id: 2,
+            position: Some((1920, 0)),
+            size: Some((1920, 2160)),
+            pixel_scale: 1.0,
+        };
+        let layout = [
+            LogicalMonitor {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 2.0,
+            },
+            LogicalMonitor {
+                x: 1920,
+                y: 0,
+                width: 1920,
+                height: 2160,
+                scale: 1.0,
+            },
+        ];
+        let space = CaptureSpace::of_desktop_capture(&layout, 3840, 2160);
+        assert_eq!(space, CaptureSpace::Unverified);
+        for streams in [vec![shared.clone()], vec![shared, other]] {
+            assert_eq!(
+                map_capture_point_to_stream_layout(
+                    &streams, &layout, 1000, 500, 3840, 2160, &space
+                ),
+                None
+            );
+        }
+    }
+
+    // A 2560x1440 monitor at scale 2 beside a 1280x1440 one at scale 1: the
+    // logical desktop is 2560x1440, the first monitor's own pixel size too.
+    fn logical_size_equals_one_monitor_layout() -> [LogicalMonitor; 2] {
+        [
+            LogicalMonitor {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+                scale: 2.0,
+            },
+            LogicalMonitor {
+                x: 1280,
+                y: 0,
+                width: 1280,
+                height: 1440,
+                scale: 1.0,
+            },
+        ]
+    }
+
+    #[test]
+    fn transparent_gap_shows_a_capture_is_the_logical_desktop() {
+        let layout = logical_size_equals_one_monitor_layout();
+        assert!(CaptureSpace::needs_pixel_evidence(&layout, 2560, 1440));
+        // The whole logical desktop leaves the part below the first monitor
+        // transparent.
+        let desktop = |x: u32, y: u32| Some(if x < 1280 && y >= 720 { 0 } else { 255 });
+        assert_eq!(
+            CaptureSpace::of_desktop_capture_with_alpha(&layout, 2560, 1440, desktop),
+            CaptureSpace::LogicalDesktop(layout.to_vec())
+        );
+        // One monitor's own image is opaque everywhere.
+        assert_eq!(
+            CaptureSpace::of_desktop_capture_with_alpha(&layout, 2560, 1440, |_, _| Some(255)),
+            CaptureSpace::Unverified
+        );
+        // An image that cannot be read stays unverified.
+        assert_eq!(
+            CaptureSpace::of_desktop_capture_with_alpha(&layout, 2560, 1440, |_, _| None),
+            CaptureSpace::Unverified
+        );
+        assert_eq!(
+            uncovered_capture_points(&layout, 2560, 1440),
+            vec![(640, 1080)]
+        );
+    }
+
+    #[test]
+    fn layout_without_a_gap_stays_unverified_at_one_monitor_size() {
+        // 2560x1440 tiled by a 2x monitor, a 1280x720 one beside it and a
+        // 2560x720 one below: no gap, so nothing in the image can tell.
+        let layout = [
+            LogicalMonitor {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+                scale: 2.0,
+            },
+            LogicalMonitor {
+                x: 1280,
+                y: 0,
+                width: 1280,
+                height: 720,
+                scale: 1.0,
+            },
+            LogicalMonitor {
+                x: 0,
+                y: 720,
+                width: 2560,
+                height: 720,
+                scale: 1.0,
+            },
+        ];
+        assert!(uncovered_capture_points(&layout, 2560, 1440).is_empty());
+        assert_eq!(
+            CaptureSpace::of_desktop_capture_with_alpha(&layout, 2560, 1440, |_, _| Some(0)),
+            CaptureSpace::Unverified
+        );
+    }
+
+    #[test]
+    fn unambiguous_logical_capture_needs_no_pixels() {
+        let (_, layout) = mixed_scale_desktop_for_tests();
+        assert!(!CaptureSpace::needs_pixel_evidence(&layout, 2773, 1280));
+        assert_eq!(
+            CaptureSpace::of_desktop_capture_with_alpha(&layout, 2773, 1280, |_, _| {
+                panic!("an unambiguous size does not read the image")
+            }),
+            CaptureSpace::LogicalDesktop(layout.to_vec())
         );
     }
 
@@ -3132,11 +3671,27 @@ mod tests {
         ];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 0, 0, 7680, 2160),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                0,
+                0,
+                7680,
+                2160,
+                &CaptureSpace::Unverified
+            ),
             Some((-1920, 0))
         );
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 3840, 1080, 7680, 2160),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                3840,
+                1080,
+                7680,
+                2160,
+                &CaptureSpace::Unverified
+            ),
             Some((0, 540))
         );
     }
@@ -3158,7 +3713,15 @@ mod tests {
         }];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 100, 200, 2560, 1600),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                100,
+                200,
+                2560,
+                1600,
+                &CaptureSpace::Unverified
+            ),
             None
         );
     }
@@ -3189,7 +3752,15 @@ mod tests {
         ];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 100, 200, 1920, 1080),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                100,
+                200,
+                1920,
+                1080,
+                &CaptureSpace::Unverified
+            ),
             None
         );
     }
@@ -3220,7 +3791,15 @@ mod tests {
         ];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 3000, 500, 3840, 1080),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                3000,
+                500,
+                3840,
+                1080,
+                &CaptureSpace::Unverified
+            ),
             None
         );
     }
@@ -3259,7 +3838,29 @@ mod tests {
         ];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 2000, 500, 3840, 1080),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                2000,
+                500,
+                3840,
+                1080,
+                &CaptureSpace::Unverified
+            ),
+            None
+        );
+        // Both streams shared and the same aspect ratio as the layout, so only
+        // the mixed-scale guard refuses this one: without it (1000,250) is sent.
+        assert_eq!(
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                2000,
+                500,
+                7680,
+                2160,
+                &CaptureSpace::Unverified
+            ),
             None
         );
     }
@@ -3298,11 +3899,27 @@ mod tests {
         ];
 
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 2500, 500, 3840, 1080),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                2500,
+                500,
+                3840,
+                1080,
+                &CaptureSpace::Unverified
+            ),
             Some((2500, 500))
         );
         assert_eq!(
-            map_capture_point_to_stream_layout(&streams, &layout, 5000, 1000, 7680, 2160),
+            map_capture_point_to_stream_layout(
+                &streams,
+                &layout,
+                5000,
+                1000,
+                7680,
+                2160,
+                &CaptureSpace::Unverified
+            ),
             None
         );
     }
@@ -3888,6 +4505,60 @@ mod tests {
         };
         assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
         assert!(std::fs::read_dir(&real).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn forgetting_a_grant_deletes_only_that_token() {
+        let dir = TempState::new();
+        for (kind, token) in [
+            (PortalDeviceKind::Pointer, "pointer-token"),
+            (PortalDeviceKind::Keyboard, "keyboard-token"),
+        ] {
+            RestorePermit::acquire_in(&dir.path, kind)
+                .unwrap()
+                .commit(ParsedRestoreToken::Usable(token.to_string()))
+                .unwrap();
+        }
+        let wait = std::time::Duration::from_millis(80);
+        assert!(forget_restore_token_in(&dir.path, PortalDeviceKind::Pointer, wait).unwrap());
+        assert!(!dir.path.join("remote-desktop-pointer.token").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.path.join("remote-desktop-keyboard.token")).unwrap(),
+            "keyboard-token"
+        );
+        let next = RestorePermit::acquire_in(&dir.path, PortalDeviceKind::Pointer).unwrap();
+        assert_eq!(next.token(), None);
+        drop(next);
+        // Nothing left to forget.
+        assert!(!forget_restore_token_in(&dir.path, PortalDeviceKind::Pointer, wait).unwrap());
+    }
+
+    #[test]
+    fn forgetting_a_grant_waits_for_the_token_lock_and_creates_no_directory() {
+        let dir = TempState::new();
+        RestorePermit::acquire_in(&dir.path, PortalDeviceKind::Pointer)
+            .unwrap()
+            .commit(ParsedRestoreToken::Usable("pointer-token".to_string()))
+            .unwrap();
+        let held = RestorePermit::acquire_in(&dir.path, PortalDeviceKind::Pointer).unwrap();
+        let error = forget_restore_token_in(
+            &dir.path,
+            PortalDeviceKind::Pointer,
+            std::time::Duration::from_millis(80),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(dir.path.join("remote-desktop-pointer.token").exists());
+        drop(held);
+
+        let missing = dir.path.join("missing");
+        assert!(!forget_restore_token_in(
+            &missing,
+            PortalDeviceKind::Pointer,
+            std::time::Duration::from_millis(80)
+        )
+        .unwrap());
+        assert!(!missing.exists());
     }
 
     fn owned_portal_string(value: &str) -> OwnedValue {

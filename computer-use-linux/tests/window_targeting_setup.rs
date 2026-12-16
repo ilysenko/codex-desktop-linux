@@ -24,10 +24,11 @@ const BINARY: &str = env!("CARGO_BIN_EXE_codex-computer-use-linux");
 // The default build identity, as in scripts/gnome_indicator_test.py. A build
 // with CUL_* identity overrides skips the test (see src/identity.rs).
 const UUID: &str = "codex-window-control@openai.com";
-const IDENTITY_OVERRIDES: [Option<&str>; 3] = [
+const IDENTITY_OVERRIDES: [Option<&str>; 4] = [
     option_env!("CUL_GNOME_EXTENSION_UUID"),
     option_env!("CUL_DBUS_SERVICE"),
     option_env!("CUL_DBUS_OBJECT_PATH"),
+    option_env!("CUL_CALLER_EXECUTABLE_PREFIX"),
 ];
 const SERVICE: &str = "com.openai.Codex.WindowControl";
 const OBJECT_PATH: &str = "/com/openai/Codex/WindowControl";

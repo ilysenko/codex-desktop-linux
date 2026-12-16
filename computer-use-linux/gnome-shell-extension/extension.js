@@ -10,10 +10,17 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
+// dbus-surface:begin
+// The D-Bus surface and its caller check. This part uses only Gio and GLib:
+// tests/gnome_extension_caller.rs runs it outside GNOME Shell.
 const SERVICE_NAME = 'com.openai.Codex.WindowControl';
 const OBJECT_PATH = '/com/openai/Codex/WindowControl';
 const BACKEND = 'gnome-shell-extension';
-
+// Only executables whose file name starts with this may call the interface:
+// codex-computer-use-linux, codex-computer-use-indicator and
+// codex-computer-use-cosmic.
+const CALLER_EXECUTABLE_PREFIX = 'codex-computer-use-';
+const ACCESS_DENIED = 'org.freedesktop.DBus.Error.AccessDenied';
 const WINDOW_CONTROL_XML = `
 <node>
   <interface name="${SERVICE_NAME}">
@@ -61,6 +68,108 @@ const WINDOW_CONTROL_XML = `
 </node>
 `;
 
+// Defense in depth, not a boundary. Every process of the same user can
+// still reach this interface by running or copying an allowed executable,
+// or by tracing one. The Unix account is the boundary.
+// The check keeps other programs on the session bus from listing, focusing,
+// moving, resizing or capturing windows without going through
+// codex-computer-use-linux.
+// GNOME Shell's own Introspect interface limits its callers the same way.
+function callerExecutableAllowed(path) {
+    const name = GLib.path_get_basename(path.replace(/ \(deleted\)$/, ''));
+    return name.startsWith(CALLER_EXECUTABLE_PREFIX);
+}
+
+function connectionCredentials(connection, sender) {
+    return new Promise((resolve, reject) => {
+        connection.call_with_unix_fd_list('org.freedesktop.DBus',
+            '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionCredentials', new GLib.Variant('(s)', [sender]),
+            new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NONE, 5000,
+            null, null, (_connection, result) => {
+                try {
+                    const [reply, fdList] =
+                        connection.call_with_unix_fd_list_finish(result);
+                    resolve([reply.recursiveUnpack()[0], fdList?.steal_fds() ?? []]);
+                } catch (error) {
+                    reject(error);
+                }
+            });
+    });
+}
+
+// The pid in /proc/self/fdinfo of a pidfd: -1 once the process exited,
+// null when the kernel does not report it.
+function pidfdPid(fd) {
+    const [, contents] = GLib.file_get_contents(`/proc/self/fdinfo/${fd}`);
+    const match = new TextDecoder().decode(contents).match(/^Pid:\s*(-?\d+)$/m);
+    return match ? Number(match[1]) : null;
+}
+
+// Resolves to null when the caller may use the interface, else to the
+// reason it may not.
+async function callerRefusal(invocation) {
+    if (globalThis.global?.context?.unsafe_mode)
+        return null;
+    const sender = invocation.get_sender();
+    let fds = [];
+    try {
+        let credentials;
+        [credentials, fds] = await connectionCredentials(
+            invocation.get_connection(), sender);
+        if (credentials.UnixUserID !== new Gio.Credentials().get_unix_user())
+            return `${SERVICE_NAME} serves only its own user; ${sender} runs as another user`;
+        const pid = credentials.ProcessID;
+        if (!pid)
+            return `${SERVICE_NAME} could not resolve the process of ${sender}`;
+        const executable = GLib.file_read_link(`/proc/${pid}/exe`);
+        // A pidfd pins the process: the pid was not reused before the
+        // executable was read.
+        const pidfd = fds[credentials.ProcessFD];
+        if (pidfd !== undefined) {
+            const pinned = pidfdPid(pidfd);
+            if (pinned !== null && pinned !== pid)
+                return `${SERVICE_NAME} could not pin the process of ${sender}`;
+        }
+        if (!callerExecutableAllowed(executable)) {
+            return `${SERVICE_NAME} serves only codex-computer-use executables; ` +
+                `${sender} runs ${executable}`;
+        }
+        return null;
+    } catch (error) {
+        return `${SERVICE_NAME} could not check the caller ${sender}: ${error.message}`;
+    } finally {
+        for (const fd of fds)
+            GLib.close(fd);
+    }
+}
+
+// Handlers for every method of the interface that check the caller first.
+// The bus answers credential queries in order, so calls keep their order.
+function guardedHandlers(xml, target, refusal = callerRefusal) {
+    const handlers = {};
+    for (const method of Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0].methods) {
+        const name = `${method.name}Async`;
+        handlers[name] = (params, invocation) => {
+            refusal(invocation).then(reason => {
+                if (reason) {
+                    invocation.return_dbus_error(ACCESS_DENIED, reason);
+                    return;
+                }
+                try {
+                    target[name](params, invocation);
+                } catch (error) {
+                    logError(error, `${SERVICE_NAME}.${method.name}`);
+                    invocation.return_dbus_error(
+                        'org.freedesktop.DBus.Error.Failed', error.message);
+                }
+            });
+        };
+    }
+    return handlers;
+}
+// dbus-surface:end
+
 const WindowControlDBus = GObject.registerClass(
 class WindowControlDBus extends GObject.Object {
     constructor() {
@@ -68,7 +177,7 @@ class WindowControlDBus extends GObject.Object {
 
         this._indicator = new ActivityIndicator();
         this._dbusObject = Gio.DBusExportedObject.wrapJSObject(
-            WINDOW_CONTROL_XML, this);
+            WINDOW_CONTROL_XML, guardedHandlers(WINDOW_CONTROL_XML, this));
         this._dbusObject.export(Gio.DBus.session, OBJECT_PATH);
         this._nameId = Gio.DBus.session.own_name(
             SERVICE_NAME,

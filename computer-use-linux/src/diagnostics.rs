@@ -222,6 +222,11 @@ pub struct ReadinessReport {
     /// Doctor only detects routes, so this remains false until capture is tested.
     pub can_capture_screenshots: bool,
     pub screenshot_capture_status: ScreenshotCaptureStatus,
+    /// The most recent raw screenshot capture this server process attempted,
+    /// from any tool. It is history, not a check made for this report:
+    /// permissions can change after it. Absent before the first attempt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_screenshot_capture: Option<LastScreenshotCapture>,
     pub recommended_next_step: String,
     pub blockers: Vec<String>,
     /// Untested capabilities and optional remediation, without blocking setup.
@@ -241,11 +246,26 @@ pub enum ScreenshotCaptureStatus {
     Failed,
 }
 
+/// The outcome of a raw screenshot capture an earlier call attempted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LastScreenshotCapture {
+    /// Whether the raw capture succeeded.
+    pub ok: bool,
+    /// The route that captured the image. Absent when the capture failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Whole seconds since the attempt.
+    pub age_seconds: u64,
+}
+
 const SCREENSHOT_UNAVAILABLE: &str = "No screenshot route was detected: GNOME Shell is absent, the XDG portal does not export org.freedesktop.portal.Screenshot, grim is not installed (it captures Sway, Hyprland, niri, river and labwc directly), this is not a native X11 session, and gnome-screenshot is not installed. get_app_state and screenshot return no image; element-aware actions from the accessibility tree still work.";
 const SCREENSHOT_UNVERIFIED: &str = "Screenshot routes were detected, but capture is unverified. Doctor does not take a screenshot or check screenshot consent. GNOME Shell can reject callers, and a portal may require consent for the caller's app ID. Call screenshot or get_app_state to verify capture.";
+const SCREENSHOT_SKIPPED: &str = "This request skipped screenshot capture, so capture was not checked. No action is needed for tree-only tasks. If you need an image, call screenshot or pass include_screenshot: true to get_app_state.";
 const SCREENSHOT_MISSING_GNOME_FALLBACK: &str = "gnome-screenshot is not installed. On GNOME it provides a fallback when Shell or portal calls are denied; install it or inspect the desktop portal logs and screenshot permissions for the actual caller.";
 const SCREENSHOT_FAILED: &str = "Screenshot capture failed for this request. Inspect screenshot_error for the full backend errors; accessibility-tree actions still work.";
 const SCREENSHOT_FAILED_NEXT_STEP: &str = "Inspect screenshot_error and the desktop portal logs for the failed capture. On GNOME, gnome-screenshot can provide a fallback when Shell or portal calls are denied.";
+const SCREENSHOT_UNVERIFIED_NEXT_STEP: &str = "AT-SPI tree support, window targeting, and a Linux input backend are available. Call screenshot or get_app_state to verify screenshot capture.";
+const SCREENSHOT_SKIPPED_NEXT_STEP: &str = "AT-SPI tree support, window targeting, and a Linux input backend are available. This request skipped screenshot capture; no action is needed for tree-only tasks. If you need an image, call screenshot or pass include_screenshot: true to get_app_state.";
 const READY_NEXT_STEP: &str = "Computer Use is ready: AT-SPI tree support, window targeting, and a Linux input backend are available.";
 
 impl ReadinessReport {
@@ -276,6 +296,23 @@ impl ReadinessReport {
                 SCREENSHOT_FAILED_NEXT_STEP
             }
             .to_string();
+        }
+    }
+
+    /// Record a request that skipped capture. Detected routes stay
+    /// unverified, but the guidance no longer asks for a screenshot: a
+    /// tree-only task does not need one.
+    pub(crate) fn record_screenshot_skipped(&mut self) {
+        if self.screenshot_capture_status != ScreenshotCaptureStatus::Unverified {
+            return;
+        }
+        for warning in &mut self.warnings {
+            if warning == SCREENSHOT_UNVERIFIED {
+                *warning = SCREENSHOT_SKIPPED.to_string();
+            }
+        }
+        if self.recommended_next_step == SCREENSHOT_UNVERIFIED_NEXT_STEP {
+            self.recommended_next_step = SCREENSHOT_SKIPPED_NEXT_STEP.to_string();
         }
     }
 }
@@ -987,6 +1024,11 @@ fn windowing_report(platform: &PlatformReport) -> WindowingReport {
             "A Hyprland window backend is available for list_windows, focused_window, and targeted input verification."
         } else if niri.ok {
             "A niri window backend is available for list_windows, focused_window, and targeted input verification."
+        } else if backends
+            .get(UMBRIEL_BACKEND)
+            .is_some_and(|check| check.ok)
+        {
+            "An Umbriel window backend is available for list_windows, focused_window, and targeted input verification."
         } else {
             "A window listing backend is available for list_windows, focused_window, and targeted input verification."
         }
@@ -1162,6 +1204,13 @@ fn readiness_report_with_portal_keyboard(
         if platform.gnome_shell_version.ok && !platform.gnome_screenshot.ok {
             warnings.push(SCREENSHOT_MISSING_GNOME_FALLBACK.to_string());
         }
+        if let Some(warning) = umbriel_portal_only_warning(
+            platform,
+            windowing,
+            crate::windowing::backends::umbriel::has_multiple_enabled_outputs(),
+        ) {
+            warnings.push(warning);
+        }
     } else {
         blockers.push(SCREENSHOT_UNAVAILABLE.to_string());
     }
@@ -1184,11 +1233,10 @@ fn readiness_report_with_portal_keyboard(
         "Enable a keyboard-capable input backend: enable the XDG RemoteDesktop portal or install wtype on compatible Wayland compositors, install xdotool for X11, or start ydotoold with a socket accessible to this desktop user."
             .to_string()
     } else if !screenshot_routes_detected {
-        "Enable a screenshot route: install grim on Sway, Hyprland, niri, river or labwc, install an XDG desktop portal backend that implements Screenshot for this desktop, or install gnome-screenshot. Accessibility-tree actions work meanwhile."
+        "Enable a screenshot route: install grim on Sway, Hyprland, niri, river, labwc or Umbriel, install an XDG desktop portal backend that implements Screenshot for this desktop, or install gnome-screenshot. Accessibility-tree actions work meanwhile."
             .to_string()
     } else {
-        "AT-SPI tree support, window targeting, and a Linux input backend are available. Call screenshot or get_app_state to verify screenshot capture."
-            .to_string()
+        SCREENSHOT_UNVERIFIED_NEXT_STEP.to_string()
     };
 
     ReadinessReport {
@@ -1204,6 +1252,7 @@ fn readiness_report_with_portal_keyboard(
         } else {
             ScreenshotCaptureStatus::Unavailable
         },
+        last_screenshot_capture: None,
         recommended_next_step,
         blockers,
         warnings,
@@ -1244,6 +1293,36 @@ fn is_cosmic_wayland_platform(platform: &PlatformReport) -> bool {
         .as_deref()
         .is_some_and(|desktop| desktop.to_ascii_lowercase().contains("cosmic"))
         && platform.xdg_session_type.as_deref() == Some("wayland")
+}
+
+fn is_umbriel_platform(platform: &PlatformReport, windowing: &WindowingReport) -> bool {
+    platform
+        .xdg_current_desktop
+        .as_deref()
+        .is_some_and(crate::windowing::backends::umbriel::desktop_names_umbriel)
+        || windowing
+            .backends
+            .get(UMBRIEL_BACKEND)
+            .is_some_and(|check| check.ok)
+}
+
+fn umbriel_portal_only_warning(
+    platform: &PlatformReport,
+    windowing: &WindowingReport,
+    multi_output: bool,
+) -> Option<String> {
+    if multi_output
+        && is_umbriel_platform(platform, windowing)
+        && !platform.dms_screenshot.ok
+        && !platform.grim.ok
+    {
+        Some(
+            "On Umbriel without grim or dms, xdg-desktop-portal-umbriel captures only one output on multi-output layouts and cannot capture per-monitor or background windows. Install grim for full multi-output, mixed-DPI, and window capture."
+                .to_string(),
+        )
+    } else {
+        None
+    }
 }
 
 pub(crate) fn can_build_accessibility_tree_now() -> bool {
@@ -2927,6 +3006,57 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_request_that_skips_capture_says_no_screenshot_is_needed() {
+        let mut platform = platform_report();
+        platform.gnome_shell_version = Check::fail("missing");
+        platform.gnome_screenshot = Check::fail("missing");
+        let mut portals = portal_report(Check::fail("missing"));
+        portals.screenshot = Check::ok(".Screenshot method sa{sv} o -");
+        let accessibility = accessibility_report(Check::ok("bus"), Check::ok("true"));
+        let windowing = windowing_report(true, true);
+        let input = input_report(true);
+        let mut readiness =
+            readiness_report(&platform, &portals, &accessibility, &windowing, &input);
+        assert_eq!(
+            readiness.recommended_next_step,
+            SCREENSHOT_UNVERIFIED_NEXT_STEP
+        );
+
+        readiness.record_screenshot_skipped();
+        assert!(!readiness.can_capture_screenshots);
+        assert_eq!(
+            readiness.screenshot_capture_status,
+            ScreenshotCaptureStatus::Unverified
+        );
+        assert_eq!(readiness.warnings, [SCREENSHOT_SKIPPED]);
+        assert_eq!(
+            readiness.recommended_next_step,
+            SCREENSHOT_SKIPPED_NEXT_STEP
+        );
+        assert!(readiness.blockers.is_empty());
+
+        // A setup step that comes first keeps its place.
+        let off = accessibility_report(Check::ok("bus"), Check::ok("false"));
+        let mut readiness = readiness_report(&platform, &portals, &off, &windowing, &input);
+        let next_step = readiness.recommended_next_step.clone();
+        readiness.record_screenshot_skipped();
+        assert_eq!(readiness.recommended_next_step, next_step);
+        assert!(readiness.warnings.contains(&SCREENSHOT_SKIPPED.to_string()));
+
+        // With no route there is nothing to skip: the blocker stays.
+        portals.screenshot = Check::fail("missing");
+        let mut readiness =
+            readiness_report(&platform, &portals, &accessibility, &windowing, &input);
+        let before = serde_json::to_value(&readiness).unwrap();
+        readiness.record_screenshot_skipped();
+        assert_eq!(serde_json::to_value(&readiness).unwrap(), before);
+        assert_eq!(
+            readiness.screenshot_capture_status,
+            ScreenshotCaptureStatus::Unavailable
+        );
+    }
+
+    #[test]
     fn readiness_treats_kwin_as_full_window_backend() {
         let platform = platform_report();
         let accessibility = accessibility_report(Check::ok("bus"), Check::ok("true"));
@@ -3334,5 +3464,42 @@ pub(crate) mod tests {
             ScreenshotCaptureStatus::Unverified
         );
         assert_eq!(capabilities.screenshot, ["portal"]);
+    }
+
+    #[test]
+    fn umbriel_readiness_warns_only_for_multi_output_portal_fallback() {
+        let mut platform = platform_report();
+        platform.xdg_session_type = Some("wayland".to_string());
+        platform.xdg_current_desktop = Some("umbriel".to_string());
+        platform.wayland_display = Some("wayland-0".to_string());
+        platform.grim = Check::fail("missing");
+        platform.dms_screenshot = Check::fail("missing");
+        let mut windowing = windowing_report(true, true);
+        windowing
+            .backends
+            .insert(UMBRIEL_BACKEND.to_string(), Check::ok("ok"));
+
+        // Single-output Umbriel needs no portal-only warning.
+        assert!(umbriel_portal_only_warning(&platform, &windowing, false).is_none());
+
+        // Multi-output Umbriel without grim or dms warns.
+        let warning = umbriel_portal_only_warning(&platform, &windowing, true);
+        assert!(
+            warning
+                .as_deref()
+                .is_some_and(|w| w.contains("xdg-desktop-portal-umbriel")),
+            "expected Umbriel portal-only warning, got {warning:?}"
+        );
+
+        // With grim available, no warning is emitted.
+        platform.grim = Check::ok("/usr/bin/grim");
+        assert!(umbriel_portal_only_warning(&platform, &windowing, true).is_none());
+
+        // Substring desktop names do not match Umbriel.
+        platform.grim = Check::fail("missing");
+        platform.xdg_current_desktop = Some("my-umbriel-fork".to_string());
+        windowing.backends.clear();
+        assert!(!is_umbriel_platform(&platform, &windowing));
+        assert!(umbriel_portal_only_warning(&platform, &windowing, true).is_none());
     }
 }

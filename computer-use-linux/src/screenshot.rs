@@ -29,7 +29,7 @@ const PORTAL_DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_SCREENSHOT_INTERFACE: &str = "org.freedesktop.portal.Screenshot";
 const PORTAL_REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";
 const PORTAL_REQUEST_PATH_NAMESPACE: &str = "/org/freedesktop/portal/desktop/request";
-const MAX_SCREENSHOT_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_SCREENSHOT_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SCREENSHOT_SOURCE_PIXELS: u64 = 128 * 1024 * 1024;
 
 pub const DEFAULT_SCREENSHOT_MAX_DIMENSION: u32 = 1920;
@@ -40,6 +40,9 @@ pub const DEFAULT_SCREENSHOT_JPEG_QUALITY: u8 = 80;
 pub const MIN_SCREENSHOT_JPEG_QUALITY: u8 = 1;
 pub const MAX_SCREENSHOT_JPEG_QUALITY: u8 = 95;
 const MIN_SCREENSHOT_MAX_BYTES: usize = 1024;
+
+/// `source` of a capture the XDG Screenshot portal returned.
+pub(crate) const PORTAL_SOURCE: &str = "xdg-desktop-portal";
 
 #[derive(Debug, Clone)]
 pub struct RawScreenshotCapture {
@@ -357,8 +360,8 @@ pub(crate) fn last_capture_size() -> Option<(u32, u32)> {
 
 /// Whether the next capture on an Umbriel session is expected to cover every
 /// output, in the order `capture_screenshot_raw` picks a route: a forced
-/// backend decides alone, then Pixelflux when configured, then `dms` when it
-/// is on `PATH`. A guess for before the first capture; `last_capture_size`
+/// backend decides alone, then Pixelflux when configured, then `dms` or `grim`
+/// when available. A guess for before the first capture; `last_capture_size`
 /// is the fact afterwards.
 pub(crate) fn all_outputs_capture_expected() -> bool {
     if cfg!(test) {
@@ -368,6 +371,8 @@ pub(crate) fn all_outputs_capture_expected() -> bool {
         forced_backend(),
         crate::pixelflux::PixelfluxConfig::from_env().is_some(),
         dms_on_path(),
+        grim_preferred_now(),
+        grim_available(),
     )
 }
 
@@ -375,11 +380,14 @@ fn all_outputs_route_expected(
     forced: Result<Option<ScreenshotBackend>>,
     pixelflux_configured: bool,
     dms_on_path: bool,
+    grim_preferred: bool,
+    grim_available: bool,
 ) -> bool {
     match forced {
         Ok(Some(ScreenshotBackend::Dms)) => dms_on_path,
+        Ok(Some(ScreenshotBackend::Grim)) => grim_available,
         Ok(Some(_)) | Err(_) => false,
-        Ok(None) => !pixelflux_configured && dms_on_path,
+        Ok(None) => !pixelflux_configured && (dms_on_path || grim_preferred),
     }
 }
 
@@ -393,8 +401,52 @@ pub(crate) fn dms_on_path() -> bool {
     })
 }
 
+/// The latest raw capture this process attempted, from any tool, for the
+/// readiness block of a later request that skips capture.
+static LAST_CAPTURE_ATTEMPT: std::sync::Mutex<Option<CaptureAttempt>> = std::sync::Mutex::new(None);
+
+#[derive(Debug, Clone)]
+struct CaptureAttempt {
+    /// The route that captured the image; `None` when the attempt failed.
+    source: Option<String>,
+    at: std::time::Instant,
+}
+
+impl CaptureAttempt {
+    fn new(result: Result<&RawScreenshotCapture, &anyhow::Error>, at: std::time::Instant) -> Self {
+        Self {
+            source: result.ok().map(|capture| capture.source.clone()),
+            at,
+        }
+    }
+
+    fn report(&self, now: std::time::Instant) -> crate::diagnostics::LastScreenshotCapture {
+        crate::diagnostics::LastScreenshotCapture {
+            ok: self.source.is_some(),
+            source: self.source.clone(),
+            age_seconds: now.saturating_duration_since(self.at).as_secs(),
+        }
+    }
+}
+
+/// Record a raw capture attempt, successful or not.
+pub(crate) fn record_capture_attempt(result: Result<&RawScreenshotCapture, &anyhow::Error>) {
+    if let Ok(mut last) = LAST_CAPTURE_ATTEMPT.lock() {
+        *last = Some(CaptureAttempt::new(result, std::time::Instant::now()));
+    }
+}
+
+/// The latest raw capture attempt of this process, aged to now.
+pub(crate) fn last_capture_attempt() -> Option<crate::diagnostics::LastScreenshotCapture> {
+    let last = LAST_CAPTURE_ATTEMPT.lock().ok()?;
+    last.as_ref()
+        .map(|attempt| attempt.report(std::time::Instant::now()))
+}
+
 pub async fn capture_screenshot_raw() -> Result<RawScreenshotCapture> {
-    let capture = capture_screenshot_raw_unrecorded().await?;
+    let capture = capture_screenshot_raw_unrecorded().await;
+    record_capture_attempt(capture.as_ref());
+    let capture = capture?;
     if let Ok(mut last) = LAST_CAPTURE_SIZE.lock() {
         *last = Some((capture.width, capture.height));
     }
@@ -513,7 +565,7 @@ fn grim_preferred_now() -> bool {
 }
 
 /// True when PATH holds an executable `grim`.
-fn grim_available() -> bool {
+pub(crate) fn grim_available() -> bool {
     std::env::var_os("PATH").is_some_and(|path| crate::server::executable_in(&path, "grim"))
 }
 
@@ -613,6 +665,18 @@ fn forced_backend() -> Result<Option<ScreenshotBackend>> {
         }
     }
     Ok(None)
+}
+
+/// True when the environment pins a screenshot backend, including an invalid
+/// value that will be rejected by `forced_backend`.
+pub(crate) fn screenshot_backend_forced() -> bool {
+    [SCREENSHOT_BACKEND_ENV, SCREENSHOT_BACKEND_ENV_STANDALONE]
+        .into_iter()
+        .any(|key| screenshot_backend_forced_value(std::env::var(key).ok().as_deref()))
+}
+
+fn screenshot_backend_forced_value(value: Option<&str>) -> bool {
+    value.is_some_and(|value| !value.trim().is_empty())
 }
 
 pub async fn capture_screenshot() -> Result<ScreenshotCapture> {
@@ -855,7 +919,7 @@ async fn read_portal_png_as_capture(
         path: path.clone(),
         request,
     };
-    read_png_as_capture(path, "xdg-desktop-portal", cleanup).await
+    read_png_as_capture(path, PORTAL_SOURCE, cleanup).await
 }
 
 /// Upper bound on a `dms screenshot` run. It is tried ahead of the portal on
@@ -1321,6 +1385,35 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
+    #[test]
+    fn a_capture_attempt_reports_its_outcome_route_and_age() {
+        let start = std::time::Instant::now();
+        let capture = RawScreenshotCapture {
+            mime_type: "image/png".to_string(),
+            bytes: Vec::new(),
+            source: PORTAL_SOURCE.to_string(),
+            width: 1,
+            height: 1,
+        };
+        let ok = CaptureAttempt::new(Ok(&capture), start);
+        assert_eq!(
+            ok.report(start + std::time::Duration::from_millis(12_400)),
+            crate::diagnostics::LastScreenshotCapture {
+                ok: true,
+                source: Some(PORTAL_SOURCE.to_string()),
+                age_seconds: 12,
+            }
+        );
+        let error = anyhow!("portal denied");
+        let failed = CaptureAttempt::new(Err(&error), start);
+        let report = failed.report(start);
+        assert!(!report.ok);
+        assert_eq!(report.source, None);
+        assert_eq!(report.age_seconds, 0);
+        let json = serde_json::to_value(&report).unwrap();
+        assert!(json.get("source").is_none(), "{json}");
+    }
+
     fn test_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "computer-use-linux-screenshot-test-{name}-{}",
@@ -1575,28 +1668,76 @@ mod tests {
     #[test]
     fn a_forced_backend_decides_the_all_outputs_route_ahead_of_pixelflux() {
         let forced = |backend| Ok(Some(backend));
-        // Forced dms wins over a configured Pixelflux, as in the capture chain.
+        // Forced dms or grim wins over a configured Pixelflux, as in the capture chain.
         assert!(all_outputs_route_expected(
             forced(ScreenshotBackend::Dms),
             true,
-            true
+            true,
+            false,
+            false
         ));
         assert!(!all_outputs_route_expected(
             forced(ScreenshotBackend::Dms),
+            false,
+            false,
+            true,
+            true
+        ));
+        assert!(all_outputs_route_expected(
+            forced(ScreenshotBackend::Grim),
+            true,
+            false,
+            false,
+            true
+        ));
+        assert!(!all_outputs_route_expected(
+            forced(ScreenshotBackend::Grim),
+            false,
+            true,
             false,
             false
         ));
         assert!(!all_outputs_route_expected(
             forced(ScreenshotBackend::Portal),
             false,
+            true,
+            true,
             true
         ));
-        // Unforced: Pixelflux is tried first.
-        assert!(!all_outputs_route_expected(Ok(None), true, true));
-        assert!(all_outputs_route_expected(Ok(None), false, true));
+        // Unforced: Pixelflux is tried first, then dms, then grim.
+        assert!(!all_outputs_route_expected(
+            Ok(None),
+            true,
+            true,
+            true,
+            true
+        ));
+        assert!(all_outputs_route_expected(
+            Ok(None),
+            false,
+            true,
+            false,
+            false
+        ));
+        assert!(all_outputs_route_expected(
+            Ok(None),
+            false,
+            false,
+            true,
+            true
+        ));
+        assert!(!all_outputs_route_expected(
+            Ok(None),
+            false,
+            false,
+            false,
+            true
+        ));
         assert!(!all_outputs_route_expected(
             Err(anyhow!("bad")),
             false,
+            true,
+            true,
             true
         ));
     }
@@ -1652,6 +1793,15 @@ mod tests {
         std::env::remove_var(SCREENSHOT_BACKEND_ENV);
         std::env::remove_var(SCREENSHOT_BACKEND_ENV_STANDALONE);
         assert_eq!(forced_backend().unwrap(), None);
+    }
+
+    #[test]
+    fn forced_backend_flag_treats_blank_as_unset() {
+        assert!(!screenshot_backend_forced_value(None));
+        assert!(!screenshot_backend_forced_value(Some("")));
+        assert!(!screenshot_backend_forced_value(Some("   ")));
+        assert!(screenshot_backend_forced_value(Some("portal")));
+        assert!(screenshot_backend_forced_value(Some("bogus")));
     }
 
     #[tokio::test]

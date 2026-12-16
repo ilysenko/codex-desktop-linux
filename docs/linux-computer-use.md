@@ -45,7 +45,7 @@ keyboard input without a focus event. It follows the same single-dispatch path
 with an explicit monitoring warning. A no-fixed-focus session can still dispatch
 without that PointerRoot warning.
 
-The embedded backend tracks Computer Use 0.7.67. On GNOME Wayland and KDE Plasma Wayland (KWin 6.3 and later), background `click`, `drag` and `scroll` go through a virtual pen and touchscreen, so the user's mouse pointer does not move; a tap still focuses the window, and apps without tablet support never see the pen. Background `click` and `scroll` take `relative: true` with a window target: the point is measured from the window screenshot and checked like any background point. Background `scroll` also works on a rotated or flipped monitor. The KWin tablet check also reads the environment of KWin's wrapper, its Xwayland child or its systemd unit when KWin's own is unreadable, as on distributions that give `kwin_wayland` file capabilities. The in-app adapter sends `click` and `scroll` this way by default; see the [feature README](../linux-features/computer-use-linux/README.md). `type_text` and `press_key` with `delivery: "background"` reach an AT-SPI element, a DevTools browser tab (`CODEX_COMPUTER_USE_DEVTOOLS`, standalone alias `COMPUTER_USE_LINUX_DEVTOOLS`, a loopback port or a `DevToolsActivePort` path) or a terminal by tty without moving the user's keyboard focus. On X11 and sway 1.10 and later the agent gets its own seat for whole-window keys, and `click` and `scroll` with `delivery: "background"` use its pointer; Hyprland uses `sendkeystate`. GNOME, KDE Plasma, COSMIC, niri, labwc and river run one seat and have no agent-seat route. The first background call per session that no route can serve sends nothing and explains why; a retry uses normal focused input. On a Wayland compositor that implements wlr-screencopy (Sway, Hyprland, niri, river, labwc), screenshots come from `grim` ahead of the DBus routes when it is installed. `type_text` takes an opt-in `paste_fallback` on GNOME Wayland that uses the portal clipboard when no AT-SPI edit is possible. On Umbriel, screenshots capture every output through `dms screenshot all` when DMS is installed, and the uinput pointer covers the whole output layout when a capture is one output of several. A `screenshot` with `monitor` (a 0-based index in reading order) captures one monitor at its own resolution and reports its origin as `monitor_x`/`monitor_y`. WebKitGTK AT-SPI socket children are resolved through their well-known bus names, and bounded indexed action reads avoid stalled `GetActions` calls. Native action matching uses stable machine-readable `GetName` values, including for Qt controls. Failed desktop actions and intentional refusals map to MCP `isError: true`; a successful action remains successful when only its post-action observation fails.
+The embedded backend tracks Computer Use 0.7.72. On GNOME Wayland and KDE Plasma Wayland (KWin 6.3 and later), background `click`, `drag` and `scroll` go through a virtual pen and touchscreen, so the user's mouse pointer does not move; a tap still focuses the window, and apps without tablet support never see the pen. Background `click` and `scroll` take `relative: true` with a window target: the point is measured from the window screenshot and checked like any background point. Background `scroll` also works on a rotated or flipped monitor. The KWin tablet check also reads the environment of KWin's wrapper, its Xwayland child or its systemd unit when KWin's own is unreadable, as on distributions that give `kwin_wayland` file capabilities. The in-app adapter sends `click` and `scroll` this way by default; see the [feature README](../linux-features/computer-use-linux/README.md). `type_text` and `press_key` with `delivery: "background"` reach an AT-SPI element, a DevTools browser tab (`CODEX_COMPUTER_USE_DEVTOOLS`, standalone alias `COMPUTER_USE_LINUX_DEVTOOLS`, a loopback port or a `DevToolsActivePort` path) or a terminal by tty without moving the user's keyboard focus. On X11 and sway 1.10 and later the agent gets its own seat for whole-window keys, and `click` and `scroll` with `delivery: "background"` use its pointer; Hyprland uses `sendkeystate`. GNOME, KDE Plasma, COSMIC, niri, labwc and river run one seat and have no agent-seat route. The first background call per session that no route can serve sends nothing and explains why; a retry uses normal focused input. On a Wayland compositor that implements wlr-screencopy (Sway, Hyprland, niri, river, labwc), screenshots come from `grim` ahead of the DBus routes when it is installed. On niri, a `screenshot` or `screenshot_after: "window"` for a window without usable bounds (tiled windows on niri 26.04) captures it by id through niri's `screenshot-window` action unless a screenshot backend is forced; that action shows a desktop notification and replaces the clipboard, which is restored only when it still holds the captured PNG; when it was not, `screenshot` reports `clipboard_note` and a post-action screenshot adds the same text to `notes`. Read-only `get_app_state` still refuses a window target without bounds. `type_text` takes an opt-in `paste_fallback` on GNOME Wayland that uses the portal clipboard when no AT-SPI edit is possible. On Umbriel, screenshots capture every output through `dms screenshot all` when DMS is installed, or through `grim -` at the greatest output scale, so layouts whose outputs use different scales get window bounds too; the uinput pointer covers the whole output layout when a capture is one output of several. On Umbriel, a `screenshot` with `raise_window: false` captures an unfocused, covered or hidden-workspace window through `grim -T` (source `umbriel-grim-toplevel`) without raising it, scaled to the window's bounds so `relative: true` input maps as from a desktop crop; when `grim -T` fails (grim before 1.5), a visible window is still cropped from the desktop capture. A `screenshot` with `monitor` (a 0-based index in reading order) captures one monitor at its own resolution and reports its origin as `monitor_x`/`monitor_y`. WebKitGTK AT-SPI socket children are resolved through their well-known bus names, and bounded indexed action reads avoid stalled `GetActions` calls. Native action matching uses stable machine-readable `GetName` values, including for Qt controls. Failed desktop actions and intentional refusals map to MCP `isError: true`; a successful action remains successful when only its post-action observation fails.
 
 Explicit `x/y` clicks use screenshot capture pixels by default. On KWin Wayland, `coordinate_space: "atspi"` accepts a global AT-SPI screen point together with `element_index` or a semantic selector. Unsupported backends and ambiguous window ownership return an error before pointer input. An already-running desktop portal does not need an activation service file.
 
@@ -359,6 +359,17 @@ Tokens are stored per device kind, mode `0600`, under
 dialog; later processes restore until the desktop revokes the grant. This needs
 RemoteDesktop interface version 2.
 
+Since the v0.7.69 sync, the direct MCP server has `reset_portal_session`. It
+closes the portal session and deletes its saved token, so the next action
+through the portal opens a new dialog. A session that shares only some
+monitors no longer needs a restart to share another one, and the refusal names
+the tool. `devices` picks `pointer` (default), `keyboard` (the keyboard and
+keyboard+clipboard sessions) or `all`; the `js` REPL has it as
+`desktop.resetPortalSession(devices?)`. Since the v0.7.68 sync, a click,
+scroll or drag the portal route refuses for its coordinate keeps the session,
+since nothing was sent, so an "Allow once" grant is not asked for again; it is
+still closed when the monitors changed since it started.
+
 Some distros name the unit `ydotool.service` instead of `ydotoold.service`, and
 some install `/usr/bin/ydotoold` without a service unit. If the system unit path
 is awkward, a user-session service that binds `%t/.ydotool_socket` is also
@@ -397,11 +408,15 @@ Umbriel window listing and exact focus use the `umbriel` CLI (`umbriel
 windows --json`, `umbriel msg window-focus`), which needs `UMBRIEL_SOCKET`. The
 backend reads it from the session's environment for GUI starts, or finds
 `umbriel-$WAYLAND_DISPLAY.sock` in `XDG_RUNTIME_DIR`. Windows carry pids and
-workspaces; a minimized window or one on a workspace that is not shown is
-`hidden`. With one enabled output, bounds are scaled to capture pixels with
-`umbriel outputs --json`. With several, bounds are left out: the Umbriel portal
-captures one output, so where a window sits in the capture is unknown. Listing
-and exact focus still work.
+workspaces (Umbriel 1.1 names such as `ws-3` or `eDP-1:ws-3` give the index);
+a minimized window or one on a workspace that is not shown is `hidden`. With one
+enabled output, bounds are scaled to capture pixels with `umbriel outputs
+--json`. With several, bounds are scaled by the greatest output scale while
+captures cover every output, through `dms screenshot all` or `grim -`, so
+mixed-DPI layouts work too. Without either, the Umbriel portal captures one
+output, so where a window sits in the capture is unknown and bounds are left
+out; `doctor` warns about that on a multi-output session. Listing and exact
+focus still work.
 
 The former `x11-ewmh-computer-use` alternative has been retired. The retained
 `computer-use-linux` backend owns generic X11/EWMH support on both official
@@ -447,6 +462,23 @@ and so does a changed `metadata.json` field GNOME Shell acts on, such as
 `shell-version`. Since the v0.7.46 sync, a change only
 to the display fields `name`, `description`, `url`, `version-name` or
 `donations` does not.
+
+Since the v0.7.69 sync, the extension answers its `WindowControl` methods
+only for callers of the same user whose executable file name starts with
+`codex-computer-use-` (`codex-computer-use-linux`,
+`codex-computer-use-indicator`, `codex-computer-use-cosmic`). Other programs
+on the session bus, such as `gdbus`, get `AccessDenied`. The extension reads
+the caller's executable from `/proc/PID/exe` and, where the bus passes a
+pidfd, checks that the pid was not reused. This is defense in depth: a process
+of the same user can still run or copy an allowed binary, so the Unix account
+is the boundary. The doctor's extension probe calls from the backend itself
+instead of through `gdbus`. A build that renames its binaries sets the prefix
+with `CUL_CALLER_EXECUTABLE_PREFIX` at compile time. The changed
+`extension.js` asks for one new login after `setup_window_targeting`. A
+backend from before this sync probes through `gdbus`, so with the new
+extension loaded its doctor reports the extension as not working; run
+`setup_window_targeting` from the new backend if an older one ran it after the
+update.
 
 Since the v0.7.47 sync, setup writes the user copy of the extension to
 `$XDG_DATA_HOME/gnome-shell/extensions`, where GNOME Shell loads user

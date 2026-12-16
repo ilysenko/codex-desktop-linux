@@ -8,6 +8,7 @@
 //! to run at all unless `NIRI_SOCKET` is set in its environment.
 
 use crate::command_runner;
+use crate::niri_clipboard;
 use crate::remote_desktop::LogicalMonitor;
 use crate::terminal::enrich_terminal_windows;
 use crate::windowing::registry::BackendProbe;
@@ -17,8 +18,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::Shutdown;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
@@ -41,6 +43,12 @@ const WORKSPACES_CLI: &[&str] = &["msg", "--json", "workspaces"];
 /// Transport labels used in `doctor` detail strings.
 const TRANSPORT_SOCKET: &str = "the niri IPC socket";
 const TRANSPORT_CLI: &str = "niri msg";
+
+/// How long niri's asynchronous screenshot writer may take to produce a file.
+const NIRI_SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
+const NIRI_SCREENSHOT_POLL_INTERVAL: Duration = Duration::from_millis(25);
+/// The final chunk of every PNG; seeing it at the end proves the writer finished.
+const PNG_IEND: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82];
 
 pub fn probe() -> BackendProbe {
     match request_value(WINDOWS_REQUEST, WINDOWS_CLI, "Windows").and_then(|reply| {
@@ -106,6 +114,510 @@ fn activate_window_blocking(window_id: u64) -> Result<()> {
             )),
         },
     }
+}
+
+/// A PNG captured by niri's own `screenshot-window` action.
+#[derive(Debug)]
+pub struct WindowCapture {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// Set when the clipboard saved before the capture was not restored.
+    pub clipboard_note: Option<String>,
+}
+
+/// niri 26.04 omits tiled window positions. Upstream main (b6fc9d9, c858d6a)
+/// reports positions for tiles intersecting the workspace view, but not for
+/// tiles entirely outside it. Capture by id when a desktop crop is impossible.
+pub async fn capture_window(window: &WindowInfo) -> Result<WindowCapture> {
+    // A cancelled caller releases its pipeline permit while niri may still
+    // be writing. Keep subsequent niri snapshots behind the pending restore.
+    static CLIPBOARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = CLIPBOARD.lock().await;
+    let temp = TempScreenshotDir::new()?;
+    let path = temp.path();
+    let mut watcher = ScreenshotEventWatcher::open(&path).await.ok();
+    let previous = tokio::task::spawn_blocking(niri_clipboard::snapshot_clipboard)
+        .await
+        .context("niri clipboard snapshot task panicked")?
+        .context("cannot preserve the current clipboard; refusing to use niri's screenshot-window action")?;
+    let window_id = window.window_id;
+    capture_and_restore(
+        async move {
+            let _temp = temp;
+            request_window_screenshot(window_id, &path).await?;
+            wait_for_screenshot(&path, watcher.as_mut(), NIRI_SCREENSHOT_TIMEOUT).await
+        },
+        move |png| {
+            let _guard = guard;
+            niri_clipboard::restore_after_niri_screenshot(&previous, png)
+        },
+    )
+    .await
+}
+
+/// Once dispatched, niri cannot be cancelled. Let one task own the operation
+/// to completion even if the caller goes away. Without a complete PNG we
+/// cannot identify the selection, so never restore blindly on error or drop.
+async fn capture_and_restore(
+    capture: impl std::future::Future<Output = Result<WindowCapture>> + Send + 'static,
+    restore: impl FnOnce(&[u8]) -> Result<niri_clipboard::ClipboardRestore> + Send + 'static,
+) -> Result<WindowCapture> {
+    tokio::spawn(async move {
+        let mut capture = capture.await.context(
+            "could not verify a complete niri capture; the clipboard may still contain the screenshot",
+        )?;
+        tokio::task::spawn_blocking(move || {
+            let outcome = restore(&capture.png).context(
+                "niri captured the window but the previous clipboard could not be restored",
+            )?;
+            if let niri_clipboard::ClipboardRestore::Skipped(note) = outcome {
+                capture.clipboard_note = Some(note);
+            }
+            Ok(capture)
+        })
+        .await
+        .context("niri clipboard restore task panicked")?
+    })
+    .await
+    .context("niri window capture task failed")?
+}
+
+fn screenshot_window_cli_args(window_id: u64, path: &str) -> Vec<String> {
+    vec![
+        "msg".to_string(),
+        "action".to_string(),
+        "screenshot-window".to_string(),
+        "--id".to_string(),
+        window_id.to_string(),
+        "--path".to_string(),
+        path.to_string(),
+        "--write-to-disk".to_string(),
+        "true".to_string(),
+    ]
+}
+
+fn screenshot_window_request(window_id: u64, path: &str) -> String {
+    // niri 26.04 requires show_pointer in the socket JSON. The CLI omits the
+    // flag because it defaults to false and niri 25.11 does not accept it.
+    serde_json::json!({
+        "Action": {
+            "ScreenshotWindow": {
+                "id": window_id,
+                "write_to_disk": true,
+                "show_pointer": false,
+                "path": path,
+            }
+        }
+    })
+    .to_string()
+}
+
+async fn request_window_screenshot(window_id: u64, path: &Path) -> Result<()> {
+    let socket_path = niri_socket_path()?;
+    request_window_screenshot_with(window_id, path, Path::new("niri"), &socket_path).await
+}
+
+async fn request_window_screenshot_with(
+    window_id: u64,
+    path: &Path,
+    cli_program: &Path,
+    socket_path: &Path,
+) -> Result<()> {
+    let path = path
+        .to_str()
+        .context("niri screenshot path is not valid UTF-8")?;
+    let path_owned = path.to_string();
+    let cli_program = cli_program.to_path_buf();
+    let cli_socket = socket_path.to_path_buf();
+    let cli_error = match tokio::task::spawn_blocking(move || {
+        let args = screenshot_window_cli_args(window_id, &path_owned);
+        let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+        cli_action_at(&cli_program, &refs, &cli_socket)
+    })
+    .await
+    {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(error)) => error,
+        Err(error) => anyhow!("niri screenshot-window task panicked: {error}"),
+    };
+    let request = screenshot_window_request(window_id, path);
+    let socket_path = socket_path.to_path_buf();
+    let socket_result = tokio::task::spawn_blocking(move || {
+        socket_request_at(&socket_path, &request)
+            .and_then(|reply| ensure_socket_action_succeeded(&request, &reply))
+    })
+    .await;
+    match socket_result {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(socket_error)) => Err(anyhow!(
+            "niri action screenshot-window --id {window_id} failed: {cli_error:#} (the direct niri IPC fallback also failed: {socket_error:#})"
+        )),
+        Err(error) => Err(anyhow!(
+            "niri action screenshot-window --id {window_id} failed: {cli_error:#} (the direct niri IPC fallback panicked: {error})"
+        )),
+    }
+}
+
+/// niri runs in the user's session, so `XDG_RUNTIME_DIR` is shared with it
+/// even when a sandbox gives the server a private `/tmp`.
+fn screenshot_temp_base() -> Result<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let fallback = std::env::temp_dir();
+    let fallback = if fallback.is_absolute() {
+        fallback
+    } else {
+        std::env::current_dir()?.join(fallback)
+    };
+    Ok(select_screenshot_temp_base(runtime, fallback))
+}
+
+fn select_screenshot_temp_base(runtime: Option<PathBuf>, fallback: PathBuf) -> PathBuf {
+    match runtime {
+        Some(runtime) if runtime.is_absolute() => runtime,
+        _ => fallback,
+    }
+}
+
+/// Private directory for the one PNG niri writes. niri writes asynchronously;
+/// drop removes both the file and the directory.
+struct TempScreenshotDir(PathBuf);
+
+impl TempScreenshotDir {
+    fn new() -> Result<Self> {
+        let base = screenshot_temp_base()?;
+        let suffix = getrandom::u64().context("cannot pick a niri screenshot directory")?;
+        let dir = base.join(format!(
+            "cul-niri-shot-{}-{suffix:016x}",
+            std::process::id()
+        ));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .with_context(|| {
+                format!(
+                    "failed to create niri screenshot directory {}",
+                    dir.display()
+                )
+            })?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> PathBuf {
+        self.0.join("window.png")
+    }
+}
+
+impl Drop for TempScreenshotDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Events from a niri IPC event stream opened before triggering a screenshot.
+struct ScreenshotEventWatcher {
+    shutdown: UnixStream,
+    receiver: tokio::sync::mpsc::UnboundedReceiver<ScreenshotStreamEvent>,
+}
+
+enum ScreenshotStreamEvent {
+    Ready,
+    Captured(Option<String>),
+    Failed(String),
+    Closed,
+}
+
+impl Drop for ScreenshotEventWatcher {
+    fn drop(&mut self) {
+        let _ = self.shutdown.shutdown(Shutdown::Both);
+    }
+}
+
+impl ScreenshotEventWatcher {
+    async fn open(target_path: &Path) -> Result<Self> {
+        let socket_path = niri_socket_path()?;
+        let (shutdown, stream) =
+            tokio::task::spawn_blocking(move || open_event_stream_at(&socket_path))
+                .await
+                .context("niri event stream opener panicked")??;
+        let target_path = target_path
+            .to_str()
+            .context("niri screenshot path is not valid UTF-8")?
+            .to_string();
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::Builder::new()
+            .name("niri-screenshot-events".to_string())
+            .spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let mut first = true;
+                loop {
+                    let mut line = String::new();
+                    let read = reader
+                        .by_ref()
+                        .take(MAX_IPC_REPLY_BYTES + 1)
+                        .read_line(&mut line);
+                    match read {
+                        Ok(0) => {
+                            let _ = sender.send(ScreenshotStreamEvent::Closed);
+                            break;
+                        }
+                        Ok(_) if line.len() as u64 > MAX_IPC_REPLY_BYTES => {
+                            let _ = sender.send(ScreenshotStreamEvent::Failed(
+                                "niri event line exceeds the reply size limit".to_string(),
+                            ));
+                            break;
+                        }
+                        Ok(_) => {
+                            if first {
+                                first = false;
+                                if sender.send(ScreenshotStreamEvent::Ready).is_err() {
+                                    break;
+                                }
+                            }
+                            if let Some(path) = parse_screenshot_captured(&line) {
+                                if path.as_deref() == Some(target_path.as_str()) || path.is_none() {
+                                    let _ = sender.send(ScreenshotStreamEvent::Captured(path));
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            let _ = sender.send(ScreenshotStreamEvent::Failed(format!(
+                                "failed reading the niri event stream: {error}"
+                            )));
+                            break;
+                        }
+                    }
+                }
+            })
+            .context("failed to start niri screenshot event reader")?;
+        let mut watcher = Self { shutdown, receiver };
+        let deadline = tokio::time::Instant::now() + NIRI_IPC_TIMEOUT;
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                bail!("timed out waiting for the niri event stream's initial state");
+            }
+            let event = tokio::time::timeout(remaining, watcher.receiver.recv())
+                .await
+                .map_err(|_| {
+                    anyhow!("timed out waiting for the niri event stream's initial state")
+                })?
+                .context("niri closed the event stream before its initial state")?;
+            match event {
+                ScreenshotStreamEvent::Ready => return Ok(watcher),
+                ScreenshotStreamEvent::Failed(error) => bail!("{error}"),
+                ScreenshotStreamEvent::Closed => {
+                    bail!("niri closed the event stream before its initial state")
+                }
+                ScreenshotStreamEvent::Captured(_) => {}
+            }
+        }
+    }
+}
+
+fn open_event_stream_at(socket_path: &Path) -> Result<(UnixStream, UnixStream)> {
+    let mut stream = UnixStream::connect(socket_path).with_context(|| {
+        format!(
+            "failed to connect to the niri IPC socket {}",
+            socket_path.display()
+        )
+    })?;
+    stream.set_read_timeout(Some(NIRI_IPC_TIMEOUT))?;
+    stream.set_write_timeout(Some(NIRI_IPC_TIMEOUT))?;
+    writeln!(stream, "\"EventStream\"").context("failed to send the niri event stream request")?;
+    stream.flush()?;
+    let shutdown = stream.try_clone()?;
+    let reply = read_line_direct(&mut stream, MAX_IPC_REPLY_BYTES)?;
+    let response: std::result::Result<String, String> =
+        serde_json::from_str(reply.trim()).context("invalid niri event stream reply")?;
+    match response {
+        Ok(response) if response == "Handled" => {}
+        Ok(response) => bail!("unexpected niri event stream response: {response}"),
+        Err(error) => bail!("niri IPC returned an error: {error}"),
+    }
+    stream.set_read_timeout(None)?;
+    Ok((shutdown, stream))
+}
+
+fn read_line_direct(stream: &mut UnixStream, limit: u64) -> Result<String> {
+    let mut bytes = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        let read = stream
+            .read(&mut byte)
+            .context("failed to read the niri IPC reply")?;
+        if read == 0 {
+            bail!("niri IPC connection closed before a complete reply");
+        }
+        bytes.push(byte[0]);
+        if bytes.len() as u64 > limit {
+            bail!("niri IPC reply exceeds the size limit");
+        }
+        if byte[0] == b'\n' {
+            return String::from_utf8(bytes).context("niri IPC reply is not UTF-8");
+        }
+    }
+}
+
+fn parse_screenshot_captured(line: &str) -> Option<Option<String>> {
+    #[derive(Deserialize)]
+    struct ScreenshotCaptured {
+        path: Option<String>,
+    }
+    let value: Value = serde_json::from_str(line).ok()?;
+    let payload = value.get("ScreenshotCaptured")?;
+    let event: ScreenshotCaptured = serde_json::from_value(payload.clone()).ok()?;
+    Some(event.path)
+}
+
+async fn wait_for_screenshot(
+    path: &Path,
+    watcher: Option<&mut ScreenshotEventWatcher>,
+    timeout: Duration,
+) -> Result<WindowCapture> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    if let Some(watcher) = watcher {
+        let mut event_deadline = deadline;
+        let mut pathless = false;
+        loop {
+            // niri 25.08 has an event stream but never sends ScreenshotCaptured.
+            let next_poll = tokio::time::Instant::now() + NIRI_SCREENSHOT_POLL_INTERVAL;
+            match tokio::time::timeout_at(event_deadline.min(next_poll), watcher.receiver.recv())
+                .await
+            {
+                Ok(Some(ScreenshotStreamEvent::Captured(Some(_)))) => {
+                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    return wait_for_complete_png(path, remaining)
+                        .await
+                        .context("niri reported the screenshot but its PNG could not be read");
+                }
+                Ok(Some(ScreenshotStreamEvent::Captured(None))) => {
+                    // Clipboard-only captures by other clients also have no path.
+                    // Allow a matching event to follow without waiting the full
+                    // ten seconds if our own write failed.
+                    pathless = true;
+                    event_deadline = event_deadline
+                        .min(tokio::time::Instant::now() + Duration::from_millis(250));
+                }
+                Ok(Some(ScreenshotStreamEvent::Ready)) => {}
+                Ok(Some(ScreenshotStreamEvent::Failed(_)))
+                | Ok(Some(ScreenshotStreamEvent::Closed))
+                | Ok(None) => break,
+                Err(_) if tokio::time::Instant::now() < event_deadline => {
+                    if let Some(capture) = try_read_png(path).await? {
+                        return Ok(capture);
+                    }
+                }
+                Err(_) => {
+                    // A missed event must not strand a complete PNG on the clipboard.
+                    let result = wait_for_complete_png(path, Duration::ZERO).await;
+                    if pathless {
+                        return result.context("niri reported ScreenshotCaptured without a path and no complete target PNG was found");
+                    }
+                    return result.with_context(|| format!(
+                        "niri screenshot-window did not report a captured PNG within {} ms; the window may have closed, failed to render, or been blocked from screen capture",
+                        timeout.as_millis()
+                    ));
+                }
+            }
+        }
+    }
+    wait_for_complete_png(
+        path,
+        deadline.saturating_duration_since(tokio::time::Instant::now()),
+    )
+    .await
+}
+
+async fn try_read_png(path: &Path) -> Result<Option<WindowCapture>> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || read_complete_png(&path))
+        .await
+        .context("niri screenshot reader panicked")?
+}
+
+async fn wait_for_complete_png(path: &Path, timeout: Duration) -> Result<WindowCapture> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if let Some(capture) = try_read_png(path).await? {
+            return Ok(capture);
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            bail!(
+                "niri screenshot-window did not write a complete PNG to {} within {} ms",
+                path.display(),
+                timeout.as_millis()
+            );
+        }
+        tokio::time::sleep(
+            NIRI_SCREENSHOT_POLL_INTERVAL.min(deadline.saturating_duration_since(now)),
+        )
+        .await;
+    }
+}
+
+fn read_complete_png(path: &Path) -> Result<Option<WindowCapture>> {
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("failed to open niri screenshot {}", path.display()))
+        }
+    };
+    let metadata = file
+        .metadata()
+        .with_context(|| format!("failed to inspect niri screenshot {}", path.display()))?;
+    if !metadata.file_type().is_file() {
+        bail!(
+            "niri screenshot path is not a regular file: {}",
+            path.display()
+        );
+    }
+    if metadata.len() == 0 || (metadata.len() as usize) < PNG_IEND.len() {
+        return Ok(None);
+    }
+    if metadata.len() > crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES {
+        bail!(
+            "niri screenshot file is {} bytes, over the {}-byte source limit",
+            metadata.len(),
+            crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES
+        );
+    }
+    // niri encodes the PNG on a worker thread and then writes the whole file;
+    // require its final IEND chunk before accepting a possibly partial file.
+    file.seek(SeekFrom::End(-(PNG_IEND.len() as i64)))
+        .context("failed to seek in niri screenshot file")?;
+    let mut tail = [0u8; 12];
+    file.read_exact(&mut tail)
+        .context("failed to read the end of niri screenshot file")?;
+    if tail != PNG_IEND {
+        return Ok(None);
+    }
+    file.seek(SeekFrom::Start(0))
+        .context("failed to rewind niri screenshot file")?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .context("failed to read niri screenshot file")?;
+    if bytes.len() as u64 > crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES {
+        bail!(
+            "niri screenshot file grew over the {}-byte source limit",
+            crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES
+        );
+    }
+    if bytes.len() as u64 != metadata.len() {
+        return Ok(None);
+    }
+    let (width, height) = crate::screenshot::png_dimensions(&bytes)
+        .context("niri screenshot-window did not write a usable PNG")?;
+    Ok(Some(WindowCapture {
+        png: bytes,
+        width,
+        height,
+        clipboard_note: None,
+    }))
 }
 
 fn list_windows_with_transport() -> Result<(Vec<WindowInfo>, &'static str)> {
@@ -327,6 +839,16 @@ fn cli_value(cli_args: &[&str], key: &str) -> Result<Value> {
 
 fn cli_action(cli_args: &[&str]) -> Result<()> {
     let output = niri_cli(cli_args)?;
+    if !output.status.success() {
+        bail!("{}", command_detail(&output));
+    }
+    Ok(())
+}
+
+fn cli_action_at(program: &Path, cli_args: &[&str], socket_path: &Path) -> Result<()> {
+    let mut command = StdCommand::new(program);
+    command.args(cli_args).env("NIRI_SOCKET", socket_path);
+    let output = command_runner::output_blocking(&mut command, "run niri msg")?;
     if !output.status.success() {
         bail!("{}", command_detail(&output));
     }
@@ -636,6 +1158,311 @@ fn round_coordinate(value: f64) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn complete_png(width: u32, height: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        png.extend_from_slice(&13_u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&width.to_be_bytes());
+        png.extend_from_slice(&height.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        png.extend_from_slice(&[0, 0, 0, 0]);
+        png.extend_from_slice(&PNG_IEND);
+        png
+    }
+
+    #[test]
+    fn screenshot_window_request_uses_cli_flags_and_ipc_fields() {
+        let args = screenshot_window_cli_args(42, "/tmp/window.png");
+        assert_eq!(
+            args,
+            [
+                "msg",
+                "action",
+                "screenshot-window",
+                "--id",
+                "42",
+                "--path",
+                "/tmp/window.png",
+                "--write-to-disk",
+                "true"
+            ]
+        );
+
+        let request: Value =
+            serde_json::from_str(&screenshot_window_request(42, "/tmp/window.png")).unwrap();
+        assert_eq!(
+            request,
+            serde_json::json!({
+                "Action": {
+                    "ScreenshotWindow": {
+                        "id": 42,
+                        "write_to_disk": true,
+                        "show_pointer": false,
+                        "path": "/tmp/window.png"
+                    }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn screenshot_temp_base_prefers_an_absolute_runtime_directory() {
+        let fallback = PathBuf::from("/tmp/cul-fallback");
+        assert_eq!(
+            select_screenshot_temp_base(Some(PathBuf::from("/run/user/1000")), fallback.clone()),
+            PathBuf::from("/run/user/1000")
+        );
+        assert_eq!(
+            select_screenshot_temp_base(Some(PathBuf::from("relative/runtime")), fallback.clone()),
+            fallback
+        );
+        assert_eq!(
+            select_screenshot_temp_base(None, fallback.clone()),
+            fallback
+        );
+    }
+
+    #[tokio::test]
+    async fn request_window_screenshot_uses_the_ipc_socket_when_the_cli_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("niri.sock");
+        let socket_path = dir.0.join("niri.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut request)
+                .unwrap();
+            stream.write_all(b"{\"Ok\":\"Handled\"}\n").unwrap();
+            request
+        });
+
+        let fake_cli = dir.0.join("fake-niri");
+        fs::write(&fake_cli, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&fake_cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let screenshot_path = dir.0.join("window.png");
+        request_window_screenshot_with(42, &screenshot_path, &fake_cli, &socket_path)
+            .await
+            .unwrap();
+
+        let request = server.join().unwrap();
+        let value: Value = serde_json::from_str(request.trim()).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "Action": {
+                    "ScreenshotWindow": {
+                        "id": 42,
+                        "write_to_disk": true,
+                        "show_pointer": false,
+                        "path": screenshot_path.to_str().unwrap()
+                    }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn screenshot_captured_events_extract_paths_and_ignore_other_events() {
+        assert_eq!(
+            parse_screenshot_captured(r#"{"ScreenshotCaptured":{"path":"/tmp/shot.png"}}"#),
+            Some(Some("/tmp/shot.png".to_string()))
+        );
+        assert_eq!(
+            parse_screenshot_captured(r#"{"ScreenshotCaptured":{"path":null}}"#),
+            Some(None)
+        );
+        assert_eq!(
+            parse_screenshot_captured(r#"{"ConfigLoaded":{"failed":false}}"#),
+            None
+        );
+        assert_eq!(parse_screenshot_captured("not json"), None);
+    }
+
+    #[tokio::test]
+    async fn unrelated_pathless_event_does_not_hide_the_requested_png() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let path = temp.path();
+        let (shutdown, _peer) = UnixStream::pair().unwrap();
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let mut watcher = ScreenshotEventWatcher { shutdown, receiver };
+        sender.send(ScreenshotStreamEvent::Captured(None)).unwrap();
+        sender
+            .send(ScreenshotStreamEvent::Captured(Some(
+                path.to_str().unwrap().to_string(),
+            )))
+            .unwrap();
+        let png = complete_png(32, 24);
+        fs::write(&path, &png).unwrap();
+        let result = wait_for_screenshot(&path, Some(&mut watcher), Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert_eq!(result.png, png);
+        // Even without an event, a final file check can verify a completed write.
+        let result = wait_for_screenshot(&path, Some(&mut watcher), Duration::ZERO)
+            .await
+            .unwrap();
+        assert_eq!(result.png, png);
+    }
+
+    #[tokio::test]
+    async fn silent_event_stream_does_not_delay_a_complete_png_until_timeout() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let path = temp.path();
+        let (shutdown, _peer) = UnixStream::pair().unwrap();
+        let (_sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let mut watcher = ScreenshotEventWatcher { shutdown, receiver };
+        let png = complete_png(32, 24);
+        let writer = async {
+            tokio::time::sleep(NIRI_SCREENSHOT_POLL_INTERVAL * 2).await;
+            fs::write(&path, &png).unwrap();
+        };
+        let wait = tokio::time::timeout(
+            Duration::from_secs(1),
+            wait_for_screenshot(&path, Some(&mut watcher), NIRI_SCREENSHOT_TIMEOUT),
+        );
+        let (capture, ()) = tokio::join!(wait, writer);
+        let capture = capture
+            .expect("a complete PNG should not require a ScreenshotCaptured event")
+            .unwrap();
+        assert_eq!(capture.png, png);
+    }
+
+    #[tokio::test]
+    async fn cancelling_the_caller_still_finishes_one_verified_restore() {
+        let (started, dispatched) = tokio::sync::oneshot::channel();
+        let (finish, pending) = tokio::sync::oneshot::channel();
+        let (restored, result) = tokio::sync::oneshot::channel();
+        let caller = tokio::spawn(capture_and_restore(
+            async move {
+                started.send(()).unwrap();
+                pending.await?
+            },
+            move |png| {
+                restored.send(png.to_vec()).unwrap();
+                Ok(niri_clipboard::ClipboardRestore::Restored)
+            },
+        ));
+        dispatched.await.unwrap();
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+        let png = complete_png(32, 24);
+        finish
+            .send(Ok(WindowCapture {
+                png: png.clone(),
+                width: 32,
+                height: 24,
+                clipboard_note: None,
+            }))
+            .unwrap();
+        assert_eq!(result.await.unwrap(), png);
+    }
+
+    #[tokio::test]
+    async fn a_skipped_clipboard_restore_is_reported_with_the_capture() {
+        let png = complete_png(8, 8);
+        let capture_png = png.clone();
+        let capture = capture_and_restore(
+            async move {
+                Ok(WindowCapture {
+                    png: capture_png,
+                    width: 8,
+                    height: 8,
+                    clipboard_note: None,
+                })
+            },
+            |_| {
+                Ok(niri_clipboard::ClipboardRestore::Skipped(
+                    "not restored".to_string(),
+                ))
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(capture.png, png);
+        assert_eq!(capture.clipboard_note.as_deref(), Some("not restored"));
+    }
+
+    #[tokio::test]
+    async fn missing_png_never_triggers_a_blind_clipboard_restore() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let error = capture_and_restore(
+            async move { wait_for_complete_png(&temp.path(), Duration::ZERO).await },
+            |_| panic!("no verified PNG"),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("clipboard may still contain"));
+        assert!(format!("{error:#}").contains("did not write a complete PNG"));
+    }
+
+    #[tokio::test]
+    async fn wait_for_complete_png_accepts_a_late_writer_and_cleans_its_temp_directory() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let path = temp.path();
+        assert!(path.is_absolute());
+        let writer_path = path.clone();
+        let expected = complete_png(320, 200);
+        let writer_bytes = expected.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            fs::write(writer_path, writer_bytes).unwrap();
+        });
+
+        let capture = wait_for_complete_png(&path, Duration::from_secs(2))
+            .await
+            .unwrap();
+        writer.join().unwrap();
+        assert_eq!((capture.width, capture.height), (320, 200));
+        assert_eq!(capture.png, expected);
+
+        let dir = temp.0.clone();
+        drop(temp);
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn wait_for_complete_png_times_out_when_niri_writes_nothing() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let error = wait_for_complete_png(&temp.path(), Duration::from_millis(60))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("did not write a complete PNG"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn wait_for_complete_png_rejects_an_incomplete_file() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let path = temp.path();
+        let mut partial = complete_png(10, 10);
+        partial.truncate(partial.len() - 4);
+        fs::write(&path, partial).unwrap();
+
+        let error = wait_for_complete_png(&path, Duration::from_millis(60))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("did not write a complete PNG"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn wait_for_complete_png_rejects_an_oversized_file() {
+        let temp = TempScreenshotDir::new().unwrap();
+        let path = temp.path();
+        let file = fs::File::create(&path).unwrap();
+        file.set_len(crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES + 1)
+            .unwrap();
+
+        let error = wait_for_complete_png(&path, Duration::from_millis(60))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("over the"), "{error}");
+    }
 
     /// Trimmed capture of `niri msg --json windows` from a live niri 26.04
     /// session: a focused tiled window, a tile without a rendered position, and

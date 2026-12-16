@@ -1,6 +1,6 @@
 [package]
 name = "codex-computer-use-linux"
-version = "0.7.67"
+version = "0.7.72"
 edition = "2021"
 # File::try_lock, used by the indicator, is stable since Rust 1.89.
 rust-version = "1.89"
@@ -35,7 +35,6 @@ atspi = { version = "0.29.0", default-features = false, features = ["proxies", "
 atspi-connection = { version = "0.13.0", default-features = false, features = ["wrappers"] }
 base64 = "0.22.1"
 evdev = "0.13.2"
-cosmic-protocols = { version = "0.2.0", default-features = false, features = ["client"] }
 futures-util = "0.3.32"
 getrandom = "0.4.2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
@@ -59,6 +58,7 @@ wayland-client = "0.31.11"
 wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+wayland-scanner = "0.31.10"
 # Pure-Rust X11 client (no libxcb). Native X11 sessions only: absolute window
 # origins for the EWMH backend (wmctrl -lG counts the frame offset twice,
 # upstream #157) and the root-window screenshot route (upstream #155).

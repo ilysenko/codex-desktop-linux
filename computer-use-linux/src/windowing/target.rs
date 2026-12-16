@@ -213,14 +213,11 @@ fn resolve_app_id_target<'a>(windows: &'a [WindowInfo], app_id: &str) -> Result<
         return Ok(window);
     }
 
-    if app_id.contains('.') {
-        bail!("No window matched app_id {app_id}.");
-    }
-
     let mut matches = windows.iter().filter(|window| {
-        window.app_id.as_deref().is_some_and(|value| {
-            crate::windowing::types::app_id_leaf(value).eq_ignore_ascii_case(app_id)
-        })
+        window
+            .app_id
+            .as_deref()
+            .is_some_and(|value| crate::windowing::types::app_id_matches(value, app_id))
     });
     let Some(first) = matches.next() else {
         bail!("No window matched app_id {app_id}.");

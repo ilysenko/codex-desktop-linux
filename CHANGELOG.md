@@ -5,6 +5,72 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync the embedded Computer Use backend to standalone v0.7.72. The crate is
+  0.7.72. Umbriel layouts whose outputs use different scales now work: `grim -`
+  captures all outputs at the greatest output scale, so window bounds,
+  per-monitor screenshots and the uinput pointer use that capture space, and
+  bounds are published before the first screenshot when `grim` is installed,
+  not only with `dms`. Umbriel 1.1 workspace names (`ws-<index>` and
+  `<output>:ws-<index>`) give the window's workspace index. On Umbriel,
+  `screenshot` with `raise_window=false` captures an unfocused, covered or
+  hidden-workspace window through `grim -T` (source `umbriel-grim-toplevel`)
+  without raising it, scaled to the window's bounds; when `grim -T` fails
+  (grim before 1.5), a visible window is still cropped from the desktop
+  capture. `doctor` names the Umbriel window backend and warns on a
+  multi-output Umbriel session when only the single-output portal can capture.
+- Computer Use: Work can drive the built-in browser when `computer-use-linux`
+  and Any App are enabled. Work clones its executor launch config from the original object,
+  which never received the verified plugin root, so staging the shared Browser
+  and Computer Use plugin failed with "Linux Computer Use trusted plugin root is
+  unavailable" and the Work REPL had no trusted browser service. The success
+  branch now clones the config with the root published on the selection, and
+  the patch fails closed when the Work clone does not match. Reported with a
+  tested fix in #1761.
+- Sync the embedded Computer Use backend to standalone v0.7.71. The crate is
+  0.7.71. A targeted screenshot on niri no longer fails when niri reports no
+  usable window bounds, as niri 26.04 does for tiled windows. With no forced
+  screenshot backend (`CODEX_COMPUTER_USE_SCREENSHOT_BACKEND` or
+  `COMPUTER_USE_LINUX_SCREENSHOT_BACKEND`), `screenshot` and
+  `screenshot_after="window"` capture the window by id through niri's
+  `screenshot-window` action. That action shows a desktop notification and
+  replaces the clipboard, so the backend saves the clipboard first and a hidden
+  `codex-computer-use-linux` helper restores it when it still holds the
+  captured PNG; the restore waits up to 500 ms for niri to set the selection.
+  When the restore is skipped, `screenshot` carries a `clipboard_note` and a
+  post-action screenshot adds the same text to `notes`. Read-only
+  `get_app_state` still refuses a window target without bounds.
+- Sync the embedded Computer Use backend to standalone v0.7.70. The crate is
+  0.7.70. A click, scroll or drag through the uinput pointer at the point of
+  the previous one moves the pointer there again: the kernel drops an absolute
+  event that repeats the axis's last value, so the press landed wherever the
+  physical mouse had moved. A repeated position now goes one unit off in its
+  own frame, then to the target; a drag step that repeats the previous one
+  sends nothing.
+- Sync the embedded Computer Use backend to standalone v0.7.69 (with v0.7.68).
+  The crate is 0.7.69.
+  - Security: the Codex GNOME Shell extension answers its `WindowControl`
+    D-Bus methods only for callers of the same user whose executable file
+    name starts with `codex-computer-use-`; others, such as `gdbus`, get
+    `AccessDenied`. The doctor's extension probe calls from the backend over
+    zbus instead of `gdbus`. `CUL_CALLER_EXECUTABLE_PREFIX` sets the prefix
+    at build time. The changed `extension.js` asks for one new login after
+    `setup_window_targeting`.
+  - New `reset_portal_session` tool (`desktop.resetPortalSession(devices?)`
+    in the `js` REPL) closes the RemoteDesktop portal session and deletes its
+    saved grant (`CODEX_COMPUTER_USE_PERSIST_REMOTE_DESKTOP=1`), so a session
+    that shares only some monitors can share another without a restart.
+  - The readiness block of `get_app_state` and `doctor` reports
+    `last_screenshot_capture` (`ok`, `source`, `age_seconds`), and a
+    `get_app_state` with `include_screenshot: false` says it skipped capture.
+  - `press_key` chords on COSMIC go out as physical keycodes, so modifiers
+    stay held. A window `app_id` target matches a reverse-DNS id with or
+    without `.desktop`.
+  - A coordinate the portal route refuses keeps the portal session. Portal
+    clicks on COSMIC desktops with monitors at different scales map when the
+    capture is the logical whole desktop.
+  - Licensing: the COSMIC helper no longer links the GPL-3.0-only
+    `cosmic-protocols` crate; its bindings are generated in-tree from the
+    MIT protocol XML files.
 - Sync the embedded Computer Use backend to v0.7.67. On GNOME Wayland, `type_text` now preserves newlines and types CRLF as a single Return.
 
 ### Fixed

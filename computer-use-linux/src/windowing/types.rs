@@ -52,9 +52,42 @@ pub struct WindowBounds {
 }
 
 pub(crate) fn app_id_leaf(app_id: &str) -> &str {
-    let app_id = app_id.trim();
-    let app_id = app_id.strip_suffix(".desktop").unwrap_or(app_id);
+    let app_id = strip_desktop_suffix(app_id);
     app_id.rsplit('.').next().unwrap_or(app_id)
+}
+
+/// The app id without surrounding space and without a trailing `.desktop`,
+/// ignoring ASCII case.
+fn strip_desktop_suffix(app_id: &str) -> &str {
+    const SUFFIX: &str = ".desktop";
+    let app_id = app_id.trim();
+    let split = app_id.len().saturating_sub(SUFFIX.len());
+    match (app_id.get(..split), app_id.get(split..)) {
+        (Some(stem), Some(suffix)) if suffix.eq_ignore_ascii_case(SUFFIX) => stem,
+        _ => app_id,
+    }
+}
+
+/// Whether a window's `actual` app id answers a `requested` one, ignoring
+/// ASCII case. A dotted request matches the full id, with or without a
+/// trailing `.desktop` on either side (`org.gnome.Calculator` matches
+/// `org.gnome.Calculator.desktop`). It never falls back to its last segment,
+/// so `com.example.Calculator` does not match `org.gnome.Calculator`. A
+/// request without a dot also matches the last segment of a reverse-DNS id
+/// (`Calculator` matches `org.gnome.Calculator.desktop`).
+pub(crate) fn app_id_matches(actual: &str, requested: &str) -> bool {
+    let (actual, requested) = (actual.trim(), requested.trim());
+    if requested.is_empty() || actual.is_empty() {
+        return false;
+    }
+    if actual.eq_ignore_ascii_case(requested) {
+        return true;
+    }
+    if requested.contains('.') {
+        let stem = strip_desktop_suffix(requested);
+        return !stem.is_empty() && strip_desktop_suffix(actual).eq_ignore_ascii_case(stem);
+    }
+    app_id_leaf(actual).eq_ignore_ascii_case(requested)
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]

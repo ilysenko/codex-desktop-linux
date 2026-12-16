@@ -8,6 +8,7 @@
 
 use crate::abs_pointer::{CaptureFit, CapturePlacement};
 use crate::command_runner;
+use crate::remote_desktop::LogicalMonitor;
 use crate::terminal::enrich_terminal_windows;
 use crate::windowing::registry::BackendProbe;
 use crate::windowing::types::{WindowBounds, WindowInfo};
@@ -20,9 +21,11 @@ use std::process::Command as StdCommand;
 use tokio::process::Command;
 
 pub const UMBRIEL_BACKEND: &str = "umbriel";
+pub(crate) const UMBRIEL_WINDOW_SCREENSHOT_SOURCE: &str = "umbriel-grim-toplevel";
 
 const WINDOWS_ARGS: &[&str] = &["windows", "--json"];
 const OUTPUTS_ARGS: &[&str] = &["outputs", "--json"];
+const GRIM_TOPLEVEL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Hex digits of an Umbriel window id kept for `window_id`: 13 digits are 52
 /// bits, so the number stays within `MAX_WINDOW_ID` (2^53-1).
@@ -107,21 +110,7 @@ async fn list_windows_for(capture: CaptureKnowledge) -> Result<Vec<WindowInfo>> 
 }
 
 pub async fn activate_window(window_id: u64) -> Result<()> {
-    let cached = FULL_IDS
-        .lock()
-        .ok()
-        .and_then(|cache| cache.as_ref().and_then(|ids| ids.get(&window_id).cloned()));
-    let full_id = match cached {
-        Some(full_id) => full_id,
-        None => {
-            list_windows().await?;
-            FULL_IDS
-                .lock()
-                .ok()
-                .and_then(|cache| cache.as_ref().and_then(|ids| ids.get(&window_id).cloned()))
-                .ok_or_else(|| anyhow!("Umbriel has no window with window_id {window_id}"))?
-        }
-    };
+    let full_id = resolve_full_id(window_id).await?;
     let output = umbriel_output_async(&["msg", "window-focus", &full_id])
         .await
         .with_context(|| format!("failed to run umbriel msg window-focus {full_id}"))?;
@@ -133,6 +122,116 @@ pub async fn activate_window(window_id: u64) -> Result<()> {
             command_detail(&output)
         );
     }
+}
+
+/// PNG captured directly from one Umbriel window through `grim -T`.
+pub struct WindowCapture {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Captures a window through `grim -T <id>` (`ext_foreign_toplevel_list_v1` +
+/// `ext_foreign_toplevel_image_capture_source_manager_v1` +
+/// `ext_image_copy_capture_manager_v1`). Works for visible, occluded, and
+/// hidden-workspace windows without raising or changing focus.
+pub async fn capture_window(window: &WindowInfo) -> Result<WindowCapture> {
+    let full_id = resolve_full_id(window.window_id).await?;
+    if full_id.is_empty() || !full_id.chars().all(|c| c.is_ascii_hexdigit()) {
+        bail!(
+            "Umbriel window_id {} has an unexpected identifier {full_id:?}",
+            window.window_id
+        );
+    }
+    let mut command = Command::new("grim");
+    command.args(grim_toplevel_args(&full_id));
+    let output = command_runner::output_with_limit(
+        command,
+        "capture an Umbriel window with grim -T",
+        GRIM_TOPLEVEL_TIMEOUT,
+        crate::screenshot::MAX_SCREENSHOT_SOURCE_BYTES as usize,
+    )
+    .await
+    .context("grim is required for direct Umbriel window capture")?;
+    if !output.status.success() {
+        bail!(
+            "grim -T {full_id} failed for window_id {}: {}",
+            window.window_id,
+            command_detail(&output)
+        );
+    }
+    let (width, height) = crate::screenshot::png_dimensions(&output.stdout)
+        .context("grim -T did not return a usable PNG image")?;
+    Ok(WindowCapture {
+        png: output.stdout,
+        width,
+        height,
+    })
+}
+
+fn grim_toplevel_args(full_id: &str) -> [&str; 5] {
+    ["-t", "png", "-T", full_id, "-"]
+}
+
+/// Whether the running Umbriel session currently has more than one enabled output.
+pub(crate) fn has_multiple_enabled_outputs() -> bool {
+    if cfg!(test) || !is_umbriel_session() {
+        return false;
+    }
+    umbriel_output(OUTPUTS_ARGS)
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| parse_enabled_outputs(&output.stdout))
+        .is_some_and(|outputs| outputs.len() > 1)
+}
+
+async fn resolve_full_id(window_id: u64) -> Result<String> {
+    let cached = FULL_IDS
+        .lock()
+        .ok()
+        .and_then(|cache| cache.as_ref().and_then(|ids| ids.get(&window_id).cloned()));
+    match cached {
+        Some(full_id) => Ok(full_id),
+        None => {
+            list_windows().await?;
+            FULL_IDS
+                .lock()
+                .ok()
+                .and_then(|cache| cache.as_ref().and_then(|ids| ids.get(&window_id).cloned()))
+                .ok_or_else(|| anyhow!("Umbriel has no window with window_id {window_id}"))
+        }
+    }
+}
+
+/// Enabled outputs as `LogicalMonitor`s for monitor-rect mapping.
+pub(crate) async fn monitor_layout() -> Option<Vec<LogicalMonitor>> {
+    if !is_umbriel_session() {
+        return None;
+    }
+    let output = umbriel_output_async(OUTPUTS_ARGS).await.ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_monitor_layout(&output.stdout)
+}
+
+fn parse_monitor_layout(outputs_json: &[u8]) -> Option<Vec<LogicalMonitor>> {
+    let outputs = parse_enabled_outputs(outputs_json)?;
+    let mut monitors: Vec<LogicalMonitor> = outputs
+        .into_iter()
+        .map(|output| {
+            let (width, height) = output.logical_size?;
+            Some(LogicalMonitor {
+                x: output.x,
+                y: output.y,
+                width,
+                height,
+                scale: output.scale,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    monitors.sort_by_key(|monitor| (monitor.x, monitor.y, monitor.width, monitor.height));
+    (!monitors.is_empty()).then_some(monitors)
 }
 
 /// Maps Umbriel's logical layout coordinates to capture pixels: relative to
@@ -173,6 +272,14 @@ impl CaptureLayout {
     }
 }
 
+/// Whether a desktop name string (colon-, semicolon-, or comma-separated)
+/// contains an `umbriel` token.
+pub(crate) fn desktop_names_umbriel(value: &str) -> bool {
+    value
+        .split([':', ';', ','])
+        .any(|token| token.trim().eq_ignore_ascii_case("umbriel"))
+}
+
 /// Whether the server runs in an Umbriel session: the desktop names say so,
 /// or the compositor's socket is there. A session started without
 /// `XDG_CURRENT_DESKTOP` still lists windows through the socket, so the
@@ -185,11 +292,7 @@ pub(crate) fn is_umbriel_session() -> bool {
     ]
     .iter()
     .filter_map(|key| std::env::var(key).ok())
-    .any(|value| {
-        value
-            .split([':', ';', ','])
-            .any(|token| token.trim().eq_ignore_ascii_case("umbriel"))
-    });
+    .any(|value| desktop_names_umbriel(&value));
     named
         || std::env::var_os("UMBRIEL_SOCKET").is_some_and(|path| is_socket(Path::new(&path)))
         || inferred_socket().is_some()
@@ -228,7 +331,9 @@ fn fit_in(outputs: &[EnabledOutput], width: i32, height: i32) -> CaptureFit {
         return CaptureFit::WholeLayout;
     }
     let per_output = i32::try_from(outputs.len()).unwrap_or(i32::MAX);
-    // A capture of every output exists only for outputs that share a scale.
+    // `grim -` scales the whole logical layout uniformly by the greatest output
+    // scale factor, so both uniform-scale and mixed-DPI all-outputs captures
+    // match `union_of(outputs)` directly.
     if let Some(layout_size) =
         CaptureLayout::union_of(outputs).and_then(|layout| layout.pixel_size(outputs))
     {
@@ -376,13 +481,23 @@ impl CaptureLayout {
         covers_every_output.then_some(layout)
     }
 
-    /// The union of outputs that share one scale. Mixed scales have no
-    /// uniform capture space, as on niri and Sway.
+    /// The union of enabled outputs scaled by their greatest scale factor
+    /// (clamped to at least 1.0, matching `grim -`'s default). When all outputs
+    /// share a scale >= 1.0 this equals that scale; on mixed-DPI layouts
+    /// `grim -` defaults to the greatest output scale factor, producing a
+    /// uniform linear mapping of the logical layout.
     fn union_of(outputs: &[EnabledOutput]) -> Option<Self> {
-        let scale = outputs.first()?.scale;
-        if scale <= 0.0 || outputs.iter().any(|output| output.scale != scale) {
+        if outputs.is_empty()
+            || outputs
+                .iter()
+                .any(|output| !output.scale.is_finite() || output.scale <= 0.0)
+        {
             return None;
         }
+        let scale = outputs
+            .iter()
+            .map(|output| output.scale.max(1.0))
+            .fold(1.0, f64::max);
         Some(Self {
             origin_x: outputs.iter().map(|output| output.x).min()?,
             origin_y: outputs.iter().map(|output| output.y).min()?,
@@ -469,9 +584,22 @@ fn parse_window_id(id: &str) -> Result<u64> {
         .with_context(|| format!("failed to parse Umbriel window id {id:?}"))
 }
 
-/// Workspaces are named `<output>:<index>`, for example `eDP-2:4`.
+/// Workspaces are named `<output>:<index>` (e.g. `eDP-2:4`), `ws-<index>`
+/// (e.g. `ws-3` on Umbriel 1.1+), or `<output>:ws-<index>` (e.g. `eDP-1:ws-3`).
 fn parse_workspace_index(workspace: &str) -> Option<i32> {
-    workspace.rsplit(':').next()?.trim().parse().ok()
+    let suffix = workspace
+        .trim()
+        .rsplit(':')
+        .next()
+        .unwrap_or(workspace.trim())
+        .trim();
+    suffix
+        .strip_prefix("ws-")
+        .or_else(|| suffix.strip_prefix("WS-"))
+        .unwrap_or(suffix)
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn command_detail(output: &std::process::Output) -> String {
@@ -667,14 +795,17 @@ mod tests {
     }
 
     #[test]
-    fn mixed_scales_place_a_first_output_capture_in_its_own_pixels() {
+    fn mixed_scales_match_grim_max_scale_and_place_first_output_capture() {
         // eDP-1 at scale 1 (1600x1000) above eDP-2 at 1.8: the device maps
         // linearly over the 1600x2000 logical layout.
         let mixed = OUTPUTS.replacen("1.7999999523162842", "1.0", 1);
+        // Portal captures eDP-1 (first by name) at its own scale 1.0.
         assert_eq!(fit(&mixed, 1600, 1000), placed((1600, 2000), (0, 0)));
-        // No stitched capture exists for mixed scales.
+        // `grim -` captures the whole layout at max_scale (1.8) -> 2880x3600.
+        assert_eq!(fit(&mixed, 2880, 3600), CaptureFit::WholeLayout);
+        // An unrecognized size is still refused.
         assert!(matches!(
-            fit(&mixed, 2880, 3600),
+            fit(&mixed, 1920, 1080),
             CaptureFit::Unsupported(_)
         ));
     }
@@ -710,9 +841,89 @@ mod tests {
     }
 
     #[test]
-    fn mixed_output_scales_leave_bounds_out() {
-        let mixed = OUTPUTS.replacen("1.7999999523162842", "1.0", 1);
-        assert!(parse_capture_layout(mixed.as_bytes(), ALL_OUTPUTS).is_none());
+    fn mixed_output_scales_use_greatest_scale_for_all_outputs_capture() {
+        let mixed_outputs = r#"[
+            {"name":"HDMI-A-1","enabled":true,"position":{"x":0,"y":0},
+             "logical_size":{"width":2560,"height":1440},"scale":1.0},
+            {"name":"eDP-1","enabled":true,"position":{"x":2560,"y":0},
+             "logical_size":{"width":2048,"height":1280},"scale":1.25}
+        ]"#;
+        // Before first capture when grim/dms is expected: layout uses max scale (1.25).
+        let layout = parse_capture_layout(mixed_outputs.as_bytes(), ALL_OUTPUTS).unwrap();
+        assert_eq!(
+            layout,
+            CaptureLayout {
+                origin_x: 0,
+                origin_y: 0,
+                scale: 1.25
+            }
+        );
+        // After a grim capture (4608x1440 * 1.25 = 5760x1800): bounds are reported.
+        assert_eq!(
+            parse_capture_layout(mixed_outputs.as_bytes(), after_capture(5760, 1800)),
+            Some(layout)
+        );
+        // After a single-output portal capture (HDMI-A-1 2560x1440): bounds stay omitted.
+        assert!(
+            parse_capture_layout(mixed_outputs.as_bytes(), after_capture(2560, 1440)).is_none()
+        );
+        // Pointer fit matches grim whole-layout and places portal single-output capture.
+        assert_eq!(fit(mixed_outputs, 5760, 1800), CaptureFit::WholeLayout);
+        assert_eq!(fit(mixed_outputs, 2560, 1440), placed((4608, 1440), (0, 0)));
+        assert!(matches!(
+            fit(mixed_outputs, 2560, 1600),
+            CaptureFit::Unsupported(_)
+        ));
+
+        // Windows on both outputs map cleanly into the 5760x1800 capture space.
+        let mixed_windows = r#"[
+            {"active":true,"app_id":"Paseo","focused":true,"h":1376,
+             "id":"67c48d415b1ba3c5a332de5ca4a4c382","minimized":false,"output":"HDMI-A-1",
+             "pid":886967,"title":"Paseo","visible":true,"w":2530,"workspace":"ws-3",
+             "x":15,"xwayland":false,"y":49},
+            {"active":false,"app_id":"kitty","focused":true,"h":1216,
+             "id":"273068706a00c49db6b3e1b16ef7207f","minimized":false,"output":"eDP-1",
+             "pid":123910,"title":"btop","visible":true,"w":2018,"workspace":"ws-11",
+             "x":2575,"xwayland":false,"y":49}
+        ]"#;
+        let (windows, _) = parse_windows(mixed_windows.as_bytes(), Some(layout)).unwrap();
+        let kitty = windows
+            .iter()
+            .find(|w| w.app_id.as_deref() == Some("kitty"))
+            .unwrap();
+        let paseo = windows
+            .iter()
+            .find(|w| w.app_id.as_deref() == Some("Paseo"))
+            .unwrap();
+        assert_eq!(paseo.workspace, Some(3));
+        assert_eq!(kitty.workspace, Some(11));
+        let paseo_bounds = paseo.bounds.as_ref().unwrap();
+        assert_eq!((paseo_bounds.x, paseo_bounds.y), (Some(18), Some(61)));
+        assert_eq!((paseo_bounds.width, paseo_bounds.height), (3164, 1721));
+        let kitty_bounds = kitty.bounds.as_ref().unwrap();
+        assert_eq!((kitty_bounds.x, kitty_bounds.y), (Some(3218), Some(61)));
+        assert_eq!((kitty_bounds.width, kitty_bounds.height), (2524, 1521));
+
+        let monitors = parse_monitor_layout(mixed_outputs.as_bytes()).unwrap();
+        assert_eq!(monitors.len(), 2);
+        assert_eq!(
+            (
+                monitors[0].x,
+                monitors[0].y,
+                monitors[0].width,
+                monitors[0].height
+            ),
+            (0, 0, 2560, 1440)
+        );
+        assert_eq!(
+            (
+                monitors[1].x,
+                monitors[1].y,
+                monitors[1].width,
+                monitors[1].height
+            ),
+            (2560, 0, 2048, 1280)
+        );
     }
 
     #[test]
@@ -804,6 +1015,39 @@ mod tests {
     #[test]
     fn workspace_index_is_the_part_after_the_output_name() {
         assert_eq!(parse_workspace_index("eDP-2:4"), Some(4));
+        assert_eq!(parse_workspace_index("ws-3"), Some(3));
+        assert_eq!(parse_workspace_index("eDP-1:ws-3"), Some(3));
+        assert_eq!(parse_workspace_index("HDMI-A-1:WS-11"), Some(11));
+        assert_eq!(parse_workspace_index("eDP-1:main"), None);
         assert_eq!(parse_workspace_index("scratch"), None);
+    }
+
+    #[test]
+    fn grim_toplevel_args_pins_png_toplevel_stdout_flags() {
+        assert_eq!(
+            grim_toplevel_args("67c48d415b1ba3c5a332de5ca4a4c382"),
+            ["-t", "png", "-T", "67c48d415b1ba3c5a332de5ca4a4c382", "-"]
+        );
+    }
+
+    #[test]
+    fn sub_unit_scales_clamp_union_capture_scale_to_one() {
+        let sub_unit = r#"[
+            {"name":"DP-1","enabled":true,"position":{"x":0,"y":0},
+             "logical_size":{"width":1920,"height":1080},"scale":0.75},
+            {"name":"DP-2","enabled":true,"position":{"x":1920,"y":0},
+             "logical_size":{"width":1920,"height":1080},"scale":0.8}
+        ]"#;
+        let layout = parse_capture_layout(sub_unit.as_bytes(), ALL_OUTPUTS).unwrap();
+        assert_eq!(layout.scale, 1.0);
+        assert_eq!(fit(sub_unit, 3840, 1080), CaptureFit::WholeLayout);
+    }
+
+    #[test]
+    fn desktop_names_umbriel_matches_whole_tokens_only() {
+        assert!(desktop_names_umbriel("umbriel"));
+        assert!(desktop_names_umbriel("Umbriel"));
+        assert!(desktop_names_umbriel("sway:umbriel"));
+        assert!(!desktop_names_umbriel("my-umbriel-fork"));
     }
 }

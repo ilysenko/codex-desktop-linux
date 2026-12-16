@@ -104,6 +104,15 @@ const SUBCOMMANDS: &[Subcommand] = &[
         hidden: false,
     },
     Subcommand {
+        name: crate::niri_clipboard::CLIPBOARD_RESTORE_SUBCOMMAND,
+        arguments: "",
+        required: 0,
+        allowed: 0,
+        summary: "Internal clipboard restore helper for niri screenshots.",
+        details: "Reads a clipboard snapshot and serves it as the Wayland clipboard selection.",
+        hidden: true,
+    },
+    Subcommand {
         name: "abs-test",
         arguments: "X Y",
         required: 2,
@@ -327,7 +336,11 @@ pub(crate) async fn run_from_env() -> Result<()> {
     } else {
         None
     };
-    diagnostics::hydrate_session_bus_env();
+    // The clipboard helper must use the exact Wayland display inherited
+    // from the capture process. It needs no desktop discovery.
+    if subcommand.name != crate::niri_clipboard::CLIPBOARD_RESTORE_SUBCOMMAND {
+        diagnostics::hydrate_session_bus_env();
+    }
 
     match subcommand.name {
         "mcp" => server::serve_mcp(listen).await,
@@ -375,6 +388,17 @@ pub(crate) async fn run_from_env() -> Result<()> {
                     .context("failed to serialize accessibility tree")?
             );
             Ok(())
+        }
+        crate::niri_clipboard::CLIPBOARD_RESTORE_SUBCOMMAND => {
+            match crate::niri_clipboard::run_restore_helper() {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    use std::io::Write as _;
+                    let _ = writeln!(std::io::stdout(), "error: {error:#}");
+                    let _ = std::io::stdout().flush();
+                    Err(error)
+                }
+            }
         }
         "abs-test" => {
             let x: i32 = positionals[0].parse()?;
