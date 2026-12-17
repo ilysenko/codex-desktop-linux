@@ -1044,6 +1044,12 @@ stage_enabled_native_feature_artifacts() {
                     "$update_builder_root/global-dictation-linux/target/release/codex-global-dictation-linux" \
                     "$feature_id helper"
                 ;;
+            skydive)
+                stage_update_builder_native_artifact \
+                    "$APP_DIR/resources/native/codex-skydive-linux" \
+                    "$update_builder_root/skydive-linux/target/release/codex-skydive-linux" \
+                    "$feature_id helper"
+                ;;
             pet-overlay)
                 stage_update_builder_native_artifact \
                     "$APP_DIR/resources/native/codex-pet-kwin" \

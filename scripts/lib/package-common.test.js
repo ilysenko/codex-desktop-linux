@@ -190,6 +190,7 @@ test("update-builder copies staged native feature artifacts without Cargo worksp
     "codex-pet-kwin",
     "codex-read-aloud-linux",
     "codex-record-replay-linux",
+    "codex-skydive-linux",
   ]) {
     assert.match(common, new RegExp(artifact));
   }
