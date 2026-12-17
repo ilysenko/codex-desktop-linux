@@ -94,7 +94,7 @@ function patchExtractedApp(dir) {
     'if(e.data?.type==="codex-linux-app-server-bridge")',
     'this.spawnProcess(arguments[3])',
     'spawnProcess(codexLinuxChild){',
-    /i=codexLinuxChild\?\?\(0,[A-Za-z_$][\w$]*\.spawn\)/,
+    new RegExp(String.raw`\b${ID}=codexLinuxChild\?\?\(0,${ID}\.spawn\)`),
     'this.options.hostConfig.id==="local"',
     'codexLinuxChild=await ',
   ].every((anchor) => anchor instanceof RegExp ? anchor.test(host) : host.split(anchor).length === 2);

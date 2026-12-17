@@ -218,7 +218,10 @@ test("the signed official webview has one patchable project-task timestamp selec
   assert.ok(liveProducer, "live list summary producer is missing");
   const { escapeRegExp } = require("../../scripts/patches/lib/minified-js.js");
   assert.match(producer, new RegExp(
-    String.raw`function ${escapeRegExp(liveProducer[1])}\(([\w$]+),[\w$]+\)\{return\{conversationId:\1\.id,[^{}]{0,110}createdAt:\1\.createdAt,updatedAt:\1\.updatedAt,recencyAt:\1\.recencyAt,`,
+    String.raw`function ${escapeRegExp(liveProducer[1])}\((?<thread>[\w$]+),(?<host>[\w$]+)\)\{` +
+      String.raw`let (?<saved>[\w$]+)=null==\k<thread>\.latestThreadSettings&&"resumed"!==\k<thread>\.resumeState\?\k<thread>\.savedModelSettings:void 0;` +
+      String.raw`return\{conversationId:\k<thread>\.id,forkedFromId:\k<thread>\.forkedFromId,hostId:\k<thread>\.hostId\?\?\k<host>,` +
+      String.raw`createdAt:\k<thread>\.createdAt,updatedAt:\k<thread>\.updatedAt,recencyAt:\k<thread>\.recencyAt,`,
   ));
   assert.match(producer, /function [\w$]+\(([\w$]+),[\w$]+\)\{return\{conversationId:(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+\.[\w$]+)\(\1\.threadId\),hostId:\1\.hostId,createdAt:1e3\*\1\.sourceCreatedAt,/);
   assert.notEqual(applyPatchTwice(signed), signed);

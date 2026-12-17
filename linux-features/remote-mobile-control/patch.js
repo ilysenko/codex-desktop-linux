@@ -77,8 +77,11 @@ const REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER =
 const REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER = "codexLinuxStartupCommandAppServerArgs";
 const REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_HELPER =
   "function codexLinuxStartupCommandAppServerArgs(e,t){if(t==null||process.platform!==`linux`)return e;let n=e.indexOf(`app-server`);return n>=0&&e[n+1]===`proxy`?[...e.slice(0,n),`app-server`,`--analytics-default-enabled`]:e.filter(e=>e!==`--remote-control`)}";
-const REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN =
-  /\.\.\.([A-Za-z_$][\w$]*)\.args,\.\.\.([A-Za-z_$][\w$]*)\.startupCommand\?\.args\?\?\[\]/gu;
+const REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN = new RegExp(
+  String.raw`\((?<startupArgs>${DEVICE_KEY_IDENT})=(?<options>${DEVICE_KEY_IDENT})\.startupCommand\?\.args\?\?\[\]\)=>\(\{` +
+    String.raw`executablePath:(?<launch>${DEVICE_KEY_IDENT})\.executablePath,args:\[\.\.\.\k<launch>\.args,\.\.\.\k<startupArgs>,`,
+  "gu",
+);
 const REMOTE_CONTROL_LINUX_COPY_REPLACEMENTS = [
   ["Keep this Mac awake", "Keep this Linux desktop awake"],
   ["Devices that can control this Mac", "Devices that can control this Linux desktop"],
@@ -373,27 +376,38 @@ function applyLinuxRemoteControlClientRevocationRecoveryPatch(source) {
 }
 
 function applyLinuxRemoteMobileAppServerRemoteControlPatch(source) {
-  return applyLinuxRemoteMobileStartupCommandArgsGuard(
-    applyLinuxRemoteMobileAppServerRemoteControlLaunchPatch(source),
-  );
+  if (hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source)) return source;
+  if (source.includes(REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_MARKER) ||
+      source.includes(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER)) {
+    console.warn(
+      "WARN: Found an incomplete local Desktop app-server remote-control patch - refusing to accept partial state",
+    );
+    return source;
+  }
+  const launched = applyLinuxRemoteMobileAppServerRemoteControlLaunchPatch(source);
+  if (launched === source) return source;
+  const guarded = applyLinuxRemoteMobileStartupCommandArgsGuard(launched);
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(guarded)) {
+    console.warn(
+      "WARN: Could not find the unique current startup-command argument factory - skipping local Desktop app-server remote-control patch",
+    );
+    return source;
+  }
+  return guarded;
 }
 
 function applyLinuxRemoteMobileStartupCommandArgsGuard(source) {
-  if (
-    source.includes(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER) ||
-    !hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source)
-  ) {
-    return source;
-  }
-  const guarded = source.replace(
-    REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN,
-    (_match, launch, options) =>
-      `...${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER}(${launch}.args,${options}.startupCommand),` +
-      `...${options}.startupCommand?.args??[]`,
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlLaunchPatch(source) ||
+      source.includes(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER)) return source;
+  const matches = [...source.matchAll(REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN)];
+  if (matches.length !== 1) return source;
+  const [match] = matches;
+  const { startupArgs, options, launch } = match.groups;
+  const guardedPrefix = match[0].replace(
+    `args:[...${launch}.args,...${startupArgs},`,
+    `args:[...${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER}(${launch}.args,${options}.startupCommand),...${startupArgs},`,
   );
-  if (guarded === source) {
-    return source;
-  }
+  const guarded = source.slice(0, match.index) + guardedPrefix + source.slice(match.index + match[0].length);
   return guarded.replace(
     REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER,
     `${REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER}${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_HELPER}`,
@@ -454,7 +468,7 @@ function applyLinuxRemoteMobileAppServerRemoteControlLaunchPatch(source) {
   return `${REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER}${replaced}`;
 }
 
-function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
+function hasLinuxRemoteMobileLocalAppServerRemoteControlLaunchPatch(source) {
   return (
     source.includes(REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER) &&
     new RegExp(
@@ -464,6 +478,16 @@ function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
       "u",
     ).test(source)
   );
+}
+
+function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlLaunchPatch(source) ||
+      source.split(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_HELPER).length !== 2) return false;
+  const calls = [...source.matchAll(new RegExp(
+    `${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER}\\(${DEVICE_KEY_IDENT}\\.args,${DEVICE_KEY_IDENT}\\.startupCommand\\)`,
+    "gu",
+  ))];
+  return calls.length === 1;
 }
 
 function applyLinuxRemoteMobileAppServerRemoteControlExtractedAppPatch(extractedDir) {

@@ -10,6 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { escapeRegExp, findMatchingBrace } = require("../../scripts/patches/lib/minified-js.js");
 
 require("./gentoo-support.test.js");
 
@@ -348,14 +349,12 @@ function syntheticCurrentLocalAppServerLaunchBundle() {
   return [
     'let O="Codex Desktop",A=["-c","features.code_mode_host=true"],R=[{configKey:"chatgpt_base_url",envVar:"CODEX_APP_SERVER_CHATGPT_BASE_URL"},{configKey:"openai_base_url",envVar:"CODEX_APP_SERVER_OPENAI_BASE_URL"}];',
     'function uB(){let e=R.flatMap(({configKey:e,envVar:t})=>{let r=process.env[t]?.trim();return null==r||""===r?[]:["-c",`${e}=${JSON.stringify(r)}`]});return 0===e.length?[...A,"app-server","--analytics-default-enabled"]:["app-server",...A,...e,"--analytics-default-enabled"]}',
+    'function bc(e,t=[]){let r={executablePath:"codex",args:uB()};return((n=e.startupCommand?.args??[])=>({executablePath:r.executablePath,args:[...r.args,...n,...t.flatMap(e=>["-c",e])]}))()}',
   ].join("");
 }
 
 function syntheticStartupCommandAppServerLaunchBundle() {
-  return [
-    syntheticCurrentLocalAppServerLaunchBundle(),
-    'function bc(e,t=[]){let r={executablePath:"codex",args:uB()};return{executablePath:r.executablePath,args:[...r.args,...e.startupCommand?.args??[],...t.flatMap(e=>["-c",e])]}}',
-  ].join("");
+  return syntheticCurrentLocalAppServerLaunchBundle();
 }
 
 // A local launch module wrapped as it ships in an rspack main-process chunk.
@@ -1704,16 +1703,17 @@ test("Linux startup config check never runs app-server with --remote-control", (
   assert.equal(applyLinuxRemoteMobileAppServerRemoteControlPatch(patched), patched);
 });
 
-test("Linux startup config guard upgrades a bundle patched before the guard existed", () => {
+test("Linux startup config guard rejects a launch-only partial patch", () => {
   const source = syntheticStartupCommandAppServerLaunchBundle();
   const launchOnly = applyLinuxRemoteMobileAppServerRemoteControlPatch(source).replace(
     /codexLinuxStartupCommandAppServerArgs\(([\w$]+)\.args,([\w$]+)\.startupCommand\),/gu,
     "$1.args,",
   ).replace(/function codexLinuxStartupCommandAppServerArgs\(e,t\)\{.*?\}(?=function |let )/u, "");
-  const upgraded = applyLinuxRemoteMobileAppServerRemoteControlPatch(launchOnly);
+  const result = captureWarns(() => applyLinuxRemoteMobileAppServerRemoteControlPatch(launchOnly));
 
-  assert.match(upgraded, /\.\.\.codexLinuxStartupCommandAppServerArgs\(r\.args,e\.startupCommand\)/);
-  assert.equal(upgraded.match(/function codexLinuxStartupCommandAppServerArgs/gu).length, 1);
+  assert.equal(result.value, launchOnly);
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /incomplete local Desktop app-server remote-control patch/u);
 });
 
 test("Linux remote mobile app-server launch rejects an incomplete local patch marker", () => {
@@ -3805,14 +3805,31 @@ test(
     // subclass with its nonce pattern and module-level validators.
     // The base getAddon (native addon + schema) is replaced and never runs.
     const injectedStart = patched.indexOf("const codexLinuxRemoteControlPath=");
-    const baseStart = patched.indexOf("class ", patched.indexOf("function codexLinuxRemoteControlDeviceKeyClient(", injectedStart));
-    const baseEnd = patched.indexOf("class ", baseStart + 1);
-    const providerStart = patched.indexOf(`class ${provider} extends `, baseEnd);
-    assert.ok(injectedStart >= 0 && baseStart > injectedStart && providerStart > baseEnd);
-    const nonceStart = patched.lastIndexOf("}let ", providerStart) + 1;
-    assert.match(patched.slice(nonceStart, providerStart), /^let [\w$]+=\/[^/]+\/u;$/u);
-    const slice = patched.slice(injectedStart, baseEnd) +
-      patched.slice(nonceStart, patched.indexOf("class ", providerStart + 1));
+    const clientStart = patched.indexOf("function codexLinuxRemoteControlDeviceKeyClient(", injectedStart);
+    const providerStart = patched.indexOf(`class ${provider} extends `, clientStart);
+    assert.ok(injectedStart >= 0 && clientStart > injectedStart && providerStart > clientStart);
+    const providerOpen = patched.indexOf("{", providerStart);
+    const providerEnd = findMatchingBrace(patched, providerOpen);
+    assert.notEqual(providerEnd, -1);
+    const providerHeader = patched.slice(providerStart, providerOpen);
+    const inheritance = providerHeader.match(/^class [\w$]+ extends ([\w$]+)\.([\w$]+)$/u);
+    assert.notEqual(inheritance, null);
+    const providerSource = patched.slice(providerStart, providerEnd + 1);
+    const validatorNames = providerSource.match(/if\(([\w$]+)\([^)]*\.nonce\)[\s\S]*?return ([\w$]+)\([^)]*Sha256Base64url\)/u);
+    assert.notEqual(validatorNames, null);
+    const validatorsStart = providerEnd + 1;
+    const nextClass = patched.indexOf("class ", validatorsStart);
+    const validators = patched.slice(validatorsStart, nextClass);
+    assert.match(validators, new RegExp(`^function ${escapeRegExp(validatorNames[1])}\\(`, "u"));
+    assert.match(validators, new RegExp(`function ${escapeRegExp(validatorNames[2])}\\(`, "u"));
+    const regexBinding = validators.match(/if\(!([\w$]+)\.test\(/u);
+    assert.notEqual(regexBinding, null);
+    const regexStart = patched.lastIndexOf(`let ${regexBinding[1]}=`, injectedStart);
+    const regexEnd = patched.indexOf(";", regexStart) + 1;
+    assert.ok(regexStart >= 0 && regexEnd > regexStart && regexEnd <= injectedStart);
+    const slice = patched.slice(regexStart, regexEnd) +
+      patched.slice(injectedStart, providerStart) +
+      patched.slice(providerStart, nextClass);
 
     const configHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-remote-mobile-signed-key-"));
     try {
@@ -3826,6 +3843,13 @@ test(
         setTimeout,
         __filename: path.join(configHome, owner.name),
       };
+      const BaseProvider = class {
+        createDeviceKey(protectionClass) { return this.getAddon().createDeviceKey(protectionClass ?? "hardware_only"); }
+        deleteDeviceKey(keyId) { return this.getAddon().deleteDeviceKey(keyId); }
+        getDeviceKeyPublic(keyId) { return this.getAddon().getDeviceKeyPublic(keyId); }
+        signBytes(keyId, bytes) { return this.getAddon().signDeviceKey(keyId, bytes); }
+      };
+      context[inheritance[1]] = { [inheritance[2]]: BaseProvider };
       vm.runInNewContext(
         `${slice};module.exports=codexLinuxRemoteControlDeviceKeyClient(${provider});`,
         context,
@@ -3891,7 +3915,7 @@ test(
     assert.equal(applyLinuxRemoteMobileAppServerRemoteControlPatch(patched), patched);
     new vm.Script(patched, { filename: hostFile });
     assert.equal(hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(patched), true);
-    assert.equal(patched.match(/codexLinuxStartupCommandAppServerArgs\([\w$]+\.args,[\w$]+\.startupCommand\)/gu).length, 2);
+    assert.equal(patched.match(/codexLinuxStartupCommandAppServerArgs\([\w$]+\.args,[\w$]+\.startupCommand\)/gu).length, 1);
     assert.ok(patched.startsWith("function codexLinuxRemoteMobileLocalAppServerArgs(e,t){"));
     assert.match(patched.slice(0, 2000), /\}function codexLinuxStartupCommandAppServerArgs\(e,t\)\{/u);
   },
