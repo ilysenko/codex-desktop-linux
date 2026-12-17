@@ -1204,7 +1204,8 @@ function patchCompositorDragLifecycle(source) {
   if (
     !completionNeedle.includes(completionBoundary) ||
     !completionNeedle.includes("this.persistWindowBounds(") ||
-    !completionNeedle.includes("this.reclampWindowToVisibleDisplay({shouldPersist:!0})")
+    !(completionNeedle.includes("this.reclampWindowToVisibleDisplay({shouldPersist:!0})") ||
+      completionNeedle.includes("this.reclampWindowToVisibleDisplay()"))
   ) {
     console.warn("WARN: Could not identify current avatar overlay drag completion shape - skipping compositor transport hook");
     return patched;
@@ -1784,7 +1785,10 @@ function applyPetOverlayGestureRendererPatch(source) {
   const { match, body } = finals[0], { event, released, gesture, ref } = match.groups;
   const service = one(new RegExp(`(?<api>${member})\\.avatarOverlay\\?\\.setQuickChatStashed\\(null\\)`, "gu"), "gesture service").groups.api;
   const layout = one(new RegExp(`let\\{isGlobalRealtimeVoicePresentation:${ident},isVisible:${ident},layout:${ident},[^{};]+\\}=(?<message>${ident});`, "gu"), "gesture layout");
-  const start = one(new RegExp(`(?<![\\w$.])${escapeRendererRegExp(ref)}\\.current=\\{beganOnQuickChatBar:`, "gu"), "gesture start");
+  const start = one(new RegExp(`(?<![\\w$.])${escapeRendererRegExp(ref)}\\.current=\\{`, "gu"), "gesture start");
+  if (!source.slice(start.index, start.index + 500).includes("beganOnQuickChatBar:")) {
+    throw Error("Pet overlay gesture start was not found uniquely");
+  }
   // Drag calls are fire-and-forget service calls wrapped by one imported helper,
   // emitted either as an indirect `(0,eD.r)(…)` or a direct `eF.r(…)` call.
   const dispatch = one(new RegExp(`(?<call>(?:\\(0,${ident}(?:\\.${ident})*\\)|(?<![\\w$.])${ident}(?:\\.${ident})+)\\(${ident}(?:\\??\\.${ident})*\\?\\.avatarOverlay\\?\\.)startDrag\\(\\{`, "gu"), "gesture dispatch");
@@ -1803,7 +1807,7 @@ function applyPetOverlayGestureRendererPatch(source) {
   const edits = [
     { index: match.index, length: body.length, text: finalizer },
     { index: layout.index, length: layout[0].length, text: `${layout[0]}codexPetOverlayNativeDrag=${layout.groups.message}.layout?.codexPetOverlayNativeDrag===!0;` },
-    { index: start.index, length: start[0].length, text: `${ref}.current={codexPetOverlayGestureId:codexPetOverlayNativeDrag?crypto.randomUUID():null,beganOnQuickChatBar:` },
+    { index: start.index, length: start[0].length, text: `${ref}.current={codexPetOverlayGestureId:codexPetOverlayNativeDrag?crypto.randomUUID():null,` },
     { index: dispatch.index, length: dispatch[0].length, text: `${dispatch[0]}codexPetOverlayGestureId:${ref}.current.codexPetOverlayGestureId,` },
   ].sort((left, right) => right.index - left.index);
   if (edits.some((edit, index) => index > 0 && edit.index + edit.length > edits[index - 1].index)) {

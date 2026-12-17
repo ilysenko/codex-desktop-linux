@@ -10,9 +10,9 @@ const marker = "/*preferred-editor-file-links*/";
 const I = "[$\\w]+";
 const anchor = new RegExp(
   String.raw`:!(${I})\|\|(${I})\|\|(${I})\?!\3\|\|${I}\.${I}\((${I})\)&&\1\?((?:${I}\.openWorkspaceFile|${I}))` +
-    String.raw`\(\{[^()]*?modifiedClick:\3,openInSidePanel:\1,onOpenTargetResolved:${I}\}\):` +
+    String.raw`\(\{[^]{0,1200}?modifiedClick:\3,openInSidePanel:\1,onOpenTargetResolved:${I}\}\):` +
     String.raw`\(async ${I}=>\{let\{primaryTarget:${I}\}=[^]{0,1200}?modifiedClick:!0,openInSidePanel:!1,[^]{0,400}?\}\)\(${I}\):\5` +
-    String.raw`\(\{(scope:${I},activatePresentationAnnotationOnboarding:!0,artifactNavigationTarget:${I},path:\4,line:${I},column:${I},cwd:${I},hostConfig:${I},hostId:${I},endLine:${I},isPreview:${I},openInSidePanel:\1,onOpenTargetResolved:${I})\}\)`,
+    String.raw`\(\{([^{}]{0,500}?activatePresentationAnnotationOnboarding:!0,artifactNavigationTarget:${I},[^{}]{0,500}?hostConfig:${I},[^{}]{0,500}?openInSidePanel:\1,onOpenTargetResolved:${I})\}\)`,
   "g",
 );
 const sourcePath = /(?:\.(?:rs|py|pyi|js|jsx|ts|tsx|mjs|cjs|c|h|cc|cpp|hpp|go|java|kt|swift|rb|php|lua|sh|bash|fish|zsh|nix|toml|json|jsonc|ya?ml|xml|ini|conf|cfg|md|mdx|txt|log|lock|sql|css|scss|sass|less|vue|svelte|cmake|proto|graphql|gql)|(?:^|\/)(?:Dockerfile|Containerfile|Makefile|Justfile|README|LICENSE|\.gitignore|\.env))$/i;

@@ -50,7 +50,9 @@ const CODEX_MICRO_GATE_CONTRACTS = [
     gateCount: 1,
     routeCount: 0,
     anchor: (source) =>
-      source.includes('case"codex-micro":return')
+      (source.includes('case"codex-micro":return')
+        || (source.includes('case"codex-micro":')
+          && source.includes('"codex-micro":"codexLocal"')))
       && source.includes('"codex-micro":'),
   },
 ];

@@ -378,12 +378,14 @@ function quickChatContract(source, modules) {
     `if\\(!${scope}\\.get\\((${MEMBER}),\\{name:"chatgpt\\.quick-chat"\\}\\)\\.isCapable\\)return;`,
     "Quick Chat capability")[1];
   const constructor = uniqueMatch(factory.source,
-    `\\(function\\((${IDENT}),\\{conversationId:${IDENT}=${MEMBER}\\(\\),contextSourceThread:${IDENT}=null,` +
-      `projectId:${IDENT}=null,projectName:${IDENT}=null,preservePreviousSession:${IDENT}=!1,pageOwnerKey:${IDENT},previewSession:${IDENT}\\}=\\{\\}\\)\\{`,
+    `\\(function\\((${IDENT}),\\{(?:conversationId:${IDENT}=${MEMBER}\\(\\),contextSourceThread:${IDENT}=null,)?` +
+      `projectId:${IDENT}(?:=null)?,projectName:${IDENT}(?:=null)?,preservePreviousSession:${IDENT}(?:=!1)?,pageOwnerKey:${IDENT},previewSession:${IDENT}\\}(?:=\\{\\})?\\)\\{`,
     "Quick Chat session constructor");
   const constructorStart = factory.start + constructor.index + constructor[0].indexOf("function");
   const create = functionAt(source, constructorStart);
-  if (!source.slice(create.end).startsWith(`)(${factoryHeader[2]},{contextSourceThread:`)) {
+  const constructorCall = source.slice(create.end);
+  if (!constructorCall.startsWith(`)(${factoryHeader[2]},{contextSourceThread:`) &&
+      !constructorCall.startsWith(`)(${factoryHeader[2]},{projectId:`)) {
     throw new Error("Quick Chat session constructor call drifted");
   }
   // The constructor reads the previous session atom, then writes the new

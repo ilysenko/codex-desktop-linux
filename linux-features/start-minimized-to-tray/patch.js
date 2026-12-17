@@ -24,7 +24,7 @@ const ID = "[A-Za-z_$][\\w$]*";
 const REQUEST_TYPE = "codex-linux-start-minimized-to-tray-request";
 const RESPONSE_TYPE = "codex-linux-start-minimized-to-tray-response";
 const ROUTE_MARKER = "/*codex-linux-start-minimized-to-tray-route*/";
-const VIEW_HANDLER_FIELDS = ["globalState;", "chunkedMessageSender;", "appServerConnectionRegistry;"];
+const VIEW_HANDLER_FIELDS = ["globalState;", "appServerConnectionRegistry;"];
 const HANDLE_MESSAGE = new RegExp(`async handleMessage\\((${ID}),(${ID})\\)\\{`, "g");
 
 // Answers one settings request for the two owned preference keys.
@@ -58,8 +58,8 @@ function codexLinuxStartMinimizedRoute(request, globalState, respond) {
   }
 }
 
-function routeSource(webContents, message) {
-  return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:codexLinuxStartMinimizedRoute(${message},this.globalState,codexLinuxStartMinimizedResponse=>this.chunkedMessageSender.sendInlineMessageForView(${webContents},codexLinuxStartMinimizedResponse));break;`;
+function routeSource(webContents, message, sender) {
+  return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:codexLinuxStartMinimizedRoute(${message},this.globalState,codexLinuxStartMinimizedResponse=>this.${sender}.sendInlineMessageForView(${webContents},codexLinuxStartMinimizedResponse));break;`;
 }
 
 // The view-message switch belongs to exactly one handler class: the one
@@ -71,11 +71,17 @@ const CLASS_OPEN = new RegExp(`class ${ID}(?: extends ${ID}(?:\\.${ID})*)?\\{`, 
 function viewHandlerClasses(source) {
   return [...source.matchAll(CLASS_OPEN)]
     .map((match) => match.index + match[0].length - 1)
-    .filter((open) => {
+    .map((open) => {
       const fields = source.slice(open, open + 1000).split(/[(=]/, 1)[0];
-      return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field));
+      const sender = fields.includes("chunkedMessageSender;") ||
+          source.slice(open, open + 5000).includes("this.chunkedMessageSender.sendInlineMessageForView(")
+        ? "chunkedMessageSender"
+        : fields.includes("windowManager;") ? "windowManager" : null;
+      return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field)) && sender != null
+        ? { open, sender } : null;
     })
-    .map((open) => ({ open, end: findMatchingBrace(source, open) }));
+    .filter(Boolean)
+    .map(({ open, sender }) => ({ open, sender, end: findMatchingBrace(source, open) }));
 }
 
 // The dispatcher is the first switch on the message type in the owner's
@@ -102,13 +108,13 @@ function viewMessageSwitch(source) {
   if (switchClose === -1 || switchClose > close) return null;
   const cases = source.slice(switchOpen, switchClose);
   if (!['case"show-settings":', 'case"view-focused":', 'case"ready":'].every((needle) => cases.includes(needle))) return null;
-  return { insertAt: switchOpen + 1, switchClose, webContents, message };
+  return { insertAt: switchOpen + 1, switchClose, webContents, message, sender: owner.sender };
 }
 
 function viewMessageRoutePlan(source) {
   const dispatcher = viewMessageSwitch(source);
   if (!dispatcher) return null;
-  const route = routeSource(dispatcher.webContents, dispatcher.message);
+  const route = routeSource(dispatcher.webContents, dispatcher.message, dispatcher.sender);
   const routeCount = source.split(ROUTE_MARKER).length - 1;
   if (routeCount === 1) {
     const index = source.indexOf(route);
@@ -120,7 +126,8 @@ function viewMessageRoutePlan(source) {
   // patched source; the contract is unchanged by those edits.
   return (patched) => {
     const current = viewMessageSwitch(patched);
-    if (!current || current.message !== dispatcher.message || current.webContents !== dispatcher.webContents) {
+    if (!current || current.message !== dispatcher.message || current.webContents !== dispatcher.webContents ||
+        current.sender !== dispatcher.sender) {
       throw Error("Start minimized to tray view-message switch changed while patching");
     }
     return patched.slice(0, current.insertAt) + route + patched.slice(current.insertAt);
@@ -179,7 +186,7 @@ function unique(source, pattern) {
 function trayReadyContract(source, fromIndex) {
   const matches = [...source.slice(fromIndex).matchAll(new RegExp(`canHideLastWindowToTray:(${ID}),isRemoteHostedPIPEnabled:`, "g"))]
     .filter((match) => unique(source, new RegExp(`function ${escapeRegExp(match[1])}\\(\\)\\{return ${ID}&&${ID}\\?\\.isReady\\(\\)===!0\\}`, "g")));
-  return matches.length === 1 ? matches[0] : null;
+  return matches.length > 0 && new Set(matches.map((match) => match[1])).size === 1 ? matches[0] : null;
 }
 
 // The renderer mode handler; its upstream background deferral must replay
@@ -213,7 +220,7 @@ const traySetupSource = (enabled, setup) =>
 // screen and revealed later unless this is a background launch, and that
 // reveal is the interactive-launch callback.
 function startupContracts(source) {
-  const state = unique(source, new RegExp(`let ${ID}=${ID}\\.${ID}\\(\\),(${ID})=await ${ID}\\.${ID}\\(\\{moduleDir:__dirname\\}\\),`, "g"));
+  const state = unique(source, new RegExp(`let ${ID}=${ID}(?:\\.${ID})?\\(\\),(${ID})=await ${ID}(?:\\.${ID})?\\(\\{moduleDir:__dirname\\}\\),`, "g"));
   const startup = unique(source, new RegExp(`shouldShowPrimaryWindow:\\(\\)=>!\\(?(${ID})\\.isBackgroundLaunch`, "g"));
   const windowCreation = unique(source, new RegExp(
     `let (${ID})=${ID}\\.deepLinks\\.isWakeOnlyLaunch\\(\\)&&!${ID}\\?null:await (${ID})\\.ensureWindow\\(\\{background:!0,startupScreen:!0,restoreLastRoute:${ID}\\("startup"\\)\\}\\),` +

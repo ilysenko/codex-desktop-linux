@@ -190,7 +190,55 @@ function linuxDeviceKeyProviderSource({ childProcessVar, cryptoVar, fsVar, pathV
   ].join("");
 }
 
+function anonymousDeviceKeyPatchState(source) {
+  const base = new RegExp(
+    String.raw`(?<export>${DEVICE_KEY_IDENT}):class\{resourcesPath;addon=null;constructor\((?<arg>${DEVICE_KEY_IDENT})\)\{this\.resourcesPath=\k<arg>\}` +
+      String.raw`createDeviceKey\((?<create>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.createDeviceKey\(\k<create>\?\?"hardware_only"\)\}` +
+      String.raw`deleteDeviceKey\((?<del>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.deleteDeviceKey\(\k<del>\)\}` +
+      String.raw`getDeviceKeyPublic\((?<pub>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.getDeviceKeyPublic\(\k<pub>\)\}` +
+      String.raw`getOrCreateMacInstallationId\((?<install>${DEVICE_KEY_IDENT}),(?<fallback>${DEVICE_KEY_IDENT})\)\{let ${DEVICE_KEY_IDENT}=this\.getAddon\(\)\.getOrCreateMacInstallationId;[^}]+\}` +
+      String.raw`signBytes\((?<key>${DEVICE_KEY_IDENT}),(?<bytes>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.signDeviceKey\(\k<key>,\k<bytes>\)\}` +
+      String.raw`getAddon\(\)\{return null==this\.addon&&\(this\.addon=${DEVICE_KEY_IDENT}\.parse\((?<loader>${DEVICE_KEY_IDENT}\.${DEVICE_KEY_IDENT})\(this\.resourcesPath\)\)\),this\.addon\}\}`,
+    "gu",
+  );
+  const bases = [...source.matchAll(base)];
+  if (bases.length !== 1) return null;
+  const moduleHeaders = [...source.slice(0, bases[0].index).matchAll(/(?:^|\},)(?<id>\d+)\([\w$]+(?:,[\w$]+){0,2}\)\{/gu)];
+  const moduleId = moduleHeaders.at(-1)?.groups.id;
+  if (moduleId == null || source.split('"Device keys require resourcesPath"').length !== 2 ||
+      source.split('"native","remote-control-device-key.node"').length !== 2) return { kind: "partial" };
+  const binding = new RegExp(`var (?<namespace>${DEVICE_KEY_IDENT})=${DEVICE_KEY_IDENT}\\(${moduleId}\\);`, "gu");
+  const bindings = [...source.matchAll(binding)];
+  if (bindings.length !== 1) return { kind: "partial" };
+  const baseRef = `${bindings[0].groups.namespace}.${bases[0].groups.export}`;
+  const providers = [...source.matchAll(deviceKeyProviderPattern(baseRef, "gu"))];
+  if (providers.length !== 1) return { kind: providers.length > 1 ? "ambiguous" : "partial" };
+  const provider = providers[0];
+  const providerSource = linuxDeviceKeyProviderSource({
+    childProcessVar: "codexLinuxRemoteControlChildProcess",
+    cryptoVar: "codexLinuxRemoteControlCrypto",
+    fsVar: "codexLinuxRemoteControlFs",
+    pathVar: "codexLinuxRemoteControlPath",
+  });
+  const providerSourceCount = source.split(providerSource).length - 1;
+  const providerClass = escapeRegExp(provider.groups.providerClass);
+  const current = [...source.matchAll(new RegExp(
+    `this\\.remoteControlDeviceKeyClient=new ${providerClass}\\((?<args>[\\s\\S]{1,300}?)\\),this\\.executionHostRegistry`, "gu"))];
+  const patched = [...source.matchAll(new RegExp(
+    `this\\.remoteControlDeviceKeyClient=process\\.platform===\`linux\`\\?${DEVICE_KEY_CLIENT_MARKER}\\(${providerClass}\\):new ${providerClass}\\((?<args>[\\s\\S]{1,300}?)\\),this\\.executionHostRegistry`, "gu"))];
+  if (current.length === 1 && patched.length === 0 && providerSourceCount === 0 &&
+      !source.includes(DEVICE_KEY_CLIENT_MARKER) && isStatementStart(source, provider.index)) {
+    return { kind: "current", providerStart: provider.index,
+      providerClass: provider.groups.providerClass, construction: current[0], providerSource };
+  }
+  if (current.length === 0 && patched.length === 1 && providerSourceCount === 1 &&
+      source.indexOf(providerSource) + providerSource.length === provider.index) return { kind: "patched" };
+  return { kind: current.length > 1 || patched.length > 1 || providerSourceCount > 1 ? "ambiguous" : "partial" };
+}
+
 function deviceKeyPatchState(source) {
+  const anonymous = anonymousDeviceKeyPatchState(source);
+  if (anonymous != null) return anonymous;
   const baseMatches = [...source.matchAll(deviceKeyBasePattern("gu"))];
   if (baseMatches.length !== 1) {
     return { kind: baseMatches.length > 1 ? "ambiguous" : "partial" };
@@ -1272,9 +1320,9 @@ function applyLinuxRemoteMobileReasoningSummaryPatch(source) {
   // The turn-start operation receives its options object from the caller
   // that also owns `turnStarts`; the Linux host flag rides along with it.
   const resolverHeader =
-    /async function\(\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),capabilities:/gu;
+    /\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),capabilities:/gu;
   const patchedResolverHeader =
-    /async function\(\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),codexLinuxRemoteMobileHost:(?<mobile>[A-Za-z_$][\w$]*),capabilities:/gu;
+    /\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),codexLinuxRemoteMobileHost:(?<mobile>[A-Za-z_$][\w$]*),capabilities:/gu;
   const caller =
     /(?<prefix>[A-Za-z_$][\w$]*=\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:[A-Za-z_$][\w$]*,)(?=turnStarts:)/gu;
   const patchedCaller =

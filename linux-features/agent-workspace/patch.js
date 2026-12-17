@@ -185,7 +185,7 @@ function agentWorkspaceRequestSource() {
     'catch(e){codexLinuxRespond({responseType:"error",error:e instanceof Error?e.message:String(e)})}}';
 }
 
-const VIEW_HANDLER_FIELDS = ["globalState;", "chunkedMessageSender;", "appServerConnectionRegistry;"];
+const VIEW_HANDLER_FIELDS = ["globalState;", "appServerConnectionRegistry;"];
 const CLASS_OPEN = /class [A-Za-z_$][\w$]*(?: extends [A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)?\{/g;
 
 // The view-message switch is the first switch on the message type in
@@ -198,12 +198,18 @@ const CLASS_OPEN = /class [A-Za-z_$][\w$]*(?: extends [A-Za-z_$][\w$]*(?:\.[A-Za
 function findViewMessageSwitch(source) {
   const owners = [...source.matchAll(CLASS_OPEN)]
     .map((match) => match.index + match[0].length - 1)
-    .filter((open) => {
+    .map((open) => {
       const fields = source.slice(open, open + 1000).split(/[(=]/, 1)[0];
-      return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field));
-    });
+      const sender = fields.includes("chunkedMessageSender;") ||
+          source.slice(open, open + 5000).includes("this.chunkedMessageSender.sendInlineMessageForView(")
+        ? "chunkedMessageSender"
+        : fields.includes("windowManager;") ? "windowManager" : null;
+      return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field)) && sender != null
+        ? { open, sender } : null;
+    })
+    .filter(Boolean);
   if (owners.length !== 1) return null;
-  const [classOpen] = owners;
+  const [{ open: classOpen, sender }] = owners;
   const classClose = findMatchingBrace(source, classOpen);
   if (classClose < 0) return null;
   const methods = [...source.slice(classOpen, classClose).matchAll(HANDLE_MESSAGE)];
@@ -222,12 +228,12 @@ function findViewMessageSwitch(source) {
   if (switchClose < 0 || switchClose > methodClose) return null;
   const cases = source.slice(switchOpen, switchClose);
   if (!['case"show-settings":', 'case"view-focused":', 'case"ready":'].every((needle) => cases.includes(needle))) return null;
-  return { index: switchOpen + 1, switchClose, webContents, message };
+  return { index: switchOpen + 1, switchClose, webContents, message, sender };
 }
 
-function agentWorkspaceRouteSource({ webContents, message }) {
+function agentWorkspaceRouteSource({ webContents, message, sender }) {
   return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:await codexLinuxAgentWorkspaceRequest.call(this,${message},` +
-    `codexLinuxMessage=>this.chunkedMessageSender.sendInlineMessageForView(${webContents},codexLinuxMessage));break;`;
+    `codexLinuxMessage=>this.${sender}.sendInlineMessageForView(${webContents},codexLinuxMessage));break;`;
 }
 
 function applyAgentWorkspaceMainBridgePatch(currentSource) {
@@ -1634,7 +1640,7 @@ function replaceOnce(source, needle, replacement, description) {
 
 // Module-member calls appear either as `(0,m.Xy)(...)` or directly as `m.X(...)`.
 const MEMBER_CALLEE = `(?:\\(0,${IDENT}\\.${IDENT}\\)|${IDENT}\\.${IDENT})`;
-const SECTION_TITLE_FALLBACK = new RegExp(`=(${IDENT})\\[(${IDENT})\\]\\?\\?${MEMBER_CALLEE}\\(\\2\\)`);
+const SECTION_TITLE_FALLBACK = new RegExp(`(?:=|:)(${IDENT})\\[(${IDENT})\\]\\?\\?${MEMBER_CALLEE}\\(\\2\\)`);
 const SETTINGS_TITLE = "Agent Workspaces";
 const SETTINGS_DESCRIPTION = "Title for Agent Workspaces settings section";
 

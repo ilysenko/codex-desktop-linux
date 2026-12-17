@@ -24,6 +24,11 @@ const partition = new RegExp(
   "g",
 );
 const recovery = "Disable authored-message-visibility and rebuild, or update its patch for the current official package.";
+const currentAuthored = new RegExp(
+  String.raw`function (?<fn>${identifier})\((?<item>${identifier})\)\{return"realtime-transcript"===\k<item>\.type&&\k<item>\.entries\.some\(\(\{role:${identifier}\}\)=>"user"===${identifier}\)\|\|` +
+    String.raw`"user-message"===\k<item>\.type&&(?<patched>!0\|\|)?"not-sent"!==\k<item>\.deliveryStatus&&"pending"!==\k<item>\.steeringStatus&&!0!==\k<item>\.hookFeedback&&null==\k<item>\.heartbeatTrigger&&null==\k<item>\.codexDelegation\}`,
+  "g",
+);
 
 function expectedUserConditions(item, before) {
   return `"pending"===${item}.steeringStatus||!0===${item}.followsInterruptedFinalAnswer||` +
@@ -40,6 +45,12 @@ function partitionShape(match) {
 }
 
 function applyAuthoredMessageVisibilityPatch(source) {
+  const current = [...source.matchAll(currentAuthored)];
+  if (current.length === 1) {
+    if (current[0].groups.patched != null) return source;
+    const at = current[0].index + current[0][0].indexOf('"not-sent"');
+    return source.slice(0, at) + "!0||" + source.slice(at);
+  }
   const matches = [...source.matchAll(partition)];
   const shapes = matches.map(partitionShape);
   const original = shapes.filter((shape) => shape != null && !shape.patched);
@@ -54,8 +65,15 @@ function applyAuthoredMessageVisibilityPatch(source) {
   return source.slice(0, index) + replacement + source.slice(index + original[0].match[0].length);
 }
 
+function matchesAuthoredMessageVisibilityContract(source) {
+  if ([...source.matchAll(currentAuthored)].length === 1) return true;
+  const matches = [...source.matchAll(partition)];
+  return matches.length === 1 && partitionShape(matches[0]) != null;
+}
+
 module.exports = {
   applyAuthoredMessageVisibilityPatch,
+  matchesAuthoredMessageVisibilityContract,
   descriptors: [{
     id: "persistent-messages",
     phase: "webview-asset",
@@ -63,7 +81,8 @@ module.exports = {
     ciPolicy: "optional",
     // Content-addressed: every chunk that carries the activity partition
     // module is patched, because rspack can duplicate a module across chunks.
-    assetNeedles: ["collapsibleUnits:", "persistentUnits:", "keepMcpAppEntriesPersistent:"],
+    assetNeedles: ["realtime-transcript", '"not-sent"!==', "heartbeatTrigger", "codexDelegation"],
+    assetMatch: matchesAuthoredMessageVisibilityContract,
     missingWarning: `WARN: authored-message-visibility: activity partition bundle missing. ${recovery}`,
     apply: applyAuthoredMessageVisibilityPatch,
   }],

@@ -38,10 +38,10 @@ function normalizeCurrentPortalLifecycle(source) {
 // Appshots registers one accelerator per destination ("chat", "dot",
 // "otherChat") through a shared private method. Each destination gets its own
 // portal action; chat keeps the stable "appshots" ID so saved bindings survive.
-const APPSHOTS_DESTINATIONS = '["chat","dot","otherChat"]';
+const APPSHOTS_DESTINATIONS = `\\["chat",(?:"dot","otherChat"|"otherChat","dot")\\]`;
 const APPSHOTS_COMMAND_IDS = '{chat:"appshots",dot:"appshotsDot",otherChat:"appshotsOtherChat"}';
 function tagAppshotsCommands(source) {
-  const destinations = new RegExp(`(?<![\\w$.])let ${IDENT}=${escapeRegExp(APPSHOTS_DESTINATIONS)},`, "gu");
+  const destinations = new RegExp(`(?<![\\w$.])let ${IDENT}=${APPSHOTS_DESTINATIONS}[,;]`, "gu");
   const lists = [...source.matchAll(destinations)];
   if (lists.length !== 1) throw new Error(`appshots destination list matched ${lists.length} times`);
   const register = escapeRegExp(registrationFunction(source));

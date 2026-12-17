@@ -98,27 +98,28 @@ test("feature registration, duplicate chunk copies and enabled drift enforcement
     const loaded = loadLinuxFeaturePatchDescriptors(options);
     assert.equal(loaded.length,1);
     const file = path.join(assets,"async","366297.f0d89078fe.js");
-    for (const scenario of ["valid","already","missing","drift","duplicated","mixed"]) {
+    const routedFixture = '/*"not-sent"!==;heartbeatTrigger*/' + fixture;
+    for (const scenario of ["valid","already","missing","drift","duplicated","noise"]) {
       fs.rmSync(assets,{recursive:true,force:true}); fs.mkdirSync(assets,{recursive:true});
-      const source = scenario === "already" ? apply(fixture) : scenario === "drift" ? fixture.replace('"not-sent"===p.deliveryStatus','"queued"===p.deliveryStatus') : fixture;
+      const source = scenario === "already" ? apply(routedFixture) : scenario === "drift" ? routedFixture.replace('"not-sent"===p.deliveryStatus','"queued"===p.deliveryStatus') : routedFixture;
       fs.mkdirSync(path.dirname(file),{recursive:true});
       if (scenario !== "missing") fs.writeFileSync(file,source);
-      // rspack can copy one module into several async chunks: patch every copy,
-      // and fail when any needle-matching chunk lacks the complete contract.
+      // The current descriptor resolves one semantic owner, ignores needle-only
+      // noise, and fails closed when the complete owner is duplicated.
       const other = path.join(assets,"async","918273.0a1b2c3d4e.js");
-      if (["duplicated","mixed"].includes(scenario)) {
+      if (["duplicated","noise"].includes(scenario)) {
         fs.mkdirSync(path.dirname(other),{recursive:true});
-        fs.writeFileSync(other,scenario === "mixed" ? "persistentUnits:collapsibleUnits:keepMcpAppEntriesPersistent:" : source);
+        fs.writeFileSync(other,scenario === "noise" ? descriptors[0].assetNeedles.join(";") : source);
       }
       const report = createPatchReport(); report.enabledFeatures=["authored-message-visibility"];
       captureWarnings(() => applyWebviewAssetPatchDescriptors(temp,loaded,{},report));
-      if (["valid","already","duplicated"].includes(scenario)) {
+      if (["valid","already","noise"].includes(scenario)) {
         assert.equal(enabledFeatureFailuresFromReport(report).length,0);
-        assert.equal(fs.readFileSync(file,"utf8"),apply(fixture));
-        if (scenario === "duplicated") assert.equal(fs.readFileSync(other,"utf8"),apply(fixture));
+        assert.equal(fs.readFileSync(file,"utf8"),apply(routedFixture));
+        if (scenario === "noise") assert.equal(fs.readFileSync(other,"utf8"),descriptors[0].assetNeedles.join(";"));
       } else {
         assert.equal(enabledFeatureFailuresFromReport(report).length,1);
-        if (!["missing","mixed"].includes(scenario)) assert.equal(fs.readFileSync(file,"utf8"),source);
+        if (scenario !== "missing") assert.equal(fs.readFileSync(file,"utf8"),source);
       }
     }
   } finally { fs.rmSync(temp,{recursive:true,force:true}); }

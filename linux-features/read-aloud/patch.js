@@ -61,6 +61,8 @@ const ASSISTANT_RENDER_PROPS_TERNARY =
   /(?<![\w$.])([A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\?\{assistantCopyText:[^{}]*?,sourceTurnId:[A-Za-z_$][\w$]*\}:\{([^{}]*)\}/g;
 const ASSISTANT_RENDER_SPREAD_CALL =
   /\(0,([A-Za-z_$][\w$]*)\.jsx\)\(([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?),\{\.\.\.([A-Za-z_$][\w$]*),(?=[^{}]*\bitem:)(?=[^{}]*\bconversationId:)([^{}]*)\}\)/g;
+const ASSISTANT_RENDER_CURRENT_CALL =
+  /\(0,([A-Za-z_$][\w$]*)\.jsx\)\(([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?),\{\.\.\.([A-Za-z_$][\w$]*),assistantCopyText:([A-Za-z_$][\w$]*),item:([A-Za-z_$][\w$]*),readerActivation:([A-Za-z_$][\w$]*)\}\)/g;
 
 function warn(message, patchName) {
   console.warn(`WARN: ${message} - skipping ${patchName}`);
@@ -297,7 +299,26 @@ function inspectAssistantRenderContract(source) {
     candidate.start > ternary.end &&
     candidate.start - ternary.end <= ASSISTANT_RENDER_PROPS_DISTANCE;
   if (!coherent) {
-    return { candidates, ternaries, state: "invalid" };
+    const current = Array.from(source.matchAll(ASSISTANT_RENDER_CURRENT_CALL), (match) => {
+      const [text, jsxVar, component, propsVar, copyVar, itemVar] = match;
+      const context = source.slice(Math.max(0, match.index - 1800), match.index);
+      const semantic = context.includes(`"assistant-message"!==${itemVar}.type`) &&
+        context.includes(`"assistant-message"===${itemVar}.type&&null!=${propsVar}.assistantCopyText`);
+      return {
+        component, end: match.index + text.length, jsxVar, match: text, propsVar,
+        replacement: semantic
+          ? `(0,${jsxVar}.jsxs)(${jsxVar}.Fragment,{children:[${text},${readAloudButtonRowSource(jsxVar, itemVar, copyVar, `${propsVar}.conversationId`, "codexLinuxReadAloudEvent")}]})`
+          : null,
+        start: match.index,
+      };
+    });
+    if (current.length !== 1 || current[0].replacement == null) {
+      return { candidates: [...candidates, ...current], ternaries, state: "invalid" };
+    }
+    const wrapped = source.includes(current[0].replacement);
+    const helperCount = countOccurrences(source, `globalThis.${HELPER_MARKER}?.(`);
+    return { candidates: current, ternaries, state: !wrapped && helperCount === 0
+      ? "unpatched" : wrapped && helperCount === 1 ? "patched" : "invalid" };
   }
 
   const wrapped = source.includes(candidate.replacement);
@@ -368,9 +389,7 @@ function applyAssistantAssetPatch(source) {
 }
 
 function matchesAssistantRuntimeContract(source) {
-  const primaryThreadPartition =
-    source.includes("collapsibleUnits:") && source.includes("persistentUnits:");
-  return primaryThreadPartition && inspectAssistantRenderContract(source).state !== "invalid";
+  return inspectAssistantRenderContract(source).state !== "invalid";
 }
 
 // Settings: the official General settings page wraps its content in a page
@@ -470,7 +489,7 @@ module.exports = {
       phase: "webview-asset",
       order: 20620,
       ciPolicy: "optional",
-      assetNeedles: ["collapsibleUnits:", "persistentUnits:", "assistantCopyText:"],
+      assetNeedles: ["assistantCopyText:", "readerActivation:", "showActionRow:"],
       assetMatch: matchesAssistantRuntimeContract,
       missingDescription: "current primary thread assistant bundle",
       skipDescription: "read aloud assistant runtime patch",

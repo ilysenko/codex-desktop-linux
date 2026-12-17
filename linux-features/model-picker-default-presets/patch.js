@@ -752,7 +752,7 @@ function modelSettingsOptimisticTarget(section) {
   const { selection: name } = selection.groups;
   const route = new RegExp(
     `^,(?<result>${id})=${call}\\((?<store>${id}),(?<target>${id}),${escapeRegExp(name)},` +
-      `\\(\\)=>(?<writer>${id})\\(${escapeRegExp(name)}\\),[^;{}]{1,200}?"immediate":"debounced"\\)`,
+      `\\(\\)=>(?<writer>${id})\\(${escapeRegExp(name)}(?:,[^(){}]{1,100})?\\),[^;{}]{1,200}?"immediate":"debounced"\\)`,
     "u",
   ).exec(source.slice(close + 1));
   if (route == null) return null;

@@ -15,9 +15,12 @@ const APPSHOT_ACCOUNT = new RegExp(
 const APPSHOT_HOST_GATE = new RegExp(
   `(?<prefix>function (?<gate>${IDENT})\\((?<platform>${IDENT})\\)\\{return)` +
     `(?<patched>"linux"===\\k<platform>\\/\\*${APPSHOT_AVAILABILITY_MARKER}\\*\\/\\|\\|)?` +
-    `"macOS"===\\k<platform>\\|\\|"windows"===\\k<platform>\\}` +
-    `${IDENT}\\.d\\(${IDENT},\\{\\},\\{[^{};]{1,100}async function\\(\\{scope:${IDENT},hostId:${IDENT},queryClient:(?<client>${IDENT})\\}\\)` +
-    `\\{let (?<hostPlatform>${IDENT})=[^;]{1,100};if\\(!\\k<gate>\\(\\k<hostPlatform>\\)\\|\\|[^;]+\\)return!1;` +
+    `(?<predicate>[^{};]{0,200}?"macOS"[^{};]{0,120}?"windows"[^{};]{0,120}?)\\}`,
+  "g",
+);
+const APPSHOT_HOST_USE = new RegExp(
+  `async function\\(\\{scope:${IDENT},hostId:${IDENT},queryClient:(?<client>${IDENT})\\}\\)` +
+    `\\{let (?<hostPlatform>${IDENT})=[^;]{1,100};if\\(!(?<gate>${IDENT})\\(\\k<hostPlatform>\\)\\|\\|[^;]+\\)return!1;` +
     `let (?<data>${IDENT})=await \\k<client>\\.ensureQueryData\\([^;]+\\);return \\k<data>\\.requirements\\?\\.allowAppshots!==!1\\}`,
   "g",
 );
@@ -47,10 +50,13 @@ function matchesLinuxAppshotAvailabilityContract(source) {
 function appshotAvailabilityOwner(source) {
   const accounts = [...source.matchAll(APPSHOT_ACCOUNT)];
   const gates = [...source.matchAll(APPSHOT_HOST_GATE)];
-  if (accounts.length !== 1 || gates.length !== 1) return null;
+  const hostUses = [...source.matchAll(APPSHOT_HOST_USE)];
+  if (accounts.length !== 1 || gates.length !== 1 || hostUses.length !== 1) return null;
   const [account] = accounts;
   const [gate] = gates;
-  if (account.groups.gate !== gate.groups.gate || account.index >= gate.index) return null;
+  if (account.groups.gate !== gate.groups.gate || hostUses[0].groups.gate !== gate.groups.gate ||
+      account.index >= gate.index || gate.index >= hostUses[0].index ||
+      (gate.groups.patched == null && gate.groups.predicate.includes('"linux"'))) return null;
 
   // Intervening atoms now contain statements and callbacks. They must balance
   // without leaving the factory, where the same minified name could be reused.
