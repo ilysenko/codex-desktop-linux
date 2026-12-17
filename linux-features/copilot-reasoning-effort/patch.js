@@ -116,21 +116,37 @@ function applyCopilotReasoningEffortModelListPatch(source) {
 // --- Composer reasoning effort dropdown --------------------------------------
 
 function analyzeCompiledCopilotReasoningEffortUiContract(source) {
-  const modelExpression =
+  const inlineModelExpression =
     `${JS_IDENT}\\?\\.find\\(\\(\\{model:(?<model>${JS_IDENT})\\}\\)=>\\k<model>\\.model===${JS_IDENT}\\)` +
     `\\?\\.disabledReason!=null`;
   // The composer reads the auth method once (`nA=nu?.authMethod`) and the
   // effort gate compares it directly (`t_="copilot"===nA||...`).
   const cleanMatches = findAllMatches(source, new RegExp(
     `(?<disabled>${JS_IDENT})="copilot"===(?<auth>${JS_IDENT})\\|\\|` +
-      `(?<modelExpression>${modelExpression})`,
-  )).filter((match) => new RegExp(
-    `(?:[,;]|let )${escapeRegExp(match.groups.auth)}=${JS_IDENT}\\?\\.authMethod[,;]`,
+      `(?<modelExpression>${inlineModelExpression})`,
+  ));
+  // Current builds lift the selected-model lookup into its own binding before
+  // the Copilot gate.  Bind that value back to the same model list and selected
+  // model instead of relying on the minified variable names.
+  const selectedModelMatches = findAllMatches(source, new RegExp(
+    `(?<disabled>${JS_IDENT})="copilot"===(?<auth>${JS_IDENT})\\|\\|` +
+      `(?<modelExpression>(?<selected>${JS_IDENT})\\?\\.disabledReason!=null)`,
+  )).filter((match) => {
+    const before = source.slice(Math.max(0, match.index - 10_000), match.index);
+    const selection = new RegExp(
+      `(?:[,;]|let )${escapeRegExp(match.groups.selected)}=${JS_IDENT}\\?\\.find\\(` +
+        `\\(\\{model:(?<item>${JS_IDENT})\\}\\)=>\\k<item>\\.model===${JS_IDENT}\\)[,;]`,
+      "g",
+    );
+    return findAllMatches(before, selection).length === 1;
+  });
+  const ownedCleanMatches = [...cleanMatches, ...selectedModelMatches].filter((match) => new RegExp(
+    `(?:[,;]|let )${escapeRegExp(match.groups.auth)}=${JS_IDENT}\\??\\.authMethod[,;]`,
   ).test(source.slice(Math.max(0, match.index - 10_000), match.index)));
   const patchedMatches = findAllMatches(source, new RegExp(
-    `(?<disabled>${JS_IDENT})=/\\*${COMPILED_UI_MARKER}\\*/(?<modelExpression>${modelExpression})`,
+    `(?<disabled>${JS_IDENT})=/\\*${COMPILED_UI_MARKER}\\*/(?<modelExpression>(?:${inlineModelExpression}|${JS_IDENT}\\?\\.disabledReason!=null))`,
   ));
-  const combinedMatches = [...cleanMatches, ...patchedMatches];
+  const combinedMatches = [...ownedCleanMatches, ...patchedMatches];
   if (combinedMatches.length !== 1) {
     return {
       state: "invalid",
@@ -158,7 +174,7 @@ function analyzeCompiledCopilotReasoningEffortUiContract(source) {
   }
 
   return {
-    state: cleanMatches.length === 1 ? "pristine" : "patched",
+    state: ownedCleanMatches.length === 1 ? "pristine" : "patched",
     combinedMatch,
   };
 }

@@ -16,11 +16,19 @@ const MAIN_RESOURCE = 'require(require("node:path").join(process.resourcesPath,"
 const UTILITY_RESOURCE = 'require(require("node:path").join(process.resourcesPath,"..",".codex-linux","features","app-server-main-process","bridge-utility.js"))';
 const HOST_MARKER = "codexLinuxChild";
 const HOST_SPAWN = new RegExp(
-  String.raw`spawnProcess\(\)\{let e=this\.options\.spawnCommand\?\?this\.options\.executablePath,t=(?<path>${ID})\.K\.resolve\(e,\{env:this\.options\.env\}\)\?\?e,r=this\.options\.spawnArgs\?\?this\.options\.args,i=\(0,(?<spawn>${ID})\.spawn\)\(t,r,\{stdio:\["pipe","pipe","pipe"\],env:this\.options\.env,cwd:this\.options\.cwd\}\)`,
+  String.raw`spawnProcess\(\)\{let e=this\.options\.spawnCommand\?\?this\.options\.executablePath,t=(?<path>${ID})\.K\.resolve\(e,\{env:this\.options\.env\}\)\?\?e,r=this\.options\.spawnArgs\?\?this\.options\.args,(?<child>${ID})=\(0,(?<spawn>${ID})\.spawn\)\(t,r,\{stdio:\["pipe","pipe","pipe"\],env:this\.options\.env,cwd:this\.options\.cwd\}\)`,
+  "g",
+);
+const HOST_SPAWN_CURRENT = new RegExp(
+  String.raw`spawnProcess\(\)\{let\{executablePath:(?<executable>${ID}),args:(?<args>${ID}),env:(?<env>${ID}),cwd:(?<cwd>${ID})\}=this\.options,(?<resolved>${ID})=(?<path>${ID})\.K\.resolve\(\k<executable>,\{env:\k<env>\}\)\?\?\k<executable>,(?<child>${ID})=\(0,(?<spawn>${ID})\.spawn\)\(\k<resolved>,\k<args>,\{stdio:\["pipe","pipe","pipe"\],env:\k<env>,cwd:\k<cwd>\}\)`,
   "g",
 );
 const HOST_CONNECT = new RegExp(
   String.raw`let (?<extra>${ID})="local"===this\.options\.hostConfig\.kind&&null==(?<launch>${ID})\.spawnCommand&&null==this\.options\.startupCommand\?await this\.options\.getAppServerArgs\?\.\(\k<launch>\.executablePath\):void 0;return this\.kind="stdio",new (?<stdio>${ID})\(\{\.\.\.\k<launch>,args:\[\.\.\.\k<launch>\.args,\.\.\.\k<extra>\?\?\[\]\]\},this\.ioStatsTracker,(?<onClose>${ID})\)`,
+  "g",
+);
+const HOST_CONNECT_CURRENT = new RegExp(
+  String.raw`let (?<extra>${ID})="local"===this\.options\.hostConfig\.kind&&null==this\.options\.startupCommand\?await this\.options\.getAppServerArgs\?\.\((?<launch>${ID})\.executablePath\):void 0;return this\.kind="stdio",new (?<stdio>${ID})\(\{\.\.\.\k<launch>,args:\[\.\.\.\k<launch>\.args,\.\.\.\k<extra>\?\?\[\]\]\},this\.ioStatsTracker,(?<onClose>${ID})\)`,
   "g",
 );
 
@@ -46,12 +54,12 @@ function patchHost(source) {
   // The host ID is also used by telemetry; only the sites we rewrite must be unique.
   if (!source.includes('this.options.hostConfig.id') || anchors.some((anchor) => source.split(anchor).length !== 2) ||
       /\bcodexLinux(?:Options|Child|Executable)\b/.test(source)) return null;
-  const spawnMatches = [...source.matchAll(HOST_SPAWN)];
-  const connectMatches = [...source.matchAll(HOST_CONNECT)];
+  const spawnMatches = [...source.matchAll(HOST_SPAWN), ...source.matchAll(HOST_SPAWN_CURRENT)];
+  const connectMatches = [...source.matchAll(HOST_CONNECT), ...source.matchAll(HOST_CONNECT_CURRENT)];
   if (spawnMatches.length !== 1 || connectMatches.length !== 1) return null;
   const spawnMatch = spawnMatches[0];
   const connectMatch = connectMatches[0];
-  const { path: pathModule, spawn: spawnModule } = spawnMatch.groups;
+  const { path: pathModule, spawn: spawnModule, child } = spawnMatch.groups;
   const { extra, launch, stdio, onClose } = connectMatch.groups;
   let result = source;
   result = result.replace(anchors[0], `${anchors[0]}if(e.data?.type==="codex-linux-app-server-bridge"){${UTILITY_RESOURCE}.accept(e);return}`);
@@ -61,7 +69,7 @@ function patchHost(source) {
     spawnMatch[0],
     spawnMatch[0]
       .replace('spawnProcess(){', 'spawnProcess(codexLinuxChild){')
-      .replace(`i=(0,${spawnModule}.spawn)`, `i=codexLinuxChild??(0,${spawnModule}.spawn)`),
+      .replace(`${child}=(0,${spawnModule}.spawn)`, `${child}=codexLinuxChild??(0,${spawnModule}.spawn)`),
   );
   const args = `{...${launch},args:[...${launch}.args,...${extra}??[]]}`;
   const connect = connectMatch[0].replace(`return this.kind="stdio",new ${stdio}(${args},this.ioStatsTracker,${onClose})`,
@@ -86,7 +94,7 @@ function patchExtractedApp(dir) {
     'if(e.data?.type==="codex-linux-app-server-bridge")',
     'this.spawnProcess(arguments[3])',
     'spawnProcess(codexLinuxChild){',
-    /i=codexLinuxChild\?\?\(0,[A-Za-z_$][\w$]*\.spawn\)/,
+    new RegExp(String.raw`\b${ID}=codexLinuxChild\?\?\(0,${ID}\.spawn\)`),
     'this.options.hostConfig.id==="local"',
     'codexLinuxChild=await ',
   ].every((anchor) => anchor instanceof RegExp ? anchor.test(host) : host.split(anchor).length === 2);

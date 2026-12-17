@@ -181,11 +181,14 @@ test("content-addressed selection patches every chunk copy and reports needle-on
       fs.mkdirSync(assets, { recursive: true });
       const apply = () => warnings(() => patchAssetFiles(root, null, descriptor.apply, "missing",
         findWebviewAssetsContaining(root, descriptor.assetNeedles)));
-      fs.writeFileSync(path.join(assets, "298814.3fa7f076e4.js"), sources[index]);
+      const routedSource = descriptor.assetNeedles.every((needle) => sources[index].includes(needle))
+        ? sources[index]
+        : `/*${descriptor.assetNeedles.join(";")}*/${sources[index]}`;
+      fs.writeFileSync(path.join(assets, "298814.3fa7f076e4.js"), routedSource);
       assert.equal(apply().value.changed, 1, descriptor.id);
       assert.deepEqual(apply(), { value: { matched: 1, changed: 0, changedAssets: [] }, messages: [] }, descriptor.id);
       // rspack can duplicate one module into several async chunks.
-      fs.writeFileSync(path.join(assets, "899308.3f1db3f4cb.js"), sources[index]);
+      fs.writeFileSync(path.join(assets, "899308.3f1db3f4cb.js"), routedSource);
       assert.deepEqual(apply().value.changedAssets, ["async/899308.3f1db3f4cb.js"], descriptor.id);
       fs.writeFileSync(path.join(assets, "100.0000000000.js"), descriptor.assetNeedles.join(";"));
       const drift = apply();

@@ -1394,7 +1394,7 @@ test("assistant runtime descriptor targets the current assistant render chunk by
   assert.ok(descriptor);
   assert.equal(descriptor.pattern, undefined);
   assert.equal(descriptor.assetPattern, undefined);
-  assert.deepEqual(descriptor.assetNeedles, ["collapsibleUnits:", "persistentUnits:", "assistantCopyText:"]);
+  assert.deepEqual(descriptor.assetNeedles, ["assistantCopyText:", "readerActivation:", "showActionRow:"]);
   assert.equal(descriptor.assetMatch(assistantRenderFixture({ jsxVar: "Q" }).source), true);
   assert.equal(descriptor.assetMatch(assistantRenderFixture({ component: "Vb" }).source), true);
   assert.equal(descriptor.assetMatch("const unrelated=true"), false);

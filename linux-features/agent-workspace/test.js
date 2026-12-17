@@ -586,7 +586,10 @@ test("main bridge route is the first case of the view-message switch with chunk-
   const head = "async handleMessage(e,t){switch(t.type){";
   for (const drift of [
     syntheticMainBundle().replace('case"show-settings":', 'case"other":'),
-    syntheticMainBundle().replace("chunkedMessageSender;", ""),
+    syntheticMainBundle()
+      .replace("chunkedMessageSender;", "")
+      .replace("windowManager;", "")
+      .replace("this.chunkedMessageSender.sendInlineMessageForView(e,t)", "this.otherSender.send(e,t)"),
     syntheticMainBundle().replace("appServerConnectionRegistry;", ""),
     syntheticMainBundle().replace(head, "async handleMessage(e,t){switch(t.kind){"),
     syntheticMainBundle().replace(head, "async handleMessage(e,t){switch(e.mode){}switch(t.type){"),

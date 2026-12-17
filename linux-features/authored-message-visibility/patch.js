@@ -24,6 +24,46 @@ const partition = new RegExp(
   "g",
 );
 const recovery = "Disable authored-message-visibility and rebuild, or update its patch for the current official package.";
+const currentAuthored = new RegExp(
+  String.raw`function (?<fn>${identifier})\((?<item>${identifier})\)\{return"realtime-transcript"===\k<item>\.type&&\k<item>\.entries\.some\(\(\{role:${identifier}\}\)=>"user"===${identifier}\)\|\|` +
+    String.raw`"user-message"===\k<item>\.type&&(?<patched>!0\|\|)?"not-sent"!==\k<item>\.deliveryStatus&&"pending"!==\k<item>\.steeringStatus&&!0!==\k<item>\.hookFeedback&&null==\k<item>\.heartbeatTrigger&&null==\k<item>\.codexDelegation\}`,
+  "g",
+);
+
+// The current activity-row architecture assigns authored messages their own
+// non-work roles before it builds collapsible disclosures: ordinary user
+// messages are bubbles, while assistant commentary and final answers retain
+// their authored roles. In that architecture the upstream bundle already
+// provides this feature's behavior, so recognize the complete relationship as
+// already applied instead of rewriting an unrelated legacy partition loop.
+const upstreamUserRole = new RegExp(
+  String.raw`function (?<userRole>${identifier})\((?<item>${identifier}),(?<after>${identifier})=!1\)\{return` +
+    String.raw`"not-sent"===\k<item>\.deliveryStatus\|\|"pending"===\k<item>\.steeringStatus\|\|` +
+    String.raw`!\k<after>&&\(\k<item>\.isToolOutput\|\|null!=\k<item>\.codexDelegation\)\|\|` +
+    String.raw`null!=\k<item>\.questionReplies\?"keep":"bubble"\}`,
+  "g",
+);
+const upstreamRolePresentation = new RegExp(
+  String.raw`function ${identifier}\((?<item>${identifier}),(?<role>${identifier}),(?<pending>${identifier})=!1\)\{return ` +
+    String.raw`${call}\(\k<item>\)\?\{kind:"subagents"\}:"keep"===\k<role>&&"user-message"===\k<item>\.type&&${identifier}\(\k<item>\)\?\{kind:"input"\}:` +
+    String.raw`"work"===\k<role>&&\k<pending>\?\{kind:"pending-answer"\}:"commentary"===\k<role>&&"assistant-message"===\k<item>\.type\?` +
+    String.raw`\{kind:"commentary",streaming:!\k<item>\.completed\}:\{kind:\k<role>\}\}`,
+  "g",
+);
+
+function matchesUpstreamOwnedActivityContract(source) {
+  const userRoles = [...source.matchAll(upstreamUserRole)];
+  const presentations = [...source.matchAll(upstreamRolePresentation)];
+  if (userRoles.length !== 1 || presentations.length !== 1) return false;
+  const { userRole } = userRoles[0].groups;
+  const classifiers = [...source.matchAll(new RegExp(
+    String.raw`function ${identifier}\((?<item>${identifier})\)\{return ${call}\(\k<item>\)\?"keep":` +
+      String.raw`"assistant-message"===\k<item>\.type\?${call}\(\k<item>\):` +
+      String.raw`"user-message"===\k<item>\.type\?${userRole}\(\k<item>\):void 0\}`,
+    "g",
+  ))];
+  return classifiers.length === 1;
+}
 
 function expectedUserConditions(item, before) {
   return `"pending"===${item}.steeringStatus||!0===${item}.followsInterruptedFinalAnswer||` +
@@ -40,6 +80,13 @@ function partitionShape(match) {
 }
 
 function applyAuthoredMessageVisibilityPatch(source) {
+  if (matchesUpstreamOwnedActivityContract(source)) return source;
+  const current = [...source.matchAll(currentAuthored)];
+  if (current.length === 1) {
+    if (current[0].groups.patched != null) return source;
+    const at = current[0].index + current[0][0].indexOf('"not-sent"');
+    return source.slice(0, at) + "!0||" + source.slice(at);
+  }
   const matches = [...source.matchAll(partition)];
   const shapes = matches.map(partitionShape);
   const original = shapes.filter((shape) => shape != null && !shape.patched);
@@ -54,16 +101,24 @@ function applyAuthoredMessageVisibilityPatch(source) {
   return source.slice(0, index) + replacement + source.slice(index + original[0].match[0].length);
 }
 
+function matchesAuthoredMessageVisibilityContract(source) {
+  if (matchesUpstreamOwnedActivityContract(source)) return true;
+  if ([...source.matchAll(currentAuthored)].length === 1) return true;
+  const matches = [...source.matchAll(partition)];
+  return matches.length === 1 && partitionShape(matches[0]) != null;
+}
+
 module.exports = {
   applyAuthoredMessageVisibilityPatch,
+  matchesAuthoredMessageVisibilityContract,
   descriptors: [{
     id: "persistent-messages",
     phase: "webview-asset",
     order: 20_740,
     ciPolicy: "optional",
-    // Content-addressed: every chunk that carries the activity partition
-    // module is patched, because rspack can duplicate a module across chunks.
-    assetNeedles: ["collapsibleUnits:", "persistentUnits:", "keepMcpAppEntriesPersistent:"],
+    // Content-addressed: validate every chunk carrying the current activity
+    // role module because rspack legitimately duplicates it across chunks.
+    assetNeedles: ['?"keep":"bubble"', 'kind:"pending-answer"', 'kind:"commentary",streaming:'],
     missingWarning: `WARN: authored-message-visibility: activity partition bundle missing. ${recovery}`,
     apply: applyAuthoredMessageVisibilityPatch,
   }],

@@ -101,6 +101,8 @@ const REMOTE_CONTROL_CONNECTIONS_SOURCE =
   "function r({remoteControlConnectionsState:e,slingshotEnabled:t}){return t&&(e?.available??!0)&&e?.accessRequired!==!0}";
 const EXPERIMENTAL_FEATURES_SOURCE =
   'v6J2(e,t,n){var s=n("DBCl"),i=n("TjCl"),a=n("b6Vw");function r(e){return"beta"===e.stage&&e.name!==i.j&&"multi_agent"!==e.name&&"plugins"!==e.name&&"plugin"!==e.name&&"remote_control"!==e.name&&!e.name.startsWith("realtime_")&&e.name!==a.c&&e.name!==s.R1o}n.d(t,{R:()=>r})}';
+const DESTRUCTURED_EXPERIMENTAL_FEATURES_SOURCE =
+  'function r({name:e,stage:t}){return"beta"===t&&"multi_agent"!==e&&"plugins"!==e&&"plugin"!==e&&"remote_control"!==e&&!e.startsWith("realtime_")}';
 
 function rspackChunk(id, modules) {
   return `export const __rspack_esm_id=${id};export const __rspack_esm_ids=[${id}];export const __webpack_modules__={${modules}};`;
@@ -179,6 +181,21 @@ test("remote-control UI descriptors find rspack chunks by content", () => {
   assert.equal(has("remote-control-connections-visibility", REMOTE_CONTROL_CONNECTIONS_SOURCE), true);
   assert.equal(has("experimental-features", EXPERIMENTAL_FEATURES_SOURCE), true);
   assert.equal(has("experimental-features", featurePatches[2].apply(EXPERIMENTAL_FEATURES_SOURCE, {})), true);
+});
+
+test("destructured experimental-feature filter keeps its name binding and realtime exclusion", () => {
+  const patch = featurePatches.find((candidate) => candidate.id === "experimental-features");
+  const patched = patch.apply(DESTRUCTURED_EXPERIMENTAL_FEATURES_SOURCE, {});
+  assert.notEqual(patched, DESTRUCTURED_EXPERIMENTAL_FEATURES_SOURCE);
+  assert.doesNotMatch(patched, /remote_control/u);
+  assert.match(patched, /"plugin"!==e&&!e\.startsWith\("realtime_"\)/u);
+  assert.doesNotThrow(() => new Function(patched));
+  const visible = new Function(`${patched};return r`)();
+  assert.equal(visible({ stage: "beta", name: "remote_control" }), true);
+  assert.equal(visible({ stage: "beta", name: "realtime_voice" }), false);
+  assert.equal(visible({ stage: "beta", name: "other" }), true);
+  assert.equal(visible({ stage: "alpha", name: "remote_control" }), false);
+  assert.equal(patch.apply(patched, {}), patched);
 });
 
 test("remote-control visibility edits only its unique destructured owner", () => {

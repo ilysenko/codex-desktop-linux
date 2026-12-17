@@ -12,6 +12,21 @@ const marker = (id) => `/*community-reasoning-visibility-${id}*/`;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const enabled = "codexLinuxReasoningVisibilityEnabled()";
 const enabledPattern = escape(enabled);
+const currentGroupingMarker = "/*community-reasoning-visibility-current-grouping*/";
+const currentGrouping = new RegExp(
+  String.raw`"reasoning"===(?<item>${ident})\.type(?<patched>&&!${enabledPattern}${escape(currentGroupingMarker)})?\?(?<group>${ident})\?\.push\(\k<item>\):\(\k<group>=void 0,(?<output>${ident})\.push\(\{kind:"item",item:\k<item>\}\)\)`,
+  "g",
+);
+
+function applyCurrentGrouping(source) {
+  const matches = [...source.matchAll(currentGrouping)];
+  if (matches.length !== 1) return null;
+  if (matches[0].groups.patched != null) return source;
+  const { item, group, output } = matches[0].groups;
+  const replacement = `"reasoning"===${item}.type&&!${enabled}${currentGroupingMarker}?${group}?.push(${item}):(${group}=void 0,${output}.push({kind:"item",item:${item}}))`;
+  return withRuntime(source.slice(0, matches[0].index) + replacement +
+    source.slice(matches[0].index + matches[0][0].length));
+}
 
 // Each contract accepts exactly the upstream form or our complete replacement.
 // Markers alone are never evidence of a successfully patched contract.
@@ -53,6 +68,9 @@ const standalone = recipe(
   ["dynamicToolCallRenderer:", 'return null;if((0,', '"standalone");switch('],
   ({ patchedWrap, wrap }) => patchedWrap == null || patchedWrap === wrap,
 );
+const applyStandaloneLegacy = standalone.apply;
+standalone.apply = (source) => applyCurrentGrouping(source) ?? applyStandaloneLegacy(source);
+standalone.assetNeedles = ['kind:"exploration"', '"reasoning"===', 'kind:"item"'];
 
 // The activity partition loop inlines its persistent-unit classifier:
 // `"standalone"===a.kind&&(h.G(a.item.item,u)||(p=a.item.item,f=t<m,
@@ -64,6 +82,9 @@ const persistent = recipe(
   ({ prefix, unit, suffix }) => `${prefix}${enabled}&&"reasoning"===${unit}.item.item.type||${marker("persistent-current")}${suffix}`,
   ["collapsibleUnits:", "persistentUnits:"],
 );
+const applyPersistentLegacy = persistent.apply;
+persistent.apply = (source) => applyCurrentGrouping(source) ?? applyPersistentLegacy(source);
+persistent.assetNeedles = ['kind:"exploration"', '"reasoning"===', 'kind:"item"'];
 
 const upstreamSummary = String.raw`!0===${ident}\.getDefaultFeatureOverride\("concurrent_reasoning_summaries"\)\|\|${ident}\?"detailed":null`;
 const summaries = recipe(

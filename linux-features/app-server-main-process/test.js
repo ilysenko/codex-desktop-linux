@@ -102,6 +102,7 @@ test("keeps non-bridged spawn failures synchronous and rejects bridged connect f
   assert.equal(patchHost(host + host), null);
   assert.match(patched, /bridge-utility\.js/);
   assert.match(patched, /spawnProcess\(codexLinuxChild\)/);
+  assert.match(patched, /i=codexLinuxChild\?\?\(0,n\.spawn\)/);
   assert.doesNotMatch(patched, /async spawnProcess/);
   // The child follows upstream's process-close callback instead of replacing it.
   assert.match(patched, /this\.spawnProcess\(arguments\[3\]\)/);

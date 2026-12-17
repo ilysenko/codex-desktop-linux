@@ -115,6 +115,16 @@ function settingsContract(source) {
   for (const general of generals) {
     for (const match of general.text.matchAll(new RegExp(`\\(0,${jsx}\\.jsx\\)\\((${REF})\\.Header,\\{title:\\(0,${jsx}\\.jsx\\)\\(${REF},\\{id:"settings\\.general\\.groupTitle"`, "g"))) sections.add(match[1]);
   }
+  // React-compiler builds lift the constant General header into a tiny sibling
+  // component.  It is still uniquely owned by the same settings module.
+  if (sections.size === 0) {
+    const liftedHeader = unique(body, new RegExp(
+      `\\(0,${jsx}\\.jsx\\)\\((${REF})\\.Header,\\{[^{}]{0,100}title:\\(0,${jsx}\\.jsx\\)\\(${REF},` +
+        `\\{id:"settings\\.general\\.groupTitle"`,
+      "g",
+    ));
+    if (liftedHeader) sections.add(liftedHeader[1]);
+  }
   if (sections.size !== 1) return null;
   const [section] = sections;
   for (const general of generals) {

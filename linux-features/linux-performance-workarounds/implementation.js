@@ -172,7 +172,7 @@ function sidebarContainers(source) {
     const className = tail.slice(0, props.index + 1);
     if (!className.includes("contain-pane-overscroll") || !className.includes("[contain:layout_paint]") ||
         !className.includes(".threadScroller") || !className.includes(".footerFadeMask") ||
-        !className.includes(".headerFadeMask") || !className.includes(".withoutFooterFade")) continue;
+        !className.includes(".headerFadeMask")) continue;
     const open = anchor.index + props.index + props[0].lastIndexOf("{");
     const close = findMatchingBrace(source, open);
     if (close === -1) continue;

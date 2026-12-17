@@ -79,17 +79,28 @@ function remoteControlConnectionsVisibilityContract(source) {
 
 // The experimental features settings list hides beta features through one
 // filter: `"beta"===e.stage&&...&&"remote_control"!==e.name&&!e.name.startsWith("realtime_")`.
-const EXPERIMENTAL_FEATURES_FILTER =
+const DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER =
+  /(function [A-Za-z_$][\w$]*\(\{name:([A-Za-z_$][\w$]*),stage:([A-Za-z_$][\w$]*)\}\)\{return"beta"===\3&&[^;{}]*?"plugin"!==\2)&&"remote_control"!==\2(&&!\2\.startsWith\("realtime_"\))/g;
+const PATCHED_DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER =
+  /function [A-Za-z_$][\w$]*\(\{name:([A-Za-z_$][\w$]*),stage:([A-Za-z_$][\w$]*)\}\)\{return"beta"===\2&&[^;{}]*?"plugin"!==\1&&!\1\.startsWith\("realtime_"\)/g;
+const OBJECT_EXPERIMENTAL_FEATURES_FILTER =
   /("beta"===([A-Za-z_$][\w$]*)\.stage&&[^;{}]*?"plugin"!==\2\.name)&&"remote_control"!==\2\.name(&&!\2\.name\.startsWith\("realtime_"\))/g;
-const PATCHED_EXPERIMENTAL_FEATURES_FILTER =
+const PATCHED_OBJECT_EXPERIMENTAL_FEATURES_FILTER =
   /"beta"===([A-Za-z_$][\w$]*)\.stage&&[^;{}]*?"plugin"!==\1\.name&&!\1\.name\.startsWith\("realtime_"\)/g;
 
 function applyExperimentalFeaturesPatch(source) {
-  const filters = [...source.matchAll(EXPERIMENTAL_FEATURES_FILTER)];
+  const contracts = [
+    [DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER, PATCHED_DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER, "$1$4"],
+    [OBJECT_EXPERIMENTAL_FEATURES_FILTER, PATCHED_OBJECT_EXPERIMENTAL_FEATURES_FILTER, "$1$3"],
+  ];
+  const filters = contracts.flatMap(([current, , replacement]) =>
+    [...source.matchAll(current)].map((match) => ({ current, match, replacement })),
+  );
   if (filters.length === 1) {
-    return source.replace(EXPERIMENTAL_FEATURES_FILTER, "$1$3");
+    return source.replace(filters[0].current, filters[0].replacement);
   }
-  if (filters.length === 0 && [...source.matchAll(PATCHED_EXPERIMENTAL_FEATURES_FILTER)].length === 1 &&
+  const patched = contracts.flatMap(([, complete]) => [...source.matchAll(complete)]);
+  if (filters.length === 0 && patched.length === 1 &&
       !source.includes('"remote_control"!==')) {
     return source;
   }

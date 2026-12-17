@@ -77,8 +77,11 @@ const REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER =
 const REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER = "codexLinuxStartupCommandAppServerArgs";
 const REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_HELPER =
   "function codexLinuxStartupCommandAppServerArgs(e,t){if(t==null||process.platform!==`linux`)return e;let n=e.indexOf(`app-server`);return n>=0&&e[n+1]===`proxy`?[...e.slice(0,n),`app-server`,`--analytics-default-enabled`]:e.filter(e=>e!==`--remote-control`)}";
-const REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN =
-  /\.\.\.([A-Za-z_$][\w$]*)\.args,\.\.\.([A-Za-z_$][\w$]*)\.startupCommand\?\.args\?\?\[\]/gu;
+const REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN = new RegExp(
+  String.raw`\((?<startupArgs>${DEVICE_KEY_IDENT})=(?<options>${DEVICE_KEY_IDENT})\.startupCommand\?\.args\?\?\[\]\)=>\(\{` +
+    String.raw`executablePath:(?<launch>${DEVICE_KEY_IDENT})\.executablePath,args:\[\.\.\.\k<launch>\.args,\.\.\.\k<startupArgs>,`,
+  "gu",
+);
 const REMOTE_CONTROL_LINUX_COPY_REPLACEMENTS = [
   ["Keep this Mac awake", "Keep this Linux desktop awake"],
   ["Devices that can control this Mac", "Devices that can control this Linux desktop"],
@@ -190,7 +193,55 @@ function linuxDeviceKeyProviderSource({ childProcessVar, cryptoVar, fsVar, pathV
   ].join("");
 }
 
+function anonymousDeviceKeyPatchState(source) {
+  const base = new RegExp(
+    String.raw`(?<export>${DEVICE_KEY_IDENT}):class\{resourcesPath;addon=null;constructor\((?<arg>${DEVICE_KEY_IDENT})\)\{this\.resourcesPath=\k<arg>\}` +
+      String.raw`createDeviceKey\((?<create>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.createDeviceKey\(\k<create>\?\?"hardware_only"\)\}` +
+      String.raw`deleteDeviceKey\((?<del>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.deleteDeviceKey\(\k<del>\)\}` +
+      String.raw`getDeviceKeyPublic\((?<pub>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.getDeviceKeyPublic\(\k<pub>\)\}` +
+      String.raw`getOrCreateMacInstallationId\((?<install>${DEVICE_KEY_IDENT}),(?<fallback>${DEVICE_KEY_IDENT})\)\{let ${DEVICE_KEY_IDENT}=this\.getAddon\(\)\.getOrCreateMacInstallationId;[^}]+\}` +
+      String.raw`signBytes\((?<key>${DEVICE_KEY_IDENT}),(?<bytes>${DEVICE_KEY_IDENT})\)\{return this\.getAddon\(\)\.signDeviceKey\(\k<key>,\k<bytes>\)\}` +
+      String.raw`getAddon\(\)\{return null==this\.addon&&\(this\.addon=${DEVICE_KEY_IDENT}\.parse\((?<loader>${DEVICE_KEY_IDENT}\.${DEVICE_KEY_IDENT})\(this\.resourcesPath\)\)\),this\.addon\}\}`,
+    "gu",
+  );
+  const bases = [...source.matchAll(base)];
+  if (bases.length !== 1) return null;
+  const moduleHeaders = [...source.slice(0, bases[0].index).matchAll(/(?:^|\},)(?<id>\d+)\([\w$]+(?:,[\w$]+){0,2}\)\{/gu)];
+  const moduleId = moduleHeaders.at(-1)?.groups.id;
+  if (moduleId == null || source.split('"Device keys require resourcesPath"').length !== 2 ||
+      source.split('"native","remote-control-device-key.node"').length !== 2) return { kind: "partial" };
+  const binding = new RegExp(`var (?<namespace>${DEVICE_KEY_IDENT})=${DEVICE_KEY_IDENT}\\(${moduleId}\\);`, "gu");
+  const bindings = [...source.matchAll(binding)];
+  if (bindings.length !== 1) return { kind: "partial" };
+  const baseRef = `${bindings[0].groups.namespace}.${bases[0].groups.export}`;
+  const providers = [...source.matchAll(deviceKeyProviderPattern(baseRef, "gu"))];
+  if (providers.length !== 1) return { kind: providers.length > 1 ? "ambiguous" : "partial" };
+  const provider = providers[0];
+  const providerSource = linuxDeviceKeyProviderSource({
+    childProcessVar: "codexLinuxRemoteControlChildProcess",
+    cryptoVar: "codexLinuxRemoteControlCrypto",
+    fsVar: "codexLinuxRemoteControlFs",
+    pathVar: "codexLinuxRemoteControlPath",
+  });
+  const providerSourceCount = source.split(providerSource).length - 1;
+  const providerClass = escapeRegExp(provider.groups.providerClass);
+  const current = [...source.matchAll(new RegExp(
+    `this\\.remoteControlDeviceKeyClient=new ${providerClass}\\((?<args>[\\s\\S]{1,300}?)\\),this\\.executionHostRegistry`, "gu"))];
+  const patched = [...source.matchAll(new RegExp(
+    `this\\.remoteControlDeviceKeyClient=process\\.platform===\`linux\`\\?${DEVICE_KEY_CLIENT_MARKER}\\(${providerClass}\\):new ${providerClass}\\((?<args>[\\s\\S]{1,300}?)\\),this\\.executionHostRegistry`, "gu"))];
+  if (current.length === 1 && patched.length === 0 && providerSourceCount === 0 &&
+      !source.includes(DEVICE_KEY_CLIENT_MARKER) && isStatementStart(source, provider.index)) {
+    return { kind: "current", providerStart: provider.index,
+      providerClass: provider.groups.providerClass, construction: current[0], providerSource };
+  }
+  if (current.length === 0 && patched.length === 1 && providerSourceCount === 1 &&
+      source.indexOf(providerSource) + providerSource.length === provider.index) return { kind: "patched" };
+  return { kind: current.length > 1 || patched.length > 1 || providerSourceCount > 1 ? "ambiguous" : "partial" };
+}
+
 function deviceKeyPatchState(source) {
+  const anonymous = anonymousDeviceKeyPatchState(source);
+  if (anonymous != null) return anonymous;
   const baseMatches = [...source.matchAll(deviceKeyBasePattern("gu"))];
   if (baseMatches.length !== 1) {
     return { kind: baseMatches.length > 1 ? "ambiguous" : "partial" };
@@ -325,27 +376,38 @@ function applyLinuxRemoteControlClientRevocationRecoveryPatch(source) {
 }
 
 function applyLinuxRemoteMobileAppServerRemoteControlPatch(source) {
-  return applyLinuxRemoteMobileStartupCommandArgsGuard(
-    applyLinuxRemoteMobileAppServerRemoteControlLaunchPatch(source),
-  );
+  if (hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source)) return source;
+  if (source.includes(REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_MARKER) ||
+      source.includes(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER)) {
+    console.warn(
+      "WARN: Found an incomplete local Desktop app-server remote-control patch - refusing to accept partial state",
+    );
+    return source;
+  }
+  const launched = applyLinuxRemoteMobileAppServerRemoteControlLaunchPatch(source);
+  if (launched === source) return source;
+  const guarded = applyLinuxRemoteMobileStartupCommandArgsGuard(launched);
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(guarded)) {
+    console.warn(
+      "WARN: Could not find the unique current startup-command argument factory - skipping local Desktop app-server remote-control patch",
+    );
+    return source;
+  }
+  return guarded;
 }
 
 function applyLinuxRemoteMobileStartupCommandArgsGuard(source) {
-  if (
-    source.includes(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER) ||
-    !hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source)
-  ) {
-    return source;
-  }
-  const guarded = source.replace(
-    REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN,
-    (_match, launch, options) =>
-      `...${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER}(${launch}.args,${options}.startupCommand),` +
-      `...${options}.startupCommand?.args??[]`,
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlLaunchPatch(source) ||
+      source.includes(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER)) return source;
+  const matches = [...source.matchAll(REMOTE_MOBILE_APP_SERVER_STARTUP_ARGS_PATTERN)];
+  if (matches.length !== 1) return source;
+  const [match] = matches;
+  const { startupArgs, options, launch } = match.groups;
+  const guardedPrefix = match[0].replace(
+    `args:[...${launch}.args,...${startupArgs},`,
+    `args:[...${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER}(${launch}.args,${options}.startupCommand),...${startupArgs},`,
   );
-  if (guarded === source) {
-    return source;
-  }
+  const guarded = source.slice(0, match.index) + guardedPrefix + source.slice(match.index + match[0].length);
   return guarded.replace(
     REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER,
     `${REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER}${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_HELPER}`,
@@ -406,7 +468,7 @@ function applyLinuxRemoteMobileAppServerRemoteControlLaunchPatch(source) {
   return `${REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER}${replaced}`;
 }
 
-function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
+function hasLinuxRemoteMobileLocalAppServerRemoteControlLaunchPatch(source) {
   return (
     source.includes(REMOTE_MOBILE_APP_SERVER_REMOTE_CONTROL_HELPER) &&
     new RegExp(
@@ -416,6 +478,16 @@ function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
       "u",
     ).test(source)
   );
+}
+
+function hasLinuxRemoteMobileLocalAppServerRemoteControlPatch(source) {
+  if (!hasLinuxRemoteMobileLocalAppServerRemoteControlLaunchPatch(source) ||
+      source.split(REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_HELPER).length !== 2) return false;
+  const calls = [...source.matchAll(new RegExp(
+    `${REMOTE_MOBILE_APP_SERVER_STARTUP_GUARD_MARKER}\\(${DEVICE_KEY_IDENT}\\.args,${DEVICE_KEY_IDENT}\\.startupCommand\\)`,
+    "gu",
+  ))];
+  return calls.length === 1;
 }
 
 function applyLinuxRemoteMobileAppServerRemoteControlExtractedAppPatch(extractedDir) {
@@ -1272,9 +1344,9 @@ function applyLinuxRemoteMobileReasoningSummaryPatch(source) {
   // The turn-start operation receives its options object from the caller
   // that also owns `turnStarts`; the Linux host flag rides along with it.
   const resolverHeader =
-    /async function\(\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),capabilities:/gu;
+    /\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),capabilities:/gu;
   const patchedResolverHeader =
-    /async function\(\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),codexLinuxRemoteMobileHost:(?<mobile>[A-Za-z_$][\w$]*),capabilities:/gu;
+    /\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:(?<operation>[A-Za-z_$][\w$]*),codexLinuxRemoteMobileHost:(?<mobile>[A-Za-z_$][\w$]*),capabilities:/gu;
   const caller =
     /(?<prefix>[A-Za-z_$][\w$]*=\{manager:(?<manager>[A-Za-z_$][\w$]*),conversationId:(?<conversation>[A-Za-z_$][\w$]*),operation:[A-Za-z_$][\w$]*,)(?=turnStarts:)/gu;
   const patchedCaller =

@@ -26,7 +26,7 @@ function applyMain(source) {
   const config = unique(source, new RegExp(
     `\\[\\.\\.\\.${MEMBER_CALLEE}\\((${IDENT})\\.globalState,\\1\\.hostConfig\\),` +
       `\\.\\.\\.await \\1\\.secretAuthStorageConfigOverrides,\\.\\.\\.await ` +
-      `(?:${IDENT}\\(\\1\\)|async function\\(\\1\\)\\{(?=[\\s\\S]{0,1200}?plugins\\.codex-app-tools@openai-bundled\\.mcp_servers\\.codex_app\\.enabled=)[\\s\\S]{1,1200}?\\}\\(\\1\\))\\]`, "g"));
+      `(?:${IDENT}\\(\\1\\)|${MEMBER_CALLEE}\\(\\1\\)|async function\\(\\1\\)\\{(?=[\\s\\S]{0,1200}?plugins\\.codex-app-tools@openai-bundled\\.mcp_servers\\.codex_app\\.enabled=)[\\s\\S]{1,1200}?\\}\\(\\1\\))\\]`, "g"));
   if (!service || !config || !source.includes("getAllHostIds")) {
     console.warn("WARN: Account switcher main-process contract drifted - skipping patch");
     return source;
