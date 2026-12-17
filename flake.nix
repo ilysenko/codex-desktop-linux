@@ -11,9 +11,15 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    # Only the Skydive helper uses it: GPUI needs a newer Rust than nixpkgs
+    # has. skydive-linux/flake.nix pins the same revision.
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay/4740c1e9f7ac4f135d7944780e1e891f5605a9cd";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, flake-utils, rust-overlay }:
     flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
       let
         pkgs = import nixpkgs {
@@ -373,6 +379,18 @@
           cargoLock.lockFile = ./global-dictation-linux/Cargo.lock;
           doCheck = false;
         };
+        # Skydive's helper (skydive-linux/nix/package.nix). GPUI needs a
+        # newer Rust than nixpkgs has.
+        skydiveRustToolchain = (rust-overlay.lib.mkRustBin { } pkgs).stable."1.100.0".minimal;
+        skydiveHelper = import ./skydive-linux/nix/package.nix {
+          inherit pkgs;
+          buildRustPackage = (pkgs.makeRustPlatform {
+            cargo = skydiveRustToolchain;
+            rustc = skydiveRustToolchain;
+          }).buildRustPackage.override {
+            importCargoLock = staticCratesImportCargoLock;
+          };
+        };
         petKwinHelper = staticCratesBuildRustPackage {
           pname = "codex-pet-kwin";
           version = "0.1.0";
@@ -561,6 +579,9 @@
               ${lib.optionalString (lib.elem "pet-overlay" effectiveFeatureIds) ''
               export CODEX_PET_KWIN_SOURCE="${petKwinHelper}/bin/codex-pet-kwin"
               ''}
+              ${lib.optionalString (lib.elem "skydive" effectiveFeatureIds) ''
+              export CODEX_SKYDIVE_LINUX_SOURCE="${skydiveHelper}/bin/codex-skydive-linux"
+              ''}
               ${lib.optionalString (lib.elem "mcp-helper-reaper" effectiveFeatureIds) ''
               export CODEX_MCP_HELPER_REAPER_SOURCE="${mcpReaperHelper}/bin/codex-mcp-helper-reaper"
               ''}
@@ -594,6 +615,14 @@
                 "$out/lib/udev/rules.d/70-codex-micro.rules"
               ''}
               mkdir -p "$out/share/applications"
+              ${lib.optionalString (lib.elem "skydive" effectiveFeatureIds) ''
+              # The command to bind to keys, and the desktop file the
+              # portals know Skydive by.
+              mkdir -p "$out/bin"
+              ln -s "${skydiveHelper}/bin/codex-skydive-linux" "$out/bin/codex-skydive-linux"
+              install -Dm0644 -t "$out/share/applications" \
+                "${skydiveHelper}/share/applications/io.github.volandevovan.CodexSkydiveLinux.desktop"
+              ''}
               node "$source_dir/packaging/linux/render-desktop-actions.js" \
                 "$app/.codex-linux/patch-report.json" 0 \
                 < "$source_dir/packaging/linux/codex-desktop.desktop" \
@@ -649,8 +678,10 @@
         # Maximal profiles keep the historical shared-profile feature set.
         # Community profile isolation, account switching and the main-process
         # bridge conflict with shared-app-server-socket; enable them separately.
+        # Skydive brings a GPUI and GStreamer helper that needs a hardware
+        # H.264 encoder; it is selected on its own.
         maximalSharedProfileFeatureIds = lib.filter (
-          featureId: !(lib.elem featureId [ "community-profile-isolation" "account-switcher" "app-server-main-process" ])
+          featureId: !(lib.elem featureId [ "community-profile-isolation" "account-switcher" "app-server-main-process" "skydive" ])
         ) nixLinuxFeatures.supportedFeatureIds;
         maximalDirectoryFeatureIds = lib.filter (
           featureId: featureId != "shallow-repository-watches"
@@ -1165,6 +1196,8 @@
           codex-desktop-computer-use-ui-remote-mobile-control = codexDesktop.override {
             linuxFeatureIds = [ "computer-use-linux" "remote-mobile-control" ];
           };
+          codex-desktop-skydive = codexDesktop.override { linuxFeatureIds = [ "skydive" ]; };
+          codex-skydive-linux = skydiveHelper;
           codex-desktop-maximal-directory-watch = maximalDirectory;
           codex-desktop-maximal-shallow-watch = maximalShallow;
           inherit installer;

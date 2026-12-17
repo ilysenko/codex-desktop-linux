@@ -40,5 +40,16 @@ test("Nix Rust dependencies use the checksum-verified static crates.io endpoint"
   }
 
   assert.equal((flake.match(/staticCratesBuildRustPackage \{/g) ?? []).length, 5);
+  // The Skydive helper builds with a newer toolchain and the same vendoring;
+  // its derivation lives in skydive-linux/nix/package.nix.
+  assert.match(
+    flake,
+    /skydiveHelper = import \.\/skydive-linux\/nix\/package\.nix \{[\s\S]*?\}\)\.buildRustPackage\.override \{\s*importCargoLock = staticCratesImportCargoLock;/,
+  );
+  const skydivePackage = fs.readFileSync(
+    path.resolve(__dirname, "../../skydive-linux/nix/package.nix"),
+    "utf8",
+  );
+  assert.ok(skydivePackage.includes("cargoLock.lockFile = ../Cargo.lock;"));
   assert.doesNotMatch(flake, /pkgs\.rustPlatform\.buildRustPackage \{/);
 });
