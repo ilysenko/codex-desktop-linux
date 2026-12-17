@@ -90,14 +90,14 @@ const PATCHED_OBJECT_EXPERIMENTAL_FEATURES_FILTER =
 
 function applyExperimentalFeaturesPatch(source) {
   const contracts = [
-    [DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER, PATCHED_DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER],
-    [OBJECT_EXPERIMENTAL_FEATURES_FILTER, PATCHED_OBJECT_EXPERIMENTAL_FEATURES_FILTER],
+    [DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER, PATCHED_DESTRUCTURED_EXPERIMENTAL_FEATURES_FILTER, "$1$4"],
+    [OBJECT_EXPERIMENTAL_FEATURES_FILTER, PATCHED_OBJECT_EXPERIMENTAL_FEATURES_FILTER, "$1$3"],
   ];
-  const filters = contracts.flatMap(([current]) =>
-    [...source.matchAll(current)].map((match) => ({ current, match })),
+  const filters = contracts.flatMap(([current, , replacement]) =>
+    [...source.matchAll(current)].map((match) => ({ current, match, replacement })),
   );
   if (filters.length === 1) {
-    return source.replace(filters[0].current, "$1$3");
+    return source.replace(filters[0].current, filters[0].replacement);
   }
   const patched = contracts.flatMap(([, complete]) => [...source.matchAll(complete)]);
   if (filters.length === 0 && patched.length === 1 &&

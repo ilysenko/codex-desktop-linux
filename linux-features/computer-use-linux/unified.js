@@ -242,6 +242,17 @@ function applyCurrentSplitArchitecture(chunk) {
     `${escapeRegExp(builder.groups.builder)}\\(\\{\\.\\.\\.(?<options>${ID}),sharedPlugin:!0` +
       `(?<root>,${ROOT_KEY}:(?<pluginRoot>${ID}))?\\}\\)`, "gu"),
   "current split shared plugin builder");
+  const sharedOwner = enclosingFunction(chunk, sharedCall.index);
+  if (sharedOwner == null) throw drift("current split shared plugin synchronizer owner");
+  const sharedOwnerSource = chunk.slice(sharedOwner.start, sharedOwner.end);
+  const sharedOwnerHeader = sharedOwnerSource.match(new RegExp(
+    `^async function ${ID}\\((?<pluginRoot>${ID}),(?<options>${ID})\\)\\{`, "u"));
+  if (sharedOwnerHeader == null || sharedOwnerHeader.groups.options !== sharedCall.groups.options) {
+    throw drift("current split shared plugin synchronizer parameters");
+  }
+  unique(sharedOwnerSource, new RegExp(
+    `${ID}(?:\\(\\))?\\.join\\(${escapeRegExp(sharedOwnerHeader.groups.pluginRoot)},"\\.mcp\\.json"\\)`, "gu"),
+  "current split shared plugin root ownership");
   const daemonCall = unique(chunk, new RegExp(
     `${ID}\\.${ID}\\(\\{browserBackends:(?<selection>${ID})\\.browserBackends,` +
       `deferTools:\\k<selection>\\.desktopFeatureAvailability\\.deferCuaTools,confirmationPolicyConfig:${ID}\\.confirmationPolicyConfig,` +
@@ -253,7 +264,8 @@ function applyCurrentSplitArchitecture(chunk) {
   if (patched) {
     if (selector.groups.linux != null && selector.groups.modeLinux != null && selectionReturn.groups.selectionRoot != null && builder.groups.root != null &&
         service.groups.patched != null && environment.groups.patched != null && sharedCall.groups.root != null &&
-        daemonCall.groups.root != null && chunk.split(marker).length === 2) return chunk;
+        sharedCall.groups.pluginRoot === sharedOwnerHeader.groups.pluginRoot && daemonCall.groups.root != null &&
+        chunk.split(marker).length === 2) return chunk;
     throw drift("partial current split unified Computer Use patch");
   }
   const g = selector.groups;
@@ -278,7 +290,7 @@ function applyCurrentSplitArchitecture(chunk) {
   const environmentReplacement = `CUA_REPL_ENABLED_SURFACES:${builder.groups.builderSurfaces}.join(","),` +
     `...("linux"===process.platform&&${builder.groups.builderSurfaces}.includes("computer")?{` +
     `CODEX_LINUX_CUA_HOST_SOCKET:process.env.CODEX_LINUX_CUA_HOST_SOCKET,NODE_REPL_JS_BANNER:${banner(ROOT_KEY)}}:{}),`;
-  const sharedReplacement = sharedCall[0].replace(/\}\)$/, `,${ROOT_KEY}:${sharedCall.groups.options}})`);
+  const sharedReplacement = sharedCall[0].replace(/\}\)$/, `,${ROOT_KEY}:${sharedOwnerHeader.groups.pluginRoot}})`);
   const daemonReplacement = daemonCall[0].replace(/\}\)$/, `,${ROOT_KEY}:${daemonCall.groups.selection}.${ROOT_KEY}})`);
   const edits = [
     { index: selector.index, length: selector[0].length, replacement: selectorReplacement },
