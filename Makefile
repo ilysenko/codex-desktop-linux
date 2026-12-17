@@ -68,6 +68,7 @@ build-native-feature-helpers:
 	has() { printf '%s\n' "$$enabled" | grep -Fxq "$$1"; }; \
 	if has computer-use-linux; then cargo build $(CARGO_JOBS_ARG) --release -p codex-computer-use-linux --bin codex-computer-use-linux --bin codex-computer-use-cosmic --bin codex-computer-use-indicator; fi; \
 	if has global-dictation || has wayland-global-shortcuts; then cargo build $(CARGO_JOBS_ARG) --release --manifest-path global-dictation-linux/Cargo.toml --target-dir global-dictation-linux/target; fi; \
+	if has skydive; then cargo build $(CARGO_JOBS_ARG) --release --manifest-path skydive-linux/Cargo.toml --target-dir skydive-linux/target; fi; \
 	if has pet-overlay; then cargo build $(CARGO_JOBS_ARG) --release --manifest-path linux-features/pet-overlay/kwin-helper/Cargo.toml; fi; \
 	if has read-aloud-mcp; then cargo build $(CARGO_JOBS_ARG) --release -p codex-read-aloud-linux; fi; \
 	if has chronicle-skysight || has record-and-replay; then cargo build $(CARGO_JOBS_ARG) --release -p codex-record-replay-linux; fi; \

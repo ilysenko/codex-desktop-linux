@@ -1,0 +1,21 @@
+{
+  "id": "skydive",
+  "name": "Skydive",
+  "description": "Opt-in Skydive for Linux: the assistant sees a shared screen, works the pointer and keyboard, talks and draws on screen.",
+  "defaultEnabled": false,
+  "entrypoints": {
+    "patchDescriptors": "./patch.js",
+    "stageHook": "./stage.sh"
+  },
+  "packageResources": [
+    {
+      "source": "resources/io.github.volandevovan.CodexSkydiveLinux.desktop",
+      "target": "usr/share/applications/io.github.volandevovan.CodexSkydiveLinux.desktop",
+      "mode": "0644",
+      "formats": ["deb", "rpm", "pacman"]
+    }
+  ],
+  "packageHooks": [
+    { "source": "./package.sh", "formats": ["deb", "rpm", "pacman"] }
+  ]
+}
