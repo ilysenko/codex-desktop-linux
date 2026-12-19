@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Skydive
+Comment=Computer use with live screen video and voice
+Exec=@HELPER@ toggle
+Categories=Utility;
+NoDisplay=true

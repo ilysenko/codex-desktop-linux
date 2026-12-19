@@ -1,0 +1,63 @@
+[package]
+name = "codex-skydive-linux"
+version = "0.1.0"
+edition = "2024"
+default-run = "codex-skydive-linux"
+
+[workspace]
+
+[lib]
+name = "skydive"
+path = "src/lib.rs"
+
+[[bin]]
+name = "codex-skydive-linux"
+path = "src/main.rs"
+
+# The desktop test (tests/README.md): the session against a window of the
+# test's on a real desktop. Built with `--features desktop-test`; the
+# package does not ship it.
+[[bin]]
+name = "skydive-desktop-test"
+path = "src/bin/skydive-desktop-test.rs"
+required-features = ["desktop-test"]
+
+[features]
+desktop-test = []
+
+[dependencies]
+anyhow = "1"
+# GPUI brings ashpd with async-io, and the two runtimes exclude each other
+# there. Its futures run on any executor, the core's included.
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "remote_desktop", "screencast", "clipboard", "global_shortcuts"] }
+reis = "0.7"
+calloop = "0.14"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util", "process", "signal"] }
+futures-util = "0.3"
+base64 = "0.22"
+flate2 = "1"
+gstreamer = { version = "0.24", features = ["v1_24"] }
+gstreamer-sdp = { version = "0.24", features = ["v1_24"] }
+gstreamer-webrtc = { version = "0.24", features = ["v1_24"] }
+gstreamer-rtp = { version = "0.24", features = ["v1_24"] }
+gstreamer-video = { version = "0.24", features = ["v1_24"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
+rustix = { version = "1", features = ["event", "fs"] }
+xkbcommon = "0.8"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", default-features = false, features = ["wayland", "x11"] }
+raw-window-handle = "0.6"
+# GPUI's own identity of a display (v5); client event ids (v4).
+uuid = { version = "1", features = ["v4", "v5"] }
+x11rb = { version = "0.13", features = ["shape", "randr"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+
+[patch.crates-io]
+# Recommended by the GPUI README: bounded idle callbacks on Linux, and an EGL
+# error instead of a panic on drivers that report EGL_SUCCESS after a failure.
+calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
+khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
