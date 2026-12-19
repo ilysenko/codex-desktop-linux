@@ -92,6 +92,20 @@ in {
         except that an enabled remote-control service supplies its package.
       '';
     };
+    bundledCliPackage = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = bundledCodexCliPackage;
+      defaultText = lib.literalMD "the CLI bundled in the selected Desktop package";
+      description = ''
+        Read-only. The Codex CLI bundled in the Desktop package this module
+        selects from package, linuxFeatures, computerUseUi and
+        remoteMobileControl. Its bin/codex and bin/codex-code-mode-host link
+        into that payload, so a terminal CLI such as Home Manager's
+        programs.codex.package can follow the same build without a second
+        Desktop derivation. It ignores cliPackage and remoteControl.package.
+      '';
+    };
     computerUseUi.enable = lib.mkEnableOption "the computer-use-linux feature";
     remoteMobileControl.enable = lib.mkEnableOption "the remote-mobile-control feature";
     linuxFeatures = lib.mkOption {
