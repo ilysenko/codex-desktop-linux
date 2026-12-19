@@ -24,12 +24,12 @@ const windowModeFixture = 'class MessageHandler{' + "setPrimaryWindowMode(e,t){l
 function startupFixture() {
   return windowModeFixture + `class ViewMessageHandler{hostId;windowManager;readyViews;chunkedMessageSender;appServerConnectionRegistry;globalState;constructor(e,t){this.globalState=e,this.chunkedMessageSender=t}async handleMessage(e,t){switch(t.type){case"log-message":case"ready":case"show-settings":case"view-focused":break;case"mcp-request":throw Error(\`"\${t.type}" is not implemented in Electron.\`)}}sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}}
 function eR7(){return eR5&&eR2?.isReady()===!0}
-async function startup($={isBackgroundLaunch:false}){let ek=m.P(),V=await m.O({moduleDir:__dirname}),unused=0;let quitting=!1;
-let options={canHideLastWindowToTray:eR7,isRemoteHostedPIPEnabled:noop,shouldShowPrimaryWindow:()=>!$.isBackgroundLaunch};
-let ti="1"===process.env.CODEX_ELECTRON_START_IN_BACKGROUND,ts=(e,t=!0)=>{if(!t){e.showInactive(),_e.handleInitialWindowVisible();return}e.isMinimized()&&e.restore(),e.show(),_e.handleInitialWindowVisible(),e.focus()},to=e=>"startup"===e&&$.isBackgroundLaunch?"on-focus":"immediate",ty=()=>setup;(L||"linux"===process.platform)&&ty();
+async function startup(V={shouldShowPrimaryWindow:true,onInteractiveLaunch:null}){let ek=m.P(),ex=await m.O({moduleDir:__dirname}),unused=0;let quitting=!1;
+let options={canHideLastWindowToTray:eR7,isRemoteHostedPIPEnabled:noop,shouldShowPrimaryWindow:()=>V.shouldShowPrimaryWindow,readComputerUseFeedbackLog:noop};
+let ti="1"===process.env.CODEX_ELECTRON_START_IN_BACKGROUND,ts=(e,t=!0)=>{if(!t){e.showInactive(),_e.handleInitialWindowVisible();return}e.isMinimized()&&e.restore(),e.show(),_e.handleInitialWindowVisible(),e.focus()},to=e=>"immediate",ty=()=>setup;(L||"linux"===process.platform)&&ty();
 tu.app.on("activate",()=>{if(!quitting){let e=U.getPrimaryWindow();null!=e&&ts(e)}});
-let st=We.deepLinks.isWakeOnlyLaunch()&&!eX?null:await U.ensureWindow({background:!0,startupScreen:!0,restoreLastRoute:to("startup")}),persistenceId=null==st?null:U.windowManager.getPersistenceWindowId(st);st?.once("show",()=>{_e.handleInitialWindowVisible()});let tF=(e=!0)=>{null==st||st.isDestroyed()||U.windowManager.whenReadyToShow(st,()=>ts(st,e))};$.isBackgroundLaunch||tF(!ti),$.onInteractiveLaunch=tF,noop();
-let interactive=$.onInteractiveLaunch;await beforeFinish?.(interactive,()=>tu.activate());$.onInteractiveLaunch=null;
+let st=We.deepLinks.isWakeOnlyLaunch()&&!eX?null:await U.ensureWindow({background:!0,startupScreen:!0,restoreLastRoute:to("startup")}),persistenceId=null==st?null:U.windowManager.getPersistenceWindowId(st);st?.once("show",()=>{_e.handleInitialWindowVisible()});let tF=(e=!0)=>{V.shouldShowPrimaryWindow&&ft.$(st)&&U.windowManager.whenReadyToShow(st,()=>ts(st,e))};tF(!ti),V.onInteractiveLaunch=tF,noop();
+let interactiveHandler=V.onInteractiveLaunch,interactive=()=>{V.shouldShowPrimaryWindow=true;interactiveHandler()};await beforeFinish?.(interactive,()=>tu.activate());V.onInteractiveLaunch=null;
 return {interactive,activate:()=>tu.activate(),shouldShow:options.shouldShowPrimaryWindow};}`;
 }
 
@@ -166,7 +166,9 @@ function startStartup({ preference = true, onlyOnBoot = false, env = {}, cgroup 
       if (cgroup instanceof Error) throw cgroup;
       return cgroup;
     } }; },
-    U, tu, eR5: true, eR2: { isReady: () => ready }, setup, beforeFinish, launch: { isBackgroundLaunch: upstreamBackground },
+    U, tu, ft: { $: window => window != null && !window.isDestroyed() },
+    eR5: true, eR2: { isReady: () => ready }, setup, beforeFinish,
+    launch: { shouldShowPrimaryWindow: !upstreamBackground, onInteractiveLaunch: null },
     We: { deepLinks: { isWakeOnlyLaunch: () => false } }, eX: false,
     L: platform === "win32", noop: () => {}, __dirname: "/bundle",
     _e: { handleInitialWindowVisible: () => calls.push("attribution") },
@@ -223,8 +225,9 @@ test("upstream background-launch state remains independent from the feature pref
     assert.equal(background.handlers.shouldShow(), false);
     background.handlers.interactive();
     assert.deepEqual(background.calls, visibleStart);
-    // Clearing our preference decision cannot rewrite upstream launch state.
-    assert.equal(background.handlers.shouldShow(), false);
+    // The upstream interactive activation independently flips its visibility
+    // state before invoking the feature's reveal callback.
+    assert.equal(background.handlers.shouldShow(), true);
   }
 });
 
@@ -499,28 +502,27 @@ test("main patch is idempotent, preserves aliases, and fails closed on absent/am
   assert.equal(reapplied.value, patched);
   assert.deepEqual(reapplied.warnings, []);
   const renamed = source.replaceAll("tF", "revealAlias").replaceAll("U.", "serviceAlias.")
-    .replaceAll("$.", "launchAlias.").replace("startup($=", "startup(launchAlias=");
+    .replaceAll("V.", "launchAlias.").replace("startup(V=", "startup(launchAlias=");
   const renamedPatch = captureWarnings(() => applyMainPatch(renamed));
   assert.notEqual(renamedPatch.value, renamed);
   assert.deepEqual(renamedPatch.warnings, []);
   assert.equal(applyMainPatch(renamedPatch.value), renamedPatch.value);
   for (const drift of [source + source, patched + source, patched + patched,
     patched.replace("if(this.windowManager.codexLinuxStartMinimized===!0", "if(this.windowManager.codexLinuxStartMinimized===!1"),
-    patched.replace("codexLinuxStartMinimizedPreference(V.globalState)", "codexLinuxStartMinimizedPreference(other.globalState)"),
+    patched.replace("codexLinuxStartMinimizedPreference(ex.globalState)", "codexLinuxStartMinimizedPreference(other.globalState)"),
     patched.replace("only-on-boot", "changed-boot-key"),
     patched.replace("codexLinuxStartMinimized=!1;", "codexLinuxStartMinimized=!0;"),
-    patched.replace("$.onInteractiveLaunch=()=>{", "$.onInteractiveLaunch=()=>{};changed=()=>{"),
-    source + "shouldShowPrimaryWindow:()=>!$.isBackgroundLaunch",
+    patched.replace("V.onInteractiveLaunch=()=>{", "V.onInteractiveLaunch=()=>{};changed=()=>{"),
+    source + "shouldShowPrimaryWindow:()=>V.shouldShowPrimaryWindow,",
     source.replace("canHideLastWindowToTray", "changed"),
     source.replace("moduleDir:__dirname", "moduleDir:changed"),
     source.replace("let ek=m.P(),", "let "),
     source.replace('restoreLastRoute:to("startup")', 'restoreLastRoute:to("other")'),
     source.replace("startupScreen:!0,", ""),
-    source.replace(",$.onInteractiveLaunch=tF", ",$.onInteractiveLaunch=other"),
-    source.replace('tu.app.on("activate",()=>{if(!quitting){', 'tu.app.on("activate",()=>{{'),
+    source.replace(",V.onInteractiveLaunch=tF", ",V.onInteractiveLaunch=other"),
     source.replace(';(L||"linux"===process.platform)&&ty();', ";ty();"),
     source.replace("setPrimaryWindowMode(e,t){", "setPrimaryWindowMode(e,other){"),
-    source.replace("shouldShowPrimaryWindow:()=>!$.isBackgroundLaunch", "shouldShowPrimaryWindow:()=>!0")]) {
+    source.replace("shouldShowPrimaryWindow:()=>V.shouldShowPrimaryWindow", "shouldShowPrimaryWindow:()=>!0")]) {
     const result = captureWarnings(() => applyMainPatch(drift));
     assert.equal(result.value, drift);
     assert.equal(result.warnings.length, 1);
@@ -530,12 +532,12 @@ test("main patch is idempotent, preserves aliases, and fails closed on absent/am
 test("partial startup declarations are rejected before inserting another feature copy", () => {
   const source = startupFixture();
   for (const declaration of [
-    "codexLinuxStartMinimizedPreferences=codexLinuxStartMinimizedPreference(V.globalState),",
+    "codexLinuxStartMinimizedPreferences=codexLinuxStartMinimizedPreference(ex.globalState),",
     "codexLinuxStartMinimizedPreferences={},codexLinuxStartMinimized=!0,",
     "codexLinuxStartMinimizedRequested=!0,",
   ]) {
-    const partial = source.replace("V=await m.O({moduleDir:__dirname}),",
-      `V=await m.O({moduleDir:__dirname}),${declaration}`);
+    const partial = source.replace("ex=await m.O({moduleDir:__dirname}),",
+      `ex=await m.O({moduleDir:__dirname}),${declaration}`);
     const result = captureWarnings(() => applyMainPatch(partial));
     assert.equal(result.value, partial);
     assert.deepEqual(result.warnings, ["WARN: Start minimized to tray patched startup contract missing or ambiguous"]);
@@ -552,9 +554,9 @@ test("complete patched startup validates renderer replay, readiness, tray setup 
     ["if(this.codexLinuxStartMinimizedWindowMode?.window===r)this.codexLinuxStartMinimizedWindowMode=null", "this.codexLinuxStartMinimizedWindowMode=null"],
     ["U.windowManager.codexLinuxStartMinimized=codexLinuxStartMinimized;", ""],
     ["codexLinuxStartMinimized=codexLinuxStartMinimized&&ready", "codexLinuxStartMinimized=ready"],
-    ["shouldShowPrimaryWindow:()=>!($.isBackgroundLaunch||codexLinuxStartMinimized)", "shouldShowPrimaryWindow:()=>!($.isBackgroundLaunch)"],
+    ["shouldShowPrimaryWindow:()=>V.shouldShowPrimaryWindow&&!codexLinuxStartMinimized,", "shouldShowPrimaryWindow:()=>V.shouldShowPrimaryWindow,"],
     ['codexLinuxStartMinimizedTraySetup=(L||"linux"===process.platform)?ty():null', "codexLinuxStartMinimizedTraySetup=ty()"],
-    ["($.isBackgroundLaunch||codexLinuxStartMinimized)||tF(!ti)", "$.isBackgroundLaunch||tF(!ti)"],
+    ["V.shouldShowPrimaryWindow&&!codexLinuxStartMinimized&&ft.$(st)", "V.shouldShowPrimaryWindow&&ft.$(st)"],
   ];
   const partials = replacements.map(([needle, replacement]) => {
     assert.equal(patched.split(needle).length, 2, needle);
