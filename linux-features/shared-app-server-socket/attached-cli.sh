@@ -214,7 +214,14 @@ attached_cli_read_listener() {
     attached_cli_snapshot_append "$ATTACHED_CLI_META_RAW"
     for fd_path in "$fd_dir"/*; do
         [[ -e $fd_path || -L $fd_path ]] || continue
-        attached_cli_read_metadata "$fd_path" || return
+        if ! attached_cli_read_metadata "$fd_path"; then
+            # The authority may close an unrelated descriptor after the
+            # directory glob is expanded. Ignore only a path proven to have
+            # vanished; an unreadable live entry still fails closed, and the
+            # listener itself must still be found below.
+            [[ ! -e $fd_path && ! -L $fd_path ]] && continue
+            return "$ATTACHED_CLI_UNAVAILABLE"
+        fi
         # Proc FD-link permissions reflect descriptor access (O_PATH/read/write),
         # unlike the FD directory's fixed mode 500.
         [[ $ATTACHED_CLI_META_KIND == "symbolic link" &&

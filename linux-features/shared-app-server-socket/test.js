@@ -463,6 +463,12 @@ const attachedCliSourcedTestPrelude = [
   '  if [[ -n ${ATTACHED_TEST_MISSING_PATH:-} && $target == "$ATTACHED_TEST_MISSING_PATH" ]]; then',
   "    return 1",
   "  fi",
+  '  if [[ -n ${ATTACHED_TEST_VANISHING_PATH:-} && $target == "$ATTACHED_TEST_VANISHING_PATH" ]]; then',
+  '    chmod u+w -- "${target%/*}"',
+  '    rm -f -- "$target"',
+  '    chmod u-w -- "${target%/*}"',
+  "    return 1",
+  "  fi",
   '  if [[ -n ${ATTACHED_TEST_OVERRIDE_PATH:-} && $target == "$ATTACHED_TEST_OVERRIDE_PATH" ]]; then',
   "    printf '%s\\n' \"$ATTACHED_TEST_OVERRIDE_METADATA\"",
   "    return 0",
@@ -511,6 +517,7 @@ function attachedCliTestEnvironment(fixture, options = {}) {
     ATTACHED_TEST_PROC: fixture.procRoot,
     ATTACHED_TEST_SOCKET: fixture.socketPath,
     ATTACHED_TEST_UID: String(process.getuid()),
+    ATTACHED_TEST_VANISHING_PATH: options.vanishingPath ?? "",
     CODEX_LINUX_APP_DIR: fixture.appDir,
   };
 }
@@ -1397,6 +1404,28 @@ test("attached CLI verifier rejects stale authority identity", () => {
       fs.chmodSync(fdDir, 0o500);
     },
   });
+});
+
+test("attached CLI verifier tolerates only unrelated descriptors that vanish during inspection", () => {
+  const runCase = ({ listener, expected }) => {
+    const fixture = createAttachedCliFixture();
+    try {
+      const fdDir = path.join(fixture.procRoot, String(fixture.authorityPid), "fd");
+      fs.chmodSync(fdDir, 0o700);
+      const fdPath = path.join(fdDir, listener ? "5" : "6");
+      if (!listener) fs.symlinkSync("pipe:[1234]", fdPath);
+      fs.chmodSync(fdDir, 0o500);
+      const result = runAttachedCliSnapshot(fixture, { vanishingPath: fdPath });
+      assert.equal(result.status, expected, result.stderr);
+      assert.equal(result.stdout, "");
+      assert.equal(result.stderr, "");
+    } finally {
+      removeAttachedCliFixture(fixture);
+    }
+  };
+
+  runCase({ listener: false, expected: 0 });
+  runCase({ listener: true, expected: 12 });
 });
 
 test("attached CLI verifier reports redacted failure categories", () => {
