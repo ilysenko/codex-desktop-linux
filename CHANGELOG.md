@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync Computer Use 0.7.73. GNOME Wayland verifies element positions against
+  window and monitor geometry before clicking or scrolling. Screenshots try
+  the Shell extension first and use a private directory for each capture.
+
 - Nix: the NixOS and Home Manager modules expose a read-only
   `programs.codexDesktopLinux.bundledCliPackage`, the Codex CLI bundled in the
   Desktop build the module selects. With custom `linuxFeatures`, Home Manager's

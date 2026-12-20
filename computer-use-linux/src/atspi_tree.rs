@@ -2234,6 +2234,144 @@ pub(crate) async fn object_ref_owner_pid(object_ref_id: &str) -> Result<Option<u
     Ok(object_ref_pid(dbus.as_ref(), &object_ref).await)
 }
 
+pub(crate) async fn current_frame_title(id: &str) -> Result<Option<String>> {
+    let object = object_ref_from_id(id)?;
+    let conn = connect().await?;
+    timeout(ACTION_QUERY_TIMEOUT, async {
+        let proxy = open_accessible(&conn, &object).await?;
+        anyhow::Ok(optional_string(Some(proxy.name().await?)))
+    })
+    .await
+    .context("window title query timed out")?
+}
+
+/// Current extents of an AT-SPI object in its own window's coordinates.
+pub(crate) async fn object_ref_window_extents(object_ref_id: &str) -> Result<Bounds> {
+    let object_ref = object_ref_from_id(object_ref_id)?;
+    let conn = connect().await?;
+    timeout(ACTION_QUERY_TIMEOUT, async {
+        let proxy = open_accessible(&conn, &object_ref).await?;
+        let component = proxy.proxies().await?.component().await?;
+        let (x, y, width, height) = component.get_extents(CoordType::Window).await?;
+        normalize_bounds(Bounds {
+            x,
+            y,
+            width,
+            height,
+        })
+        .context("the element has no usable extents")
+    })
+    .await
+    .context("the application did not answer in time")?
+}
+
+/// Whether a scroll bar is among the first or last two children, or, down
+/// to `depth` levels, among theirs. Qt puts the scroll bars of a scroll area
+/// in a container of their own.
+async fn has_scroll_bar(
+    conn: &AccessibilityConnection,
+    proxy: &AccessibleProxy<'_>,
+    depth: u8,
+) -> bool {
+    let Ok(count) = proxy.child_count().await else {
+        return false;
+    };
+    let mut indices = vec![0, 1, count - 2, count - 1];
+    indices.retain(|index| (0..count).contains(index));
+    indices.dedup();
+    for index in indices {
+        let Ok(child) = child_at_index(proxy, index).await else {
+            continue;
+        };
+        let Ok(child) = open_accessible(conn, &child).await else {
+            continue;
+        };
+        match child.get_role().await {
+            Ok(atspi::Role::ScrollBar) => return true,
+            Ok(atspi::Role::Filler | atspi::Role::Panel)
+                if depth > 1 && Box::pin(has_scroll_bar(conn, &child, depth - 1)).await =>
+            {
+                return true
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Window extents of the element's ancestors that scroll it, up to its
+/// window or popup. A scrolled view has a scroll bar among its first or last
+/// children. Trees given to clients leave out many of these ancestors, so
+/// they are read from the application. None when the element is in a GTK 3
+/// popover, whose content reports extents relative to the popover.
+pub(crate) async fn object_ref_scrolled_view_extents(
+    object_ref_id: &str,
+) -> Result<Option<Vec<Bounds>>> {
+    let mut current = object_ref_from_id(object_ref_id)?;
+    let conn = connect().await?;
+    timeout(ACTION_QUERY_TIMEOUT, async {
+        let mut views = Vec::new();
+        for _ in 0..64 {
+            let parent = open_accessible(&conn, &current).await?.parent().await?;
+            if parent.is_null() {
+                break;
+            }
+            let proxy = open_accessible(&conn, &parent).await?;
+            let role = proxy.get_role().await?;
+            // A GTK 3 popover is a panel whose parent is the widget it
+            // points at, such as a label or a button.
+            if role == atspi::Role::Panel {
+                let anchor = proxy.parent().await?;
+                if !anchor.is_null()
+                    && matches!(
+                        open_accessible(&conn, &anchor).await?.get_role().await?,
+                        atspi::Role::Label
+                            | atspi::Role::Button
+                            | atspi::Role::ToggleButton
+                            | atspi::Role::Entry
+                            | atspi::Role::Text
+                            | atspi::Role::Image
+                            | atspi::Role::ComboBox
+                    )
+                {
+                    return anyhow::Ok(None);
+                }
+            }
+            if matches!(
+                role,
+                atspi::Role::Application
+                    | atspi::Role::Frame
+                    | atspi::Role::Window
+                    | atspi::Role::Dialog
+                    | atspi::Role::Menu
+                    | atspi::Role::PopupMenu
+                    | atspi::Role::ToolTip
+            ) {
+                break;
+            }
+            if has_scroll_bar(&conn, &proxy, 2).await {
+                let (x, y, width, height) = proxy
+                    .proxies()
+                    .await?
+                    .component()
+                    .await?
+                    .get_extents(CoordType::Window)
+                    .await?;
+                views.push(Bounds {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+            }
+            current = parent;
+        }
+        anyhow::Ok(Some(views))
+    })
+    .await
+    .context("the application did not answer in time")?
+}
+
 /// PID of the application root, which may differ from an embedded element's process.
 pub(crate) async fn object_ref_application_pid(object_ref_id: &str) -> Result<Option<u32>> {
     let object_ref = object_ref_from_id(object_ref_id)?;
