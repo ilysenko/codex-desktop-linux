@@ -87,7 +87,7 @@ function scheduleModule({ id = "qKlE", parser = "W", summary = "Q", combine = "e
     `function ${combine}(e,t){return String(e).padStart(2,"0")+":"+String(t).padStart(2,"0")}` +
     `function ${parser}(e){if(!e)return null;try{let l=(0,o.YI)(e),n=l.rrules(),c=n[0];if(!c)return null;let{freq:i,dtstart:a,byhour:p,byminute:b,byweekday:s,interval:v}=c.options,d=p?.[0],m=b?.[0]??null,g=null!=d&&null!=m,f=days(s,e);` +
     `return{freq:i,isSingleRecurrence:1===n.length,hasMultipleTimeValues:count.F(p)>1||count.F(b)>1,interval:Math.max(1,Math.round(v??1)),minute:m,origOptions:c.origOptions,rruleText:e,utcStart:g?new Date(a):null,time:g?${combine}(d,m):${combine}(a.getHours(),a.getMinutes()),weekdays:f}}catch{return null}}` +
-    `function ${summary}(e,t){if(!e||e.hasMultipleTimeValues)return null;let n=L(e.weekdays),r=7===n.length;if(e.freq!==o.p3.DAILY&&e.freq!==o.p3.WEEKLY)return null;let i=(0,u.mm)(e.time,t);return i?function({intl:e,timeLabel:n}){return e.formatMessage({id:"settings.automations.scheduleSummary.daily",defaultMessage:"Daily at {time}"},{time:n})}({intl:t,isEveryDay:r,timeLabel:i,weekdays:n}):null}` +
+    `function ${summary}(e,t,n){if(!e||e.hasMultipleTimeValues)return null;let h=L(e.weekdays),r=7===h.length;if(e.freq!==o.p3.DAILY&&e.freq!==o.p3.WEEKLY)return null;let i=(0,u.mm)(e.time,t);return i?function({intl:e,timeLabel:n}){return e.formatMessage({id:"settings.automations.scheduleSummary.daily",defaultMessage:"Daily at {time}"},{time:n})}({intl:t,isEveryDay:r,timeLabel:i,weekdays:h}):null}` +
     `function render(e,t){return ${summary}(${parser}(N(e)),t)??null}n.d(t,{render:()=>render})` +
     "}";
 }
@@ -118,7 +118,7 @@ test("current schedule owner gains multi-time parsing and summary labels inside 
   assert.ok(patched.includes(unrelated));
   assert.match(patched, /hasMultipleTimeValues:codexLinuxRruleTimes\(p,b,\{dtstart:a\},es\)\.length>1,/u);
   assert.match(patched, /timeValues:codexLinuxRruleTimes\(p,b,\{dtstart:a\},es\),weekdays:f\}/u);
-  assert.match(patched, /function Q\(e,t\)\{if\(!e\)return null;/u);
+  assert.match(patched, /function Q\(e,t,n\)\{if\(!e\)return null;/u);
   assert.match(patched, /let i=codexLinuxAutomationTimeLabel\(e,t,\(e,t\)=>\(0,u\.mm\)\(e,t\)\);return i\?/u);
   assert.equal(matchesAutomationScheduleContract(patched), true);
   assert.equal(applyAutomationScheduleMultiTimePatch(patched), patched);
@@ -135,9 +135,11 @@ test("schedule matcher rejects duplicate, partial, and incoherent owners", () =>
     chunk(owner, scheduleModule({ id: "aaaa", parser: "P", summary: "S" })),
     chunk(owner.replace("time:g?es(d,m)", "time:g?changed(d,m)")),
     chunk(owner.replace("function render(e,t){return Q(W(N(e)),t)??null}", "")),
+    chunk(owner.replace("function Q(e,t,n){", "function Q(e,t){")),
+    chunk(owner.replace("function Q(e,t,n){", "function Q(e,t,n=!0){")),
     chunk(owner.replace("if(!e||e.hasMultipleTimeValues)return null;", "if(!e)return null;")),
     chunk(owner.replace("let i=(0,u.mm)(e.time,t);", "let i=(0,u.mm)(e.dtstart,t);")),
-    chunk(owner.replace("function render(", "function Q(e,t){if(!e||e.hasMultipleTimeValues)return null;return t}function render(")),
+    chunk(owner.replace("function render(", "function Q(e,t,n){if(!e||e.hasMultipleTimeValues)return null;return t}function render(")),
   ];
   for (const source of cases) {
     assert.equal(matchesAutomationScheduleContract(source), false);

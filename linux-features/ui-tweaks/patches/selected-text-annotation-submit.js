@@ -178,7 +178,7 @@ function validateNativeEditor(editorChunks, cardChunks) {
       `(?<![\\w$])${escapeRegExp(render.groups.exported)}:\\(\\)=>`, "native annotation card export");
     const keydown = uniqueMatch(card.body,
       `onKeyDownCapture:(?<event>${IDENT})=>\\{` +
-        `(?:"use owl [^"]+";)?if\\(` +
+        `"use owl [^"]+";if\\(` +
         `\\k<event>\\.defaultPrevented\\|\\|\\k<event>\\.nativeEvent\\.isComposing\\)return;`,
       "native annotation keydown handler");
     const openingBrace = keydown.index + `onKeyDownCapture:${keydown.groups.event}=>`.length;

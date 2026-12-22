@@ -79,7 +79,7 @@ const FETCH_ROUTE_URL = `vscode://codex/${HANDLER_NAME}`;
 const FETCH_ROUTE_MARKER = "/*codex-linux-read-aloud-route*/";
 const FETCH_ROUTE_HELPER = "function codexLinuxReadAloudFetch(";
 const FETCH_REQUEST_ENTRY =
-  /async fetchHttp\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)(?:,[A-Za-z_$][\w$]*)*\)\{(?:"use owl [^"]+";)?(?=(?:\/\*codex-linux-[a-z-]+-route\*\/[^\n]{0,4000}?)?if\(\2\.url===[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\)return this\.getDictationStreamConnectInfo\(\1,\2,\3\);)/g;
+  /async fetchHttp\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)(?:,[A-Za-z_$][\w$]*)*\)\{"use owl [^"]+";(?=(?:\/\*codex-linux-[a-z-]+-route\*\/[^\n]{0,4000}?)?if\(\2\.url===[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\)return this\.getDictationStreamConnectInfo\(\1,\2,\3\);)/g;
 const DICTATION_RESPONSE_METHOD = /async getDictationStreamConnectInfo\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\{/g;
 
 function count(source, needle) {

@@ -85,7 +85,7 @@ function scheduleContract(source) {
   // Summary: the only consumer that formats `e.time` after rejecting
   // multi-time rules, called directly with the parser's result.
   const summaries = [...source.matchAll(new RegExp(
-    `(?<![\\w$])function (${ID})\\(e,t(?:,${ID}(?:=![01])?)?\\)\\{if\\(!e\\|\\|e\\.hasMultipleTimeValues\\)return null;`,
+    `(?<![\\w$])function (${ID})\\(e,t,${ID}\\)\\{if\\(!e\\|\\|e\\.hasMultipleTimeValues\\)return null;`,
     "gu",
   ))].map((head) => namedFunction(source, head[1])).filter(Boolean);
   if (summaries.length !== 1) return null;

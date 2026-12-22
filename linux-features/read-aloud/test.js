@@ -213,8 +213,9 @@ test("main route fails closed on missing, duplicate or drifted fetch entries", (
   const duplicate = `${MAIN_FIXTURE}${MAIN_FIXTURE.replace("class Ra", "class Rb")}`;
   const noResponseObject = MAIN_FIXTURE.replace("{response:Response.json(", "{body:Response.json(");
   const noErrorEnvelope = MAIN_FIXTURE.replace('{type:"fetch-response",responseType:"error",', '{type:"failure",');
+  const directiveFree = MAIN_FIXTURE.replace('"use owl ic1:s1234";', "");
   const retiredViewFetch = 'class Ra{async handleRequest(e,t){if("/codex/dictation-stream-connect-info"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t)}}';
-  for (const source of [missing, duplicate, noResponseObject, noErrorEnvelope, retiredViewFetch]) {
+  for (const source of [missing, duplicate, noResponseObject, noErrorEnvelope, directiveFree, retiredViewFetch]) {
     const { result, warnings } = captureWarnings(() => applyMainBundlePatch(source));
     assert.equal(result, source);
     assert.match(warnings.join("\n"), /unique desktop fetch request entry/);

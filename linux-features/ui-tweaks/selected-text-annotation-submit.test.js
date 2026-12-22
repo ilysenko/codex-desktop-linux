@@ -30,8 +30,10 @@ const shortcutOwner = directModuleCalls(official.shortcutOwner).replace('"focusP
 // signed bundle's early guard, shared primary-modifier helper, and resolved
 // modified (Ctrl+Enter) submit mode.
 const annotationKeyDown = directModuleCalls(official.annotationKeyDown).replace(
+  "e=>{if(e.defaultPrevented||e.nativeEvent.isComposing)return;",
+  'e=>{"use owl ic1:1";if(e.defaultPrevented||e.nativeEvent.isComposing)return;').replace(
   'let a=e.nativeEvent.composedPath();if("Enter"===e.key&&',
-  '"use owl ic1:1";if("Enter"!==e.key)return;let a=e.nativeEvent.composedPath();if(').replace(
+  'if("Enter"!==e.key)return;let a=e.nativeEvent.composedPath();if(').replace(
   "(e.metaKey||e.ctrlKey)&&", "t$.L(e)&&").replace(
   'if(e.preventDefault(),e.stopPropagation(),e.repeat)return;null!=nH&&ed&&ec?n8("direct","keyboard"):null==nH&&ed?n8(n7,"keyboard"):n8("saved","keyboard")',
   'e.preventDefault(),e.stopPropagation(),e.repeat||n8(ap,"keyboard")');
@@ -338,6 +340,7 @@ test("missing or changed native annotation scope and Ctrl+Enter handling reject 
     (app) => rewrite(editor(app), "keyboardEventTarget:window,onDirectSubmit:T", "keyboardEventTarget:window"),
     (app) => fs.unlinkSync(card(app)),
     (app) => rewrite(card(app), "r.d(t,{s:()=>tq})", "r.d(t,{other:()=>tq})"),
+    (app) => rewrite(card(app), '"use owl ic1:1";', ""),
     (app) => rewrite(card(app), "t$.L(e)&&", ""),
     (app) => rewrite(card(app), "t$.L(e)&&", "(e.metaKey||e.ctrlKey)&&"),
     (app) => rewrite(card(app), 'n8(ap,"keyboard")', 'n8(ac,"keyboard")'),
