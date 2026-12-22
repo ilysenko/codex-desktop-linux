@@ -44,7 +44,7 @@ const SPAN_END = "/*codex-linux-selected-text-more-details:-*/";
 const IDENT = "[A-Za-z_$][\\w$]*";
 const MEMBER = `${IDENT}\\.${IDENT}`;
 const PARENT_CACHE_SIZE = 20;
-const LEAF_CACHE_SIZE = 9;
+const LEAF_CACHE_SIZE = 10;
 const KEYWORDS = new Set(("break case catch class const continue debugger default delete do else export extends false " +
   "finally for function if import in instanceof let new null of return super switch this throw true try typeof var " +
   "void while with yield async await undefined").split(" "));
@@ -684,7 +684,7 @@ function overlayContract(source, modules, toolbarCopies) {
     `let\\{rect:${IDENT},selectedText:(${IDENT}),selectionRange:(${IDENT}),target:(${IDENT})\\}=`,
     "Codex selection text and source target");
   const toolbar = uniqueMatch(leaf.source,
-    `\\(0,${MEMBER}\\)\\((${IDENT})\\.(${IDENT}),\\{selectedText:${escapeRegExp(selection[1])},` +
+    `\\(0,${MEMBER}\\)\\((${IDENT})\\.(${IDENT}),\\{shortcutSurface:${IDENT},selectedText:${escapeRegExp(selection[1])},` +
       `selectionRange:${escapeRegExp(selection[2])},readReplyAction:`,
     "selected-text toolbar render");
 
@@ -766,8 +766,7 @@ function overlayEdits(source, contract) {
   insert(at(contract.leaf, dependencies.index + dependencies[0].length - 1), `||${leafCache}[${LEAF_CACHE_SIZE}]!==codexLinuxMoreDetails`);
   insert(at(contract.leaf, contract.leafAssignments.index), `${leafCache}[${LEAF_CACHE_SIZE}]=codexLinuxMoreDetails,`);
   const toolbar = contract.leaf.source.indexOf(
-    `{selectedText:${contract.selectedText},selectionRange:${contract.selectionRange},readReplyAction:`) +
-    `{selectedText:${contract.selectedText},`.length;
+    `selectedText:${contract.selectedText},selectionRange:${contract.selectionRange},readReplyAction:`);
   insert(at(contract.leaf, toolbar), `onMoreDetails:null!=codexLinuxMoreDetails&&codexLinuxMoreDetails.available()?` +
     `codexLinuxSelection=>codexLinuxMoreDetails.open(codexLinuxSelection,${contract.target}.innerText):void 0,`);
 

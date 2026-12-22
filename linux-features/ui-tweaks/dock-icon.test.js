@@ -55,7 +55,7 @@ const currentWebviewSource = [
   'let e=o.appServices.appInfo.getDockIconPreviews?.();return null==e?null:r.P(e)},',
   'networkMode:"always",staleTime:d.D.INFINITE,gcTime:1/0})),',
   'u=a.un(l.u,({get:e})=>{if("prod"===s.x1u.Agent||"macOS"!==e(n.IU))return null;',
-  'let{data:t,isPending:i}=e(c);return i?void 0:t??null});',
+  'let{data:t=null,isPending:i}=e(c);return i?void 0:t});',
 ].join("");
 const retiredMainSource = currentAppInfoSource + [
   'function oldDock({isMacOS:_,repoRoot:h}){let D=(0,g.join)(h,"electron","src","icons"),',

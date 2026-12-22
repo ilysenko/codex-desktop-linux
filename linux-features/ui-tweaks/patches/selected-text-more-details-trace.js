@@ -30,8 +30,16 @@ function unique(source, expression, label) {
 // property separator, preserving the original callback expression verbatim.
 function properties(source) {
   const result = new Map();
+  let streamHandlers = null;
   let cursor = 1;
   while (cursor < source.length - 1) {
+    const spread = new RegExp(`^\\.\\.\\.(${IDENT})\\.streamHandlers,`, "u").exec(source.slice(cursor));
+    if (spread != null) {
+      if (streamHandlers != null) throw new Error("Unknown native stream option shape");
+      cursor += spread[0].length;
+      streamHandlers = { end: cursor, value: `${spread[1]}.streamHandlers.onStreamData` };
+      continue;
+    }
     const key = /^([A-Za-z_$][\w$]*):/u.exec(source.slice(cursor));
     if (key == null || result.has(key[1])) throw new Error("Unknown native stream option shape");
     const start = cursor + key[0].length;
@@ -54,6 +62,7 @@ function properties(source) {
     result.set(key[1], { start, end: cursor, value: source.slice(start, cursor) });
     cursor += 1;
   }
+  result.streamHandlers = streamHandlers;
   return result;
 }
 
@@ -71,6 +80,11 @@ function patchNativeSenderTrace(dispatch, wrap = (text) => text) {
   if (optionsEnd < 0) throw new Error("Missing native stream options");
   const options = source.slice(optionsStart, optionsEnd + 1);
   const fields = properties(options);
+  if (fields.streamHandlers == null) throw new Error("Native stream handler spread changed");
+  if (fields.get("onStreamData") == null) {
+    fields.set("onStreamData", { start: fields.streamHandlers.end, end: fields.streamHandlers.end,
+      value: fields.streamHandlers.value, property: "onStreamData:" });
+  }
   if (fields.get("assertRequestCurrent") == null || fields.get("request") == null) {
     throw new Error("Native stream request contract changed");
   }
@@ -88,7 +102,9 @@ function patchNativeSenderTrace(dispatch, wrap = (text) => text) {
       if (!field.value.startsWith(prefix) || !field.value.endsWith(suffix)) throw new Error(`Incomplete native ${key} trace`);
     } else {
       edits.push({ start: optionsStart + field.start, end: optionsStart + field.end,
-        value: prefix + field.value + suffix });
+        value: field.property == null
+          ? prefix + field.value + suffix
+          : wrap(`${field.property}${WRAP}(${TRACE},${JSON.stringify(phase)},${field.value}),`) });
     }
   }
   const messages = [...source.matchAll(new RegExp(`(${IDENT})\\.onModelMessage\\((${IDENT}(?:\\.${IDENT})*)\\)`, "gu"))];

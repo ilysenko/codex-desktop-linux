@@ -39,12 +39,13 @@ function warn(message, skipDescription) {
 function matchesCopilotModelAndReasoningPersistenceContract(source) {
   const exportedMatches = findAllMatches(source, new RegExp(
     `modelSettings:${JS_IDENT},setDefaultModelAndReasoningEffort:${JS_IDENT},` +
-      `async setModelAndReasoningEffortForNextTurn\\((${JS_IDENT}),(${JS_IDENT})\\)\\{` +
-      `let (${JS_IDENT})=${JS_IDENT}\\(\\1\\);[^{}]{0,150}` +
+      `async setModelAndReasoningEffortForNextTurn\\((${JS_IDENT}),(${JS_IDENT}),(${JS_IDENT})\\)\\{` +
+      `let (${JS_IDENT})=${JS_IDENT}\\(\\1\\);` +
+      `${JS_IDENT}\\.${JS_IDENT}\\(${JS_IDENT},${JS_IDENT},\\4\\);` +
       // The next-turn selection goes through upstream's pending-write helper,
       // which runs the next-turn writer immediately with the same selection.
-      `let (${JS_IDENT})=\\{model:\\3,reasoningEffort:\\2\\};` +
-      `await ${JS_IDENT}\\.${JS_IDENT}\\(${JS_IDENT},${JS_IDENT},\\4,\\(\\)=>${JS_IDENT}\\(\\4\\),"immediate"\\)` +
+      `let (${JS_IDENT})=\\{model:\\4,reasoningEffort:\\2\\};` +
+      `await ${JS_IDENT}\\.${JS_IDENT}\\(${JS_IDENT},${JS_IDENT},\\5,\\(\\)=>${JS_IDENT}\\(\\5,void 0,\\3\\),"immediate"\\)` +
       `\\},setModelAndReasoningEffort:${JS_IDENT}`,
   ));
   if (exportedMatches.length !== 1) return false;
@@ -54,8 +55,13 @@ function matchesCopilotModelAndReasoningPersistenceContract(source) {
   const writers = [
     `\\.setDefaultModelConfig\\(${JS_IDENT},${JS_IDENT},${JS_IDENT}\\.profile\\)`,
     `\\.appServices\\?\\.copilot;[^{}]{0,240}\\.setDefaultModel\\(${JS_IDENT}\\)`,
-    `\\.updateThreadSettingsForNextTurn\\(${JS_IDENT},\\{\\.\\.\\.${JS_IDENT},` +
-      `model:(${JS_IDENT})\\.model,effort:\\1\\.reasoningEffort[,}]`,
+    `let (?<unsent>${JS_IDENT})=(?<selection>${JS_IDENT})\\.unsentThreadSettings;` +
+      `\\k<selection>\\.unsentThreadSettings=void 0;let (?<service>${JS_IDENT})=[^;]{1,120},` +
+      `(?<settings>${JS_IDENT})=\\{\\.\\.\\.\\k<unsent>,model:\\k<selection>\\.model,` +
+      `effort:\\k<selection>\\.reasoningEffort,\\.\\.\\.void 0===${JS_IDENT}\\?\\{\\}:` +
+      `\\{serviceTier:${JS_IDENT}\\},multiAgentMode:${JS_IDENT}\\.${JS_IDENT}\\},${JS_IDENT}=await ` +
+      `\\k<service>\\.updateThreadSettingsForNextTurn\\(${JS_IDENT},\\k<settings>,${JS_IDENT},` +
+      `\\k<selection>\\.pickerTurnId\\)`,
   ];
   return writers.every((writer) => findAllMatches(ownerRegion, new RegExp(writer)).length === 1);
 }

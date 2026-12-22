@@ -1744,8 +1744,8 @@ const SETTINGS_CONTRACTS = [
       body.includes(`"local-environments","${SETTINGS_SLUG}","worktrees","storage"`) ||
       body.includes(`,"${SETTINGS_SLUG}":`),
     apply(body) {
-      let patched = replaceOnce(body, 'case"worktrees":case"local-environments":case"general-settings":',
-        `case"worktrees":case"local-environments":case"${SETTINGS_SLUG}":case"general-settings":`, "settings visibility cases");
+      let patched = replaceOnce(body, 'case"git-settings":case"worktrees":case"local-environments":case"hooks-settings":case"mcp-settings":',
+        `case"git-settings":case"worktrees":case"local-environments":case"${SETTINGS_SLUG}":case"hooks-settings":case"mcp-settings":`, "settings visibility cases");
       patched = replaceOnce(patched, '"hooks-settings","gateways","local-environments","worktrees","storage"',
         `"hooks-settings","gateways","local-environments","${SETTINGS_SLUG}","worktrees","storage"`, "settings preload allowlist");
       const policy = uniqueMatch(patched, /"local-environments":("[A-Za-z]+"|[A-Za-z_$][\w$]*),"mcp-settings":/g);

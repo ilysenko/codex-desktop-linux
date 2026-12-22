@@ -39,9 +39,9 @@ const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var 
   'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return await D.S(e,' +
   '{...rest,conversationId:g,extraDeveloperInstructions:w,messageMetadata:j})}}';
 const dispatchModule = 'dispatch(e,t,n){n.d(t,{S:()=>ts});var eo=n("service");' +
-  'function ts(e,t){let c=e.get(tn,t.conversationId),u=null,i={cacheStatus:"missing",clientPrepareState:"none",' +
+  'function ts(e,t){let c=e.get(tn,t.conversationId),u=null,r={streamHandlers:{}},i={cacheStatus:"missing",clientPrepareState:"none",' +
   'inFlightPrepared:null};return(async()=>{t.first&&c.onModelMessage(t.first);t.recovered&&c.onModelMessage(t.recovered);' +
-  'let s={...t.extra},l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},onPrepareRequestStart:()=>{},' +
+  'let s={...t.extra},l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},...r.streamHandlers,onPrepareRequestStart:()=>{},' +
   'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&null==u&&(t.requireResponseAcceptance&&c?.resolve(null))},onTiming:e=>{},' +
   'onStreamData:c.onStreamData,onComplete:()=>{},onTransportClose:()=>{},onError:e=>{},onRecoverableError:e=>{},' +
   'inFlightPrepared:i.inFlightPrepared,request:t});return l})()}let tn="overrides"}';
@@ -69,10 +69,10 @@ const overlayModule = 'overlay(e,t,n){n.d(t,{O:()=>S});var i=n("jsx"),r=n("memo"
   'return f[9]!==w?(a=w?[]:void 0,f[9]=w,f[13]=a):a=f[13],f[14]!==k||f[15]!==o||f[16]!==R||f[17]!==a||f[18]!==I?' +
   '(u=(0,i.jsx)(x,{readAloudConversationId:k,onAddResponseTextAnnotation:o,onOpenSideChat:R,targetContainerRefs:a,' +
   'targetSelector:I}),f[14]=k,f[15]=o,f[16]=R,f[17]=a,f[18]=I,f[19]=u):u=f[19],u}function x(e){let t,n,' +
-  'o=(0,r.c)(9),{onAddResponseTextAnnotation:a,onOpenSideChat:l,readAloudConversationId:v,targetContainerRefs:s,' +
+  'o=(0,r.c)(10),{onAddResponseTextAnnotation:a,onOpenSideChat:l,readAloudConversationId:v,targetContainerRefs:s,' +
   'targetSelector:c}=e,d=u.dz();return null==a&&null==l&&null==v?null:(o[0]!==a||o[1]!==l||o[2]!==v||' +
   'o[3]!==d?(t=(e,t)=>{let{rect:r,selectedText:o,selectionRange:s,target:c}=e,u=y.eM(c,s,o);' +
-  'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{selectedText:o,selectionRange:s,' +
+  'return(0,i.jsx)("div",{className:"contents",children:(0,i.jsx)(m.q,{shortcutSurface:d,selectedText:o,selectionRange:s,' +
   'readReplyAction:null,onAddSelectedText:null==u||' +
   'null==a?void 0:()=>{a(u,{x:r.right/d,y:r.top/d},t())},onOpenSideChat:l})})},o[0]=a,o[1]=l,o[2]=v,o[3]=d,o[4]=t):' +
   't=o[4],o[5]!==t||o[6]!==s||o[7]!==c?(n=(0,i.jsx)("surface",{targetContainerRefs:s,targetSelector:c,children:t}),' +
@@ -203,7 +203,7 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
   const overlayVariants = [
     (source) => source.replace("onAddResponseTextAnnotation:o", "onAddResponseTextAnnotationChanged:o"),
     (source) => source.replace("f=(0,r.c)(20)", "f=(0,r.c)(22)"),
-    (source) => source.replace("o=(0,r.c)(9)", "o=(0,r.c)(10)"),
+    (source) => source.replace("o=(0,r.c)(10)", "o=(0,r.c)(11)"),
     (source) => source.replace('id:"selectedTextOverlay.moreDetails"', 'id:"selectedTextOverlay.moreDetailsChanged"'),
     (source) => source.replace("{onMoreDetails:C,", "{"),
     (source) => source.replace("k=a.A()", "k=a.A"),
@@ -211,7 +211,7 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
     (source) => source.replace("let{rect:r,", "let{portalTarget:n,rect:r,"),
     (source) => source.replace("toolbar(e,t,n){", "toolbarElsewhere(e,t,n){"),
     (source) => source.replace("return null==a&&null==l&&null==v?null:", "return null==a&&null==l?null:"),
-    (source) => source.replace("selectionRange:s,readReplyAction:null,", "selectionRange:s,"),
+    (source) => source.replace("shortcutSurface:d,selectedText:o,", "selectedText:o,"),
   ];
   const cases = [
     ...runtimeVariants.map((modify) => [modify(runtimeFixture()), overlayFixture()]),
@@ -265,7 +265,7 @@ test("already-patched validation rejects every incomplete or edited insertion by
     ["overlay", "{/*codex-linux-selected-text-more-details:+*/onMoreDetails:codexLinuxMoreDetails,",
       "{/*codex-linux-selected-text-more-details:+*/"],
     ["overlay", "&&null==codexLinuxMoreDetails", "&&null==broken"],
-    ["overlay", "o[9]=codexLinuxMoreDetails,", ""],
+    ["overlay", "o[10]=codexLinuxMoreDetails,", ""],
     ["overlay", "~20*/26", "~20*/27"],
     ["overlay", 'n("intl")', 'n("other")'],
     ["runtime", 'codexLinuxSelectedTextQuickChatRequire("composer").ch', 'codexLinuxSelectedTextQuickChatRequire("composer").other'],

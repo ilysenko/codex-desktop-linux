@@ -167,7 +167,7 @@ function existingChatStateFixture(stateName = "q8a") {
     'target=n??["conversation","thread"],',
     'error=Error("No conversation available for next-turn model update"),',
     'write=async e=>{if(e.model==="reject")throw error;return e.model!=="fail"},',
-    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=r?.persistAsDefault,x={model:t,reasoningEffort:n,persistAsDefault:persisted,onThreadModelApplied:r?.onThreadModelApplied,serviceTier:null==r?.serviceTier?function(e){return e?.serviceTier}(r):r.serviceTier},result=I.enqueueSelection(store,target,x,()=>write(x),null!=r?.threadSettings?"immediate":"debounced").catch(()=>!1);await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
+    'de;slot[0]!==store?(de=async function(t,n,r){let persisted=r?.persistAsDefault,x={pickerTurnId:null,model:t,reasoningEffort:n,persistAsDefault:persisted,onThreadModelApplied:r?.onThreadModelApplied,serviceTier:null==r?.serviceTier?function(e){return e?.serviceTier}(r):r.serviceTier},result=I.enqueueSelection(store,target,x,()=>write(x),null!=r?.threadSettings?"immediate":"debounced").catch(()=>!1);await result;return x},slot[0]=store,slot[1]=de):de=slot[1];',
     'return{modelSettings:null,async setModelAndReasoningEffortForNextTurn(e,t){let r={model:e,reasoningEffort:t};await I.enqueueSelection(store,target,r,()=>write(r),"immediate")},',
     "setModelAndReasoningEffort:de,error}}",
     "function Next(){}",

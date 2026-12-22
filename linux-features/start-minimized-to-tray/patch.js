@@ -196,7 +196,7 @@ function windowModeContract(source) {
   if (!match) return null;
   const [, webContents, mode, window] = match;
   const body = source.slice(match.index, findMatchingBrace(source, source.indexOf("{", match.index)) + 1);
-  const deferral = `if(!this.shouldShowPrimaryWindow()&&!${window}.isVisible())return void ${window}.once("show",()=>this.setPrimaryWindowMode(${webContents},${mode}));`;
+  const deferral = `if((!this.shouldShowPrimaryWindow()||this.windowManager.isWaitingForInitialActivation(${window}))&&!${window}.isVisible())return void ${window}.once("show",()=>this.setPrimaryWindowMode(${webContents},${mode}));`;
   return body.split(deferral).length === 2 ? match : null;
 }
 
