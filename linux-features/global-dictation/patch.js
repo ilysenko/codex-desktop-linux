@@ -13,18 +13,34 @@ const {
 } = require("../../scripts/patches/lib/global-shortcuts-portal.js");
 const IDENT = "[A-Za-z_$][\\w$]*";
 
-const DICTATION_SCOPE_NEEDLES = ["dictation.composer", "dictation.chatgpt", "dictation.global", "os-global"];
+const DICTATION_SCOPE_NEEDLES = [
+  ".data?.platform;return\"linux\"===",
+  "dictation.composer",
+  "dictation.chatgpt",
+  "dictation.global",
+  "os-global",
+];
+const DICTATION_SETTINGS_PATCH_MARKER = "codex-linux-global-dictation-settings-v1";
 const DICTATION_SCOPE_SELECTOR = new RegExp(
   `return${literal("linux")}===(?<platform>${IDENT})\\?` +
     `(?<get>${IDENT})\\((?<capability>${IDENT}\\.${IDENT}),\\{name:${literal("dictation.composer")}\\}\\)\\.isCapable\\|\\|` +
     `\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.chatgpt")}\\}\\)\\.isCapable\\?${literal("app")}:null:` +
-    `\\(${literal("darwin")}===\\k<platform>\\|\\|${literal("win32")}===\\k<platform>\\)&&` +
+    `${IDENT}\\.${IDENT}\\(\\k<platform>,${literal("darwin")},${literal("win32")}\\)&&` +
     `(?<globalCapability>\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.global")}\\}\\)\\.isCapable)\\?${literal("os-global")}:null`,
   "gu",
 );
 
+function matchesLinuxGlobalDictationSettingsContract(source) {
+  return [...source.matchAll(DICTATION_SCOPE_SELECTOR)].length === 1;
+}
+
 function applyLinuxGlobalDictationSettingsPatch(source) {
   const matches = [...source.matchAll(DICTATION_SCOPE_SELECTOR)];
+  const markerCount = source.split(DICTATION_SETTINGS_PATCH_MARKER).length - 1;
+  if (markerCount > 1 || (markerCount === 1 && matches.length > 0)) {
+    throw new Error("Ambiguous patched dictation shortcut scope selector");
+  }
+  if (markerCount === 1) return source;
   if (matches.length > 1) {
     throw new Error("Ambiguous dictation shortcut scope selector");
   }
@@ -33,8 +49,20 @@ function applyLinuxGlobalDictationSettingsPatch(source) {
   const { index, groups: { platform, globalCapability } } = matches[0];
   // Keep the upstream in-app fallback when the global service is unavailable.
   return source.slice(0, index) +
-    `return"linux"===${platform}&&${globalCapability}?"os-global":` +
+    `return"linux"===${platform}/*${DICTATION_SETTINGS_PATCH_MARKER}*/&&${globalCapability}?"os-global":` +
     source.slice(index + "return".length);
+}
+
+function applyLinuxGlobalDictationSettingsAssetPatch(source) {
+  const matches = [...source.matchAll(DICTATION_SCOPE_SELECTOR)];
+  const markerCount = source.split(DICTATION_SETTINGS_PATCH_MARKER).length - 1;
+  if (markerCount === 1 && matches.length === 0) return source;
+  if (matches.length !== 1 || markerCount !== 0) {
+    throw new Error(
+      `Expected exactly one dictation shortcut scope selector in matched asset; found ${matches.length}`,
+    );
+  }
+  return applyLinuxGlobalDictationSettingsPatch(source);
 }
 
 function warn(message) {
@@ -325,7 +353,7 @@ const descriptors = [
     assetNeedles: DICTATION_SCOPE_NEEDLES,
     missingDescription: "dictation shortcut scope bundle",
     skipDescription: "Linux global dictation settings",
-    apply: applyLinuxGlobalDictationSettingsPatch,
+    apply: applyLinuxGlobalDictationSettingsAssetPatch,
   }),
 ];
 
@@ -333,4 +361,5 @@ module.exports = {
   applyLinuxGlobalDictationMainProcessPatch,
   applyLinuxGlobalDictationSettingsPatch,
   descriptors,
+  matchesLinuxGlobalDictationSettingsContract,
 };

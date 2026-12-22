@@ -96,8 +96,8 @@ function dockIconVisibilityPattern(patched) {
   return new RegExp(
     `(?<result>${id})=(?<atom>${id})\\.${id}\\((?<store>${id}\\.${id}),` +
       `\\(\\{get:(?<get>${id})\\}\\)=>\\{if\\("prod"===(?<flavor>${id}\\.${id})\\.Agent\\|\\|${platformGate}\\)return null;` +
-      `let\\{data:(?<data>${id}),isPending:(?<pending>${id})\\}=\\k<get>\\((?<query>${id})\\);` +
-      `return \\k<pending>\\?void 0:\\k<data>\\?\\?null\\}\\)`,
+      `let\\{data:(?<data>${id})=null,isPending:(?<pending>${id})\\}=\\k<get>\\((?<query>${id})\\);` +
+      `return \\k<pending>\\?void 0:\\k<data>\\}\\)`,
     "g",
   );
 }

@@ -3,9 +3,10 @@
 const { escapeRegExp, findMatchingBrace } = require("../lib/minified-js.js");
 
 // The automation schedule owner lives in an rspack webview chunk. The current
-// SWC output inlines the single-time helper into the parser result:
-//   time:(t=p.byhour,n=p.byminute,r=p,i=ee(t),a=ee(n),
-//         null!=i&&null!=a?es(i,a):r.dtstart?es(r.dtstart.getHours(),...):h)
+// SWC output destructures the RRULE options and builds the single display
+// time from the first hour/minute values:
+//   let{dtstart:a,byhour:o,byminute:l,...}=r.options,d=o?.[0],m=l?.[0]??null;
+//   ... time:g?ei(d,m):ei(a.getHours(),a.getMinutes())
 // and the summary formats `e.time` through a module import call such as
 // `(0,u.mm)(e.time,t)`. Injected helpers are declared next to their only
 // caller and receive the combine/label functions as arguments, so they never
@@ -66,28 +67,25 @@ function containingNamedFunction(source, offset) {
 }
 
 function scheduleContract(source) {
-  // Parser result: capture the options binding, the inlined single-time
-  // expression and its combine function.
+  // Parser result: bind both value arrays, the DTSTART fallback, and the
+  // shared time combiner from one coherent result object.
   const parser = uniqueMatch(source, new RegExp(
-    `hasMultipleTimeValues:Array\\.isArray\\((${ID})\\.byhour\\)&&\\1\\.byhour\\.length>1\\|\\|` +
-      `Array\\.isArray\\(\\1\\.byminute\\)&&\\1\\.byminute\\.length>1,` +
-      `(interval:Math\\.max\\(1,Math\\.round\\(\\1\\.interval\\?\\?1\\)\\),(?:minute:${ID},)?` +
-      `origOptions:${ID}\\.origOptions,rruleText:${ID},` +
-      `time:\\((${ID})=\\1\\.byhour,(${ID})=\\1\\.byminute,(${ID})=\\1,(${ID})=(${CALLEE})\\(\\3\\),(${ID})=\\7\\(\\4\\),` +
-      `null!=\\6&&null!=\\8\\?(${CALLEE})\\(\\6,\\8\\):\\5\\.dtstart\\?\\9\\(\\5\\.dtstart\\.getHours\\(\\),\\5\\.dtstart\\.getMinutes\\(\\)\\):${ID}\\)),` +
-      `weekdays:${ID}\\}`,
+    `hasMultipleTimeValues:(?<count>${CALLEE})\\((?<hours>${ID})\\)>1\\|\\|\\k<count>\\((?<minutes>${ID})\\)>1,` +
+      `(?<middle>interval:Math\\.max\\(1,Math\\.round\\(${ID}\\?\\?1\\)\\),minute:${ID},` +
+      `origOptions:${ID}\\.origOptions,rruleText:${ID},utcStart:.{1,400}?,` +
+      `time:(?<available>${ID})\\?(?<combine>${CALLEE})\\((?<hour>${ID}),(?<minute>${ID})\\):\\k<combine>\\((?<dtstart>${ID})\\.getHours\\(\\),\\k<dtstart>\\.getMinutes\\(\\)\\),)` +
+      `weekdays:${ID}`,
     "gu",
   ));
   if (parser == null) return null;
-  const options = parser[1];
-  const combine = parser[9];
+  const { hours, minutes, dtstart, combine } = parser.groups;
   const parserOwner = containingNamedFunction(source, parser.index);
   if (parserOwner == null) return null;
 
   // Summary: the only consumer that formats `e.time` after rejecting
   // multi-time rules, called directly with the parser's result.
   const summaries = [...source.matchAll(new RegExp(
-    `(?<![\\w$])function (${ID})\\(e,t(?:,${ID}=![01])?\\)\\{if\\(!e\\|\\|e\\.hasMultipleTimeValues\\)return null;`,
+    `(?<![\\w$])function (${ID})\\(e,t,${ID}\\)\\{if\\(!e\\|\\|e\\.hasMultipleTimeValues\\)return null;`,
     "gu",
   ))].map((head) => namedFunction(source, head[1])).filter(Boolean);
   if (summaries.length !== 1) return null;
@@ -102,7 +100,7 @@ function scheduleContract(source) {
   ))];
   if (ownerCalls.length !== 1) return null;
 
-  return { parser, options, combine, parserOwner, summary, summarySource, label };
+  return { parser, hours, minutes, dtstart, combine, parserOwner, summary, summarySource, label };
 }
 
 function matchesAutomationScheduleContract(source) {
@@ -120,8 +118,9 @@ function hasCompleteAutomationSchedulePatch(source) {
 }
 
 function scopedScheduleContract(source) {
-  const anchor = source.indexOf("hasMultipleTimeValues:Array.isArray(");
-  if (anchor < 0 || source.indexOf("hasMultipleTimeValues:Array.isArray(", anchor + 1) >= 0) return null;
+  const anchors = [...source.matchAll(new RegExp(`hasMultipleTimeValues:${CALLEE}\\(`, "gu"))];
+  if (anchors.length !== 1) return null;
+  const anchor = anchors[0].index;
   const range = rspackModuleRange(source, anchor);
   if (range == null) return null;
   const contract = scheduleContract(source.slice(range.start, range.end));
@@ -141,11 +140,11 @@ function applyAutomationScheduleMultiTimePatch(source) {
     console.warn("WARN: Could not find automation schedule parser and summary contract — skipping RRULE multi-time patch");
     return source;
   }
-  const { parser, options, combine, parserOwner, summary, summarySource, label, offset } = contract;
-  const times = `codexLinuxRruleTimes(${options}.byhour,${options}.byminute,${options},${combine})`;
+  const { parser, hours, minutes, dtstart, combine, parserOwner, summary, summarySource, label, offset } = contract;
+  const times = `codexLinuxRruleTimes(${hours},${minutes},{dtstart:${dtstart}},${combine})`;
   const parserPatch =
-    `hasMultipleTimeValues:${times}.length>1,${parser[2]},timeValues:${times},` +
-    parser[0].slice(parser[0].lastIndexOf("weekdays:"));
+    `hasMultipleTimeValues:${times}.length>1,${parser.groups.middle}timeValues:${times},weekdays:` +
+    parser[0].slice(parser[0].lastIndexOf("weekdays:") + "weekdays:".length);
   const summaryPatch = summarySource
     .replace("if(!e||e.hasMultipleTimeValues)return null;", "if(!e)return null;")
     .replace(

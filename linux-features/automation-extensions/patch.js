@@ -18,8 +18,9 @@ const {
 // shape, so isolate the unique semantic owner and present only that factory to
 // it. This keeps ownership fail-closed without depending on a chunk name.
 function scheduleOwner(source) {
-  const anchor = source.indexOf("hasMultipleTimeValues:Array.isArray(");
-  if (anchor < 0 || source.indexOf("hasMultipleTimeValues:Array.isArray(", anchor + 1) >= 0) return null;
+  const anchors = [...source.matchAll(/hasMultipleTimeValues:(?:\(0,)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\(?/gu)];
+  if (anchors.length !== 1) return null;
+  const anchor = anchors[0].index;
   const marker = "__webpack_modules__={";
   let cursor = source.indexOf(marker);
   if (cursor < 0) return null;

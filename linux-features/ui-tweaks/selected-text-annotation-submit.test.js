@@ -30,17 +30,19 @@ const shortcutOwner = directModuleCalls(official.shortcutOwner).replace('"focusP
 // signed bundle's early guard, shared primary-modifier helper, and resolved
 // modified (Ctrl+Enter) submit mode.
 const annotationKeyDown = directModuleCalls(official.annotationKeyDown).replace(
+  "e=>{if(e.defaultPrevented||e.nativeEvent.isComposing)return;",
+  'e=>{"use owl ic1:1";if(e.defaultPrevented||e.nativeEvent.isComposing)return;').replace(
   'let a=e.nativeEvent.composedPath();if("Enter"===e.key&&',
   'if("Enter"!==e.key)return;let a=e.nativeEvent.composedPath();if(').replace(
   "(e.metaKey||e.ctrlKey)&&", "t$.L(e)&&").replace(
   'if(e.preventDefault(),e.stopPropagation(),e.repeat)return;null!=nH&&ed&&ec?n8("direct","keyboard"):null==nH&&ed?n8(n7,"keyboard"):n8("saved","keyboard")',
   'e.preventDefault(),e.stopPropagation(),e.repeat||n8(ap,"keyboard")');
 const keyboardMode = 'ac="saved",{activeCreateSubmitMode:az,primarySubmitMode:aO,modifiedSubmitMode:ap,' +
-  'createButtonMode:aH}=function({editCommentId:e,allowDirectSubmit:t,allowDirectSubmitOnEdit:n,' +
-  'defaultCreateSubmitMode:r,modifierActive:a}){let l=t?r:"saved";if(null!=e)return{activeCreateSubmitMode:l,' +
-  'primarySubmitMode:"saved",modifiedSubmitMode:t&&n?"direct":"saved",createButtonMode:l};' +
-  'let o=t&&"saved"===l?"direct":"saved";return{activeCreateSubmitMode:l,primarySubmitMode:l,' +
-  'modifiedSubmitMode:o,createButtonMode:a?o:l}}({editCommentId:nH,allowDirectSubmit:ed,' +
+  'createButtonMode:aH}=function({editCommentId:e,allowDirectSubmit:t,allowSavedSubmit:n,allowDirectSubmitOnEdit:r,' +
+  'defaultCreateSubmitMode:a,modifierActive:l}){let o=t?a:"saved";if(null!=e)return{activeCreateSubmitMode:o,' +
+  'primarySubmitMode:"saved",modifiedSubmitMode:t&&r?"direct":"saved",createButtonMode:o};' +
+  'let i=t&&(!n||"saved"===o)?"direct":"saved";return{activeCreateSubmitMode:o,primarySubmitMode:o,' +
+  'modifiedSubmitMode:i,createButtonMode:l?i:o}}({editCommentId:nH,allowDirectSubmit:ed,allowSavedSubmit:!0,' +
   'allowDirectSubmitOnEdit:ec,defaultCreateSubmitMode:ac,modifierActive:!1})';
 
 const enabledContext = { feature: { settings: { tweaks: { selection: { annotationSubmit: { enabled: true } } } } } };
@@ -338,11 +340,12 @@ test("missing or changed native annotation scope and Ctrl+Enter handling reject 
     (app) => rewrite(editor(app), "keyboardEventTarget:window,onDirectSubmit:T", "keyboardEventTarget:window"),
     (app) => fs.unlinkSync(card(app)),
     (app) => rewrite(card(app), "r.d(t,{s:()=>tq})", "r.d(t,{other:()=>tq})"),
+    (app) => rewrite(card(app), '"use owl ic1:1";', ""),
     (app) => rewrite(card(app), "t$.L(e)&&", ""),
     (app) => rewrite(card(app), "t$.L(e)&&", "(e.metaKey||e.ctrlKey)&&"),
     (app) => rewrite(card(app), 'n8(ap,"keyboard")', 'n8(ac,"keyboard")'),
-    (app) => rewrite(card(app), '"saved"===l?"direct":"saved"', '"saved"===l?"saved":"saved"'),
-    (app) => rewrite(card(app), 'modifiedSubmitMode:t&&n?"direct":"saved"', 'modifiedSubmitMode:"saved"'),
+    (app) => rewrite(card(app), '"saved"===o)?"direct":"saved"', '"saved"===o)?"saved":"saved"'),
+    (app) => rewrite(card(app), 'modifiedSubmitMode:t&&r?"direct":"saved"', 'modifiedSubmitMode:"saved"'),
     (app) => rewrite(card(app), "modifiedSubmitMode:ap,", "primaryMode:ap,"),
     (app) => rewrite(card(app), 'case"submit":"direct"===e?U(n.payload)', 'case"submit":"direct"===e?W(n.payload)'),
     (app) => rewrite(card(app), '}})};', '}}};'),

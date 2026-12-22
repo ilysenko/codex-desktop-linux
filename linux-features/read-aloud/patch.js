@@ -79,7 +79,7 @@ const FETCH_ROUTE_URL = `vscode://codex/${HANDLER_NAME}`;
 const FETCH_ROUTE_MARKER = "/*codex-linux-read-aloud-route*/";
 const FETCH_ROUTE_HELPER = "function codexLinuxReadAloudFetch(";
 const FETCH_REQUEST_ENTRY =
-  /async fetchHttp\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)(?:,[A-Za-z_$][\w$]*)*\)\{(?=(?:\/\*codex-linux-[a-z-]+-route\*\/[^\n]{0,4000}?)?if\(\2\.url===[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\)return this\.getDictationStreamConnectInfo\(\1,\2,\3\);)/g;
+  /async fetchHttp\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)(?:,[A-Za-z_$][\w$]*)*\)\{"use owl [^"]+";(?=(?:\/\*codex-linux-[a-z-]+-route\*\/[^\n]{0,4000}?)?if\(\2\.url===[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\)return this\.getDictationStreamConnectInfo\(\1,\2,\3\);)/g;
 const DICTATION_RESPONSE_METHOD = /async getDictationStreamConnectInfo\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\{/g;
 
 function count(source, needle) {
@@ -423,7 +423,7 @@ function inspectGeneralSettingsPage(source) {
     // `(0,n.jsx)(codexLinuxCommunityFeaturesInGuiSettings,{})`.
     const linuxChildren = `(?:\\(0,${escapeRegExp(jsx)}\\.jsx\\)\\(codexLinux[A-Za-z]+,\\{\\}\\),)*`;
     const pageCall = new RegExp(
-      `\\(0,${escapeRegExp(jsx)}\\.jsxs\\)\\([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)?,\\{(?:overview:[A-Za-z_$][\\w$]*,)?title:[A-Za-z_$][\\w$]*,children:\\[(${linuxChildren})([A-Za-z_$][\\w$]*),(${mount},)?([A-Za-z_$][\\w$]*)\\]\\}\\)`,
+      `\\(0,${escapeRegExp(jsx)}\\.jsxs\\)\\([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)?,\\{(?:overview:[A-Za-z_$][\\w$]*,)?title:[A-Za-z_$][\\w$]*,children:\\[(${linuxChildren})([A-Za-z_$][\\w$]*),(${mount},)?([A-Za-z_$][\\w$]*),([A-Za-z_$][\\w$]*)\\]\\}\\)`,
       "g",
     );
     for (const call of body.matchAll(pageCall)) {

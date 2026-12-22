@@ -4,15 +4,15 @@ const marker = "/*preferred-editor-file-links*/";
 // Match the unique compiled file-reference dispatch, not minified aliases or
 // filenames. Upstream compiles the click branches into one conditional chain
 // whose last branch opens the internal side panel:
-// `…:!panel||browser||modified?!modified||m.preview(path)&&panel?open({…,modifiedClick:modified,openInSidePanel:panel,…}):(async h=>{let{primaryTarget:t}=…;…openWorkspaceFile({…,modifiedClick:!0,openInSidePanel:!1,…})})(host):open({…side panel…})`.
-// The modified-click fallback that opens the primary external target is an
-// inline async function invoked with the host configuration.
+// `…:!panel||browserEligible||modified?!modified||m.preview(path)&&panel?open({…,browserEnabled:browserCapable,…}):fallback(host,browserCapable):open({…side panel…})`.
+// The modified-click fallback is a local helper invoked with the same host
+// and raw browser-capability values forwarded by the workspace-file branch.
 const I = "[$\\w]+";
 const anchor = new RegExp(
   String.raw`:!(${I})\|\|(${I})\|\|(${I})\?!\3\|\|${I}\.${I}\((${I})\)&&\1\?((?:${I}\.openWorkspaceFile|${I}))` +
-    String.raw`\(\{[^]{0,1200}?modifiedClick:\3,openInSidePanel:\1,onOpenTargetResolved:${I}\}\):` +
-    String.raw`\(async ${I}=>\{let\{primaryTarget:${I}\}=[^]{0,1200}?modifiedClick:!0,openInSidePanel:!1,[^]{0,400}?\}\)\(${I}\):\5` +
-    String.raw`\(\{([^{}]{0,500}?activatePresentationAnnotationOnboarding:!0,artifactNavigationTarget:${I},[^{}]{0,500}?hostConfig:${I},[^{}]{0,500}?openInSidePanel:\1,onOpenTargetResolved:${I})\}\)`,
+    String.raw`\(\{[^]{0,1200}?browserEnabled:(?<browserEnabled>${I}),[^]{0,1200}?modifiedClick:\3,openInSidePanel:\1,onOpenTargetResolved:${I}\}\):` +
+    String.raw`${I}\((?<host>${I}),\k<browserEnabled>\):\5` +
+    String.raw`\(\{(?<originalArgs>[^{}]{0,500}?activatePresentationAnnotationOnboarding:!0,artifactNavigationTarget:${I},[^{}]{0,500}?hostConfig:\k<host>,[^{}]{0,500}?openInSidePanel:\1,onOpenTargetResolved:${I})\}\)`,
   "g",
 );
 const sourcePath = /(?:\.(?:rs|py|pyi|js|jsx|ts|tsx|mjs|cjs|c|h|cc|cpp|hpp|go|java|kt|swift|rb|php|lua|sh|bash|fish|zsh|nix|toml|json|jsonc|ya?ml|xml|ini|conf|cfg|md|mdx|txt|log|lock|sql|css|scss|sass|less|vue|svelte|cmake|proto|graphql|gql)|(?:^|\/)(?:Dockerfile|Containerfile|Makefile|Justfile|README|LICENSE|\.gitignore|\.env))$/i;
@@ -21,7 +21,8 @@ function applyPreferredEditorFileLinks(source) {
   const matches = [...source.matchAll(anchor)];
   if (matches.length !== 1) return drift(source);
   const [match] = matches;
-  const [, , browserClick, modifiedClick, path, dispatch, originalArgs] = match;
+  const [, , browserClick, modifiedClick, path, dispatch] = match;
+  const { originalArgs } = match.groups;
   // Insert a new conditional branch directly before the upstream branch that
   // chooses between external/modified opening and the internal side panel.
   const index = match.index + 1;

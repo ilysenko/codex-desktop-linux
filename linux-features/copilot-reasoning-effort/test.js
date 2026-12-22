@@ -45,7 +45,7 @@ function withCapturedWarns(fn) {
 
 // Fixtures below follow the current official rspack/SWC shapes.
 function currentModelAndReasoningPersistenceFixture() {
-  return 'async function hook(){let l=await q.setDefaultModelConfig(e,t,eM.profile);if(c){let a=F.appServices?.copilot;if(null==a)return z(Error("Copilot is unavailable")),!1;return await p(a.setDefaultModel(e))}await q.updateThreadSettingsForNextTurn(ex,{...t,model:e.model,effort:e.reasoningEffort});return G={isLoadingForSubmit:eY,modelSettings:eX,setDefaultModelAndReasoningEffort:e0,async setModelAndReasoningEffortForNextTurn(e,t){let n=th(e);P.O(eI,ex,n);let r={model:n,reasoningEffort:t};await N.H(eI,tk,r,()=>tv(r),"immediate")},setModelAndReasoningEffort:eJ}}';
+  return 'async function hook(){let l=await q.setDefaultModelConfig(e,t,eM.profile);if(c){let a=F.appServices?.copilot;if(null==a)return z(Error("Copilot is unavailable")),!1;return await p(a.setDefaultModel(e))}let i=e.unsentThreadSettings;e.unsentThreadSettings=void 0;let a=q.resolve(ex),o={...i,model:e.model,effort:e.reasoningEffort,...void 0===r?{}:{serviceTier:r},multiAgentMode:f.Y},l=await a.updateThreadSettingsForNextTurn(ex,o,n,e.pickerTurnId);return G={isLoadingForSubmit:eY,modelSettings:eX,setDefaultModelAndReasoningEffort:e0,async setModelAndReasoningEffortForNextTurn(e,t,n){let r=th(e);P.O(eI,ex,r);let i={model:r,reasoningEffort:t};await N.H(eI,tk,i,()=>tv(i,void 0,n),"immediate")},setModelAndReasoningEffort:eJ}}';
 }
 
 function currentFilteredCopilotReasoningEffortModelListFixture() {
@@ -113,8 +113,8 @@ test("binds Copilot persistence to the current model-and-reasoning service", () 
     source.replace(".setDefaultModelConfig(e,t,eM.profile)", ".setDefaultModelConfig(e,eM.profile)"),
     source.replace("effort:e.reasoningEffort", "effort:e.model"),
     // The next-turn writer must receive the same model-and-effort selection.
-    source.replace("()=>tv(r)", "()=>tv(n)"),
-    source.replace("let r={model:n,reasoningEffort:t}", "let r={model:n,reasoningEffort:e}"),
+    source.replace("()=>tv(i,void 0,n)", "()=>tv(r,void 0,n)"),
+    source.replace("let i={model:r,reasoningEffort:t}", "let i={model:r,reasoningEffort:e}"),
     source.repeat(2),
   ]) {
     assert.equal(matchesCopilotModelAndReasoningPersistenceContract(drifted), false);

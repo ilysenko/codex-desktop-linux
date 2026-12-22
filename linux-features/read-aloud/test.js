@@ -27,7 +27,7 @@ const { requireName } = require("../../scripts/patches/lib/minified-js.js");
 // Current official desktop fetch wrapper shape (26.1209 rspack main chunk):
 // the per-window HTTP fetch service calls `fetchHttp`, whose first statement
 // serves the dictation route inline with a `{response}` or error envelope.
-const MAIN_FIXTURE = 'class Ra{options;constructor(e){this.options=e}createHttpFetchService(e,t){return{fetch:(e,r,i,n)=>this.fetchHttp(e,r,i,n,t())}}async fetchHttp(e,t,r,i,n){if(t.url===tg.ZxX)return this.getDictationStreamConnectInfo(e,t,r);throw Error("HTTP requests must use the desktop network.")}async getDictationStreamConnectInfo(e,t,r){try{if(r.throwIfAborted(),"POST"!==t.method)throw Error("Dictation connection setup requires POST.");return{response:Response.json({websocketUrl:"wss://example.invalid/"})}}catch(t){return{type:"fetch-response",responseType:"error",requestId:e,status:r.aborted?499:432,error:t instanceof Error?t.message:"Failed to prepare dictation stream connection."}}}}';
+const MAIN_FIXTURE = 'class Ra{options;constructor(e){this.options=e}createHttpFetchService(e,t){return{fetch:(e,r,i,n)=>this.fetchHttp(e,r,i,n,t())}}async fetchHttp(e,t,r,i,n){"use owl ic1:s1234";if(t.url===tg.ZxX)return this.getDictationStreamConnectInfo(e,t,r);throw Error("HTTP requests must use the desktop network.")}async getDictationStreamConnectInfo(e,t,r){try{if(r.throwIfAborted(),"POST"!==t.method)throw Error("Dictation connection setup requires POST.");return{response:Response.json({websocketUrl:"wss://example.invalid/"})}}catch(t){return{type:"fetch-response",responseType:"error",requestId:e,status:r.aborted?499:432,error:t instanceof Error?t.message:"Failed to prepare dictation stream connection."}}}}';
 const MAIN_GLOBALS = "const tg={ZxX:\"/codex/dictation-stream-connect-info\"};";
 
 function twice(fn, source) {
@@ -110,7 +110,7 @@ test("main bundle patch adds a Linux read aloud handler", () => {
   ].join("");
   const patched = twice(applyMainBundlePatch, source);
   assert.equal(patched.split("/*codex-linux-read-aloud-route*/").length - 1, 1);
-  assert.match(patched, /async fetchHttp\(e,t,r,i,n\)\{\/\*codex-linux-read-aloud-route\*\/if\("vscode:\/\/codex\/linux-read-aloud"===t\?\.url\)return codexLinuxReadAloudFetch\(e,t,r\);if\(t\.url===tg\.ZxX\)/);
+  assert.match(patched, /async fetchHttp\(e,t,r,i,n\)\{"use owl ic1:s1234";\/\*codex-linux-read-aloud-route\*\/if\("vscode:\/\/codex\/linux-read-aloud"===t\?\.url\)return codexLinuxReadAloudFetch\(e,t,r\);if\(t\.url===tg\.ZxX\)/);
   assert.doesNotMatch(patched, /"get-global-state"|"set-global-state"/);
   assert.match(patched, /function codexLinuxReadAloudSpeak\(input,options=\{\}\)/);
   assert.match(patched, /options\?\.requireEnabled!==!1/);
@@ -213,8 +213,9 @@ test("main route fails closed on missing, duplicate or drifted fetch entries", (
   const duplicate = `${MAIN_FIXTURE}${MAIN_FIXTURE.replace("class Ra", "class Rb")}`;
   const noResponseObject = MAIN_FIXTURE.replace("{response:Response.json(", "{body:Response.json(");
   const noErrorEnvelope = MAIN_FIXTURE.replace('{type:"fetch-response",responseType:"error",', '{type:"failure",');
+  const directiveFree = MAIN_FIXTURE.replace('"use owl ic1:s1234";', "");
   const retiredViewFetch = 'class Ra{async handleRequest(e,t){if("/codex/dictation-stream-connect-info"===t.url)return void await this.handleDictationStreamConnectInfoRequest(e,t)}}';
-  for (const source of [missing, duplicate, noResponseObject, noErrorEnvelope, retiredViewFetch]) {
+  for (const source of [missing, duplicate, noResponseObject, noErrorEnvelope, directiveFree, retiredViewFetch]) {
     const { result, warnings } = captureWarnings(() => applyMainBundlePatch(source));
     assert.equal(result, source);
     assert.match(warnings.join("\n"), /unique desktop fetch request entry/);
@@ -228,18 +229,18 @@ test("main route fails closed on missing, duplicate or drifted fetch entries", (
 
 test("main route composes with other Linux fetch routes in the same request entry", () => {
   const foreignRoute = '/*codex-linux-start-minimized-to-tray-route*/if("vscode://codex/codex-linux-start-minimized-to-tray"===t?.url)return codexLinuxTrayFetch(e,t,r);';
-  const routed = MAIN_FIXTURE.replace("async fetchHttp(e,t,r,i,n){", `async fetchHttp(e,t,r,i,n){${foreignRoute}`);
+  const routed = MAIN_FIXTURE.replace('"use owl ic1:s1234";', `"use owl ic1:s1234";${foreignRoute}`);
   const patched = applyMainBundlePatch(routed);
   assert.notEqual(patched, routed);
   assert.equal(applyMainBundlePatch(patched), patched);
-  assert.ok(patched.includes(`async fetchHttp(e,t,r,i,n){/*codex-linux-read-aloud-route*/`));
+  assert.ok(patched.includes(`async fetchHttp(e,t,r,i,n){"use owl ic1:s1234";/*codex-linux-read-aloud-route*/`));
   assert.ok(patched.includes(`${foreignRoute}if(t.url===tg.ZxX)`));
   // Either application order keeps both routes and the official dictation route.
   const readAloudFirst = applyMainBundlePatch(MAIN_FIXTURE);
-  const trayAfter = readAloudFirst.replace("async fetchHttp(e,t,r,i,n){", `async fetchHttp(e,t,r,i,n){${foreignRoute}`);
+  const trayAfter = readAloudFirst.replace('"use owl ic1:s1234";', `"use owl ic1:s1234";${foreignRoute}`);
   assert.equal(applyMainBundlePatch(trayAfter), trayAfter);
   assert.ok(trayAfter.includes(`${foreignRoute}/*codex-linux-read-aloud-route*/`));
-  const unknownPrefix = MAIN_FIXTURE.replace("async fetchHttp(e,t,r,i,n){", "async fetchHttp(e,t,r,i,n){otherCode();");
+  const unknownPrefix = MAIN_FIXTURE.replace('"use owl ic1:s1234";', '"use owl ic1:s1234";otherCode();');
   const { result, warnings } = captureWarnings(() => applyMainBundlePatch(unknownPrefix));
   assert.equal(result, unknownPrefix);
   assert.match(warnings.join("\n"), /unique desktop fetch request entry/);
@@ -1514,7 +1515,7 @@ test("assistant runtime descriptor reports applied then already-applied for the 
   }
 });
 
-function generalSettingsFixture({ page = "s=(0,n.jsxs)(eG.P,{title:t,children:[e,a]})", extra = "" } = {}) {
+function generalSettingsFixture({ page = "s=(0,n.jsxs)(eG.P,{title:t,children:[e,r,a]})", extra = "" } = {}) {
   return [
     "export const __rspack_esm_id=572868;export const __rspack_esm_ids=[572868];export const __webpack_modules__={qBpP(e,t,a){",
     'var n=a("ABep"),r=a("QosV");',
@@ -1548,15 +1549,16 @@ test("general settings patch mounts the read aloud section into the current Gene
   assert.equal(patched.split("codex-linux-read-aloud-settings-mount").length - 1, 1);
   assert.match(
     patched,
-    /children:\[e,\(0,n\.jsx\)\("div",\{className:"codex-linux-read-aloud-settings-mount",ref:codexLinuxReadAloudSettingsRoot=>\{codexLinuxReadAloudSettingsRoot&&globalThis\.codexLinuxReadAloudMountSettings\?\.\(codexLinuxReadAloudSettingsRoot\)\}\}\),a\]/,
+    /children:\[e,\(0,n\.jsx\)\("div",\{className:"codex-linux-read-aloud-settings-mount",ref:codexLinuxReadAloudSettingsRoot=>\{codexLinuxReadAloudSettingsRoot&&globalThis\.codexLinuxReadAloudMountSettings\?\.\(codexLinuxReadAloudSettingsRoot\)\}\}\),r,a\]/,
   );
 
   const mounted = [];
   const page = evaluateGeneralSettingsPage(patched, { codexLinuxReadAloudMountSettings: (root) => mounted.push(root) });
   assert.equal(page.type, "Page");
-  const [content, mount, toys] = page.props.children;
+  const [content, mount, secondary, toys] = page.props.children;
   assert.equal(content.type.name, "aR");
   assert.equal(toys.type, "Toys");
+  assert.equal(typeof secondary.c, "function");
   assert.equal(mount.type, "div");
   assert.equal(mount.props.className, "codex-linux-read-aloud-settings-mount");
   const root = { id: "root" };
@@ -1582,20 +1584,20 @@ test("general settings mount composes with leading marked Linux page rows in eit
     }, source);
     const patched = apply(generalSettingsFixture());
     assert.equal(apply(patched), patched);
-    assert.ok(patched.includes(`children:[${community}e,${mount},a]`));
+    assert.ok(patched.includes(`children:[${community}e,${mount},r,a]`));
     assert.equal(matchesGeneralSettingsPageContract(patched), true);
   }
   // Unmarked leading children remain upstream drift.
-  const drifted = generalSettingsFixture({ page: "s=(0,n.jsxs)(eG.P,{title:t,children:[(0,n.jsx)(Other,{}),e,a]})" });
+  const drifted = generalSettingsFixture({ page: "s=(0,n.jsxs)(eG.P,{title:t,children:[(0,n.jsx)(Other,{}),e,r,a]})" });
   assert.equal(matchesGeneralSettingsPageContract(drifted), false);
 });
 
 test("general settings patch fails closed when the General page contract drifts", () => {
   const sources = [
-    generalSettingsFixture({ page: "s=(0,n.jsxs)(eG.P,{title:t,children:[e,a,o]})" }),
+    generalSettingsFixture({ page: "s=(0,n.jsxs)(eG.P,{title:t,children:[e,a]})" }),
     generalSettingsFixture({ page: "s=(0,n.jsx)(eG.P,{title:t,children:e})" }),
     generalSettingsFixture({
-      extra: 'function aH(){let t=(0,n.jsx)(eH.s,{slug:"general-settings"});return(0,n.jsxs)(eG.P,{title:t,children:[e,a]})}',
+      extra: 'function aH(){let t=(0,n.jsx)(eH.s,{slug:"general-settings"});return(0,n.jsxs)(eG.P,{title:t,children:[e,r,a]})}',
     }),
     generalSettingsFixture({ extra: 'const stale="codex-linux-read-aloud-settings-mount";' }),
   ];
