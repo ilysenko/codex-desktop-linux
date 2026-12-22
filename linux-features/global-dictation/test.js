@@ -16,6 +16,7 @@ const { findWebviewAssetsContaining } = require("../../scripts/patches/lib/asset
 const {
   applyMainBundlePatchDescriptors,
   applyMainProcessChunkPatchDescriptors,
+  applyWebviewAssetPatchDescriptors,
   normalizePatchDescriptors,
 } = require("../../scripts/patches/engine.js");
 const {
@@ -533,12 +534,79 @@ test("settings patch leaves drifted selectors alone and rejects ambiguous matche
   );
 });
 
+const [settingsDescriptor] = normalizePatchDescriptors([
+  {
+    ...descriptors.find(({ id }) => id === "linux-global-dictation-settings"),
+    id: "feature:global-dictation:linux-global-dictation-settings",
+    sourceKind: "feature",
+    featureId: "global-dictation",
+  },
+]);
+
+function withDictationSettingsAssets(files, run) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "global-dictation-settings-"));
+  const assets = path.join(root, "webview", "assets", "async");
+  fs.mkdirSync(assets, { recursive: true });
+  for (const [name, source] of Object.entries(files)) {
+    fs.writeFileSync(path.join(assets, name), source);
+  }
+  try {
+    return run(root, assets);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("settings descriptor patches every semantic owner and remains idempotent", () => {
+  withDictationSettingsAssets({
+    "101.aaaaaaaaaa.js": `function first(platform,get,capabilities,supported){metadata.data?.platform;${dictationScopeSelector}}`,
+    "202.bbbbbbbbbb.js": `function second(platform,get,capabilities,supported){metadata.data?.platform;${dictationScopeSelector}}`,
+  }, (root, assets) => {
+    const report = createPatchReport();
+    applyWebviewAssetPatchDescriptors(root, [settingsDescriptor], {}, report);
+    assert.equal(report.patches[0].status, "applied");
+    for (const name of fs.readdirSync(assets)) {
+      const patched = fs.readFileSync(path.join(assets, name), "utf8");
+      assert.match(patched, /codex-linux-global-dictation-settings-v1/);
+    }
+
+    const secondReport = createPatchReport();
+    applyWebviewAssetPatchDescriptors(root, [settingsDescriptor], {}, secondReport);
+    assert.equal(secondReport.patches[0].status, "already-applied");
+  });
+});
+
+test("settings descriptor fails closed without partially patching ambiguous owners", (t) => {
+  const decoy =
+    `const platformContract='.data?.platform;return"linux"===';` +
+    `const capabilities=["dictation.composer","dictation.chatgpt","dictation.global","os-global"];`;
+  withDictationSettingsAssets({
+    "101.aaaaaaaaaa.js": `function owner(platform,get,capabilities,supported){metadata.data?.platform;${dictationScopeSelector}}`,
+    "202.bbbbbbbbbb.js": decoy,
+  }, (root, assets) => {
+    t.mock.method(console, "warn", () => {});
+    const report = createPatchReport();
+    applyWebviewAssetPatchDescriptors(root, [settingsDescriptor], {}, report);
+    assert.equal(report.patches[0].status, "skipped-optional");
+    assert.match(report.patches[0].reason, /Expected exactly one dictation shortcut scope selector/);
+    assert.doesNotMatch(
+      fs.readFileSync(path.join(assets, "101.aaaaaaaaaa.js"), "utf8"),
+      /codex-linux-global-dictation-settings-v1/,
+    );
+    assert.equal(fs.readFileSync(path.join(assets, "202.bbbbbbbbbb.js"), "utf8"), decoy);
+  });
+});
+
 test("settings patch reaches every signed dictation scope owner", {
   skip: !process.env.CODEX_SIGNED_EXTRACTED_APP,
 }, () => {
   const root = process.env.CODEX_SIGNED_EXTRACTED_APP;
   const names = findWebviewAssetsContaining(root, [
-    "dictation.composer", "dictation.chatgpt", "dictation.global", "os-global",
+    ".data?.platform;return\"linux\"===",
+    "dictation.composer",
+    "dictation.chatgpt",
+    "dictation.global",
+    "os-global",
   ]).filter((name) => {
     const source = fs.readFileSync(path.join(root, "webview", "assets", name), "utf8");
     return matchesLinuxGlobalDictationSettingsContract(source);
