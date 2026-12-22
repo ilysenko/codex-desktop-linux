@@ -18,10 +18,14 @@ const DICTATION_SCOPE_SELECTOR = new RegExp(
   `return${literal("linux")}===(?<platform>${IDENT})\\?` +
     `(?<get>${IDENT})\\((?<capability>${IDENT}\\.${IDENT}),\\{name:${literal("dictation.composer")}\\}\\)\\.isCapable\\|\\|` +
     `\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.chatgpt")}\\}\\)\\.isCapable\\?${literal("app")}:null:` +
-    `\\(${literal("darwin")}===\\k<platform>\\|\\|${literal("win32")}===\\k<platform>\\)&&` +
+    `${IDENT}\\.${IDENT}\\(\\k<platform>,${literal("darwin")},${literal("win32")}\\)&&` +
     `(?<globalCapability>\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.global")}\\}\\)\\.isCapable)\\?${literal("os-global")}:null`,
   "gu",
 );
+
+function matchesLinuxGlobalDictationSettingsContract(source) {
+  return [...source.matchAll(DICTATION_SCOPE_SELECTOR)].length === 1;
+}
 
 function applyLinuxGlobalDictationSettingsPatch(source) {
   const matches = [...source.matchAll(DICTATION_SCOPE_SELECTOR)];
@@ -323,6 +327,7 @@ const descriptors = [
     order: 20_150,
     ciPolicy: "optional",
     assetNeedles: DICTATION_SCOPE_NEEDLES,
+    assetMatch: matchesLinuxGlobalDictationSettingsContract,
     missingDescription: "dictation shortcut scope bundle",
     skipDescription: "Linux global dictation settings",
     apply: applyLinuxGlobalDictationSettingsPatch,
@@ -333,4 +338,5 @@ module.exports = {
   applyLinuxGlobalDictationMainProcessPatch,
   applyLinuxGlobalDictationSettingsPatch,
   descriptors,
+  matchesLinuxGlobalDictationSettingsContract,
 };

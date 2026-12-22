@@ -3952,6 +3952,7 @@ test(
   () => {
     const assetsDir = path.join(SIGNED_APP, "webview", "assets");
     const patchedAssets = new Map();
+    const outboundTabOwners = new Set();
     const descriptors = remoteMobilePatchDescriptors
       .filter((descriptor) => descriptor.phase === "webview-asset")
       .sort((left, right) => left.order - right.order);
@@ -3961,6 +3962,9 @@ test(
       if (descriptor.assetMatch != null) names = names.filter((name) => descriptor.assetMatch(read(name), name, {}));
       assert.ok(names.length > 0, descriptor.id);
       if (descriptor.assetMatch != null) assert.equal(names.length, 1, descriptor.id);
+      if (descriptor.id === "linux-remote-control-settings-ux") {
+        for (const name of names) outboundTabOwners.add(name);
+      }
       for (const name of names) {
         const source = read(name);
         const result = captureWarns(() => descriptor.apply(source, {}));
@@ -3978,8 +3982,12 @@ test(
       const source = fs.readFileSync(path.join(assetsDir, name), "utf8");
       assert.equal(source.split('CODEX_MOBILE_SETUP_COMPLETED:"codex-mobile-has-connected-device"').length - 1, 1, name);
     }
-    // The shared tab selector is emitted into two signed chunks.
-    assert.equal([...patchedAssets.values()].filter((source) => source.includes("codexLinuxRemoteControlOutboundTabGate")).length, 2);
+    const patchedOutboundTabOwners = new Set(
+      [...patchedAssets]
+        .filter(([, source]) => source.includes("codexLinuxRemoteControlOutboundTabGate"))
+        .map(([name]) => name),
+    );
+    assert.deepEqual(patchedOutboundTabOwners, outboundTabOwners);
     for (const [name, patched] of patchedAssets) {
       execFileSyncForModuleCheck(patched, name);
     }

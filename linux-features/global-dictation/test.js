@@ -19,7 +19,10 @@ const {
   normalizePatchDescriptors,
 } = require("../../scripts/patches/engine.js");
 const {
-  descriptors, applyLinuxGlobalDictationMainProcessPatch, applyLinuxGlobalDictationSettingsPatch,
+  descriptors,
+  applyLinuxGlobalDictationMainProcessPatch,
+  applyLinuxGlobalDictationSettingsPatch,
+  matchesLinuxGlobalDictationSettingsContract,
 } = require("./patch.js");
 const { applyHyprlandOverlayPatch } = require("./hyprland-overlay.js");
 
@@ -487,15 +490,20 @@ test("feature descriptors cover shortcuts, the Hyprland window, and renderer set
 const dictationScopeSelector =
   'return"linux"===platform?get(capabilities.G,{name:"dictation.composer"}).isCapable||' +
   'get(capabilities.G,{name:"dictation.chatgpt"}).isCapable?"app":null:' +
-  '("darwin"===platform||"win32"===platform)&&get(capabilities.G,{name:"dictation.global"}).isCapable?"os-global":null';
+  'supported.on(platform,"darwin","win32")&&get(capabilities.G,{name:"dictation.global"}).isCapable?"os-global":null';
 
 test("settings prefer supported global dictation on Linux and preserve the in-app fallback", () => {
   const patched = applyLinuxGlobalDictationSettingsPatch(dictationScopeSelector);
   assert.notEqual(patched, dictationScopeSelector);
   assert.equal(applyLinuxGlobalDictationSettingsPatch(patched), patched);
-  const scope = vm.runInNewContext(`(function(platform,get,capabilities){${patched}})`);
+  const scope = vm.runInNewContext(`(function(platform,get,capabilities,supported){${patched}})`);
   const resolveScope = (platform, ...enabled) =>
-    scope(platform, (_, { name }) => ({ isCapable: enabled.includes(name) }), { G: null });
+    scope(
+      platform,
+      (_, { name }) => ({ isCapable: enabled.includes(name) }),
+      { G: null },
+      { on: (candidate, ...supported) => supported.includes(candidate) },
+    );
 
   assert.equal(resolveScope("linux", "dictation.global", "dictation.composer"), "os-global");
   assert.equal(resolveScope("linux", "dictation.global"), "os-global");
@@ -511,6 +519,14 @@ test("settings prefer supported global dictation on Linux and preserve the in-ap
 test("settings patch leaves drifted selectors alone and rejects ambiguous matches", () => {
   const drifted = dictationScopeSelector.replace("dictation.global", "dictation.unknown");
   assert.equal(applyLinuxGlobalDictationSettingsPatch(drifted), drifted);
+  assert.equal(matchesLinuxGlobalDictationSettingsContract(dictationScopeSelector), true);
+  assert.equal(matchesLinuxGlobalDictationSettingsContract(drifted), false);
+  assert.equal(
+    matchesLinuxGlobalDictationSettingsContract(
+      'let capabilities=["dictation.composer","dictation.chatgpt","dictation.global","os-global"]',
+    ),
+    false,
+  );
   assert.throws(
     () => applyLinuxGlobalDictationSettingsPatch(`${dictationScopeSelector};${dictationScopeSelector}`),
     /Ambiguous dictation shortcut scope selector/,
@@ -523,7 +539,10 @@ test("settings patch reaches every signed dictation scope owner", {
   const root = process.env.CODEX_SIGNED_EXTRACTED_APP;
   const names = findWebviewAssetsContaining(root, [
     "dictation.composer", "dictation.chatgpt", "dictation.global", "os-global",
-  ]);
+  ]).filter((name) => {
+    const source = fs.readFileSync(path.join(root, "webview", "assets", name), "utf8");
+    return matchesLinuxGlobalDictationSettingsContract(source);
+  });
   assert.ok(names.length > 0);
   const patchedNames = [];
   for (const name of names) {
@@ -538,8 +557,7 @@ test("settings patch reaches every signed dictation scope owner", {
     });
     assert.equal(check.status, 0, name);
   }
-  // Signed stable 26.1212.21740 has six selector owners.
-  assert.equal(patchedNames.length, 6, patchedNames.join(","));
+  assert.deepEqual(patchedNames.sort(), names.sort(), "Every semantic selector owner must patch exactly once");
 });
 
 test("X11 release watcher exits when a required modifier is released", () => {

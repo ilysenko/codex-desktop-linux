@@ -82,7 +82,7 @@ test("every current signed webview descriptor patches its rspack owners idempote
   const expectedOwners = {
     "ui-availability": 1,
     "host-platform": 1,
-    // The Plugins presentation module is duplicated into several lazy chunks.
+    // The Plugins presentation module may be duplicated into lazy chunks.
     "native-settings-visibility": null,
   };
   for (const descriptor of descriptors.filter(({ phase }) => phase === "webview-asset")) {
@@ -93,7 +93,7 @@ test("every current signed webview descriptor patches its rspack owners idempote
       }))
       .filter(({ source }) => descriptor.assetMatch?.(source) ?? true);
     const expected = expectedOwners[descriptor.id];
-    if (expected == null) assert.ok(owners.length > 1, descriptor.id);
+    if (expected == null) assert.ok(owners.length > 0, descriptor.id);
     else assert.equal(owners.length, expected, descriptor.id);
     for (const { assetName, source } of owners) {
       const patched = quietly(() => descriptor.apply(source));
