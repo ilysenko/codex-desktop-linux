@@ -17,9 +17,9 @@ const {
 } = require("./patch.js");
 const readAloud = require("../read-aloud/patch.js");
 
-// Current official desktop fetch wrapper shape (26.1209 rspack main chunk).
+// Current official desktop fetch wrapper shape (26.1218 rspack main chunk).
 const MAIN_FIXTURE =
-  '"use strict";const tg={ZxX:"/codex/dictation-stream-connect-info"};class Ra{options;constructor(e){this.options=e}createHttpFetchService(e,t){return{fetch:(e,r,i,n)=>this.fetchHttp(e,r,i,n,t())}}async fetchHttp(e,t,r,i,n){if(t.url===tg.ZxX)return this.getDictationStreamConnectInfo(e,t,r);throw Error("HTTP requests must use the desktop network.")}async getDictationStreamConnectInfo(e,t,r){try{if(r.throwIfAborted(),"POST"!==t.method)throw Error("Dictation connection setup requires POST.");return{response:Response.json({websocketUrl:"wss://example.invalid/"})}}catch(t){return{type:"fetch-response",responseType:"error",requestId:e,status:r.aborted?499:432,error:t instanceof Error?t.message:"Failed to prepare dictation stream connection."}}}}';
+  '"use strict";const tg={ZxX:"/codex/dictation-stream-connect-info"};class Ra{options;constructor(e){this.options=e}createHttpFetchService(e,t){return{fetch:(e,r,i,n)=>this.fetchHttp(e,r,i,n,t())}}async fetchHttp(e,t,r,i,n){"use owl ic1:s1234";if(t.url===tg.ZxX)return this.getDictationStreamConnectInfo(e,t,r);throw Error("HTTP requests must use the desktop network.")}async getDictationStreamConnectInfo(e,t,r){try{if(r.throwIfAborted(),"POST"!==t.method)throw Error("Dictation connection setup requires POST.");return{response:Response.json({websocketUrl:"wss://example.invalid/"})}}catch(t){return{type:"fetch-response",responseType:"error",requestId:e,status:r.aborted?499:432,error:t instanceof Error?t.message:"Failed to prepare dictation stream connection."}}}}';
 
 function warnings(fn) {
   const original = console.warn;
@@ -52,7 +52,7 @@ test("main bundle gets one route ahead of the dictation route, once", () => {
   const patched = twice(applyMainBundlePatch, MAIN_FIXTURE);
   assert.match(
     patched,
-    /async fetchHttp\(e,t,r,i,n\)\{\/\*codex-linux-skydive-route\*\/if\("vscode:\/\/codex\/linux-skydive"===t\?\.url\)return codexLinuxSkydiveFetch\(e,t,r\);if\(t\.url===tg\.ZxX\)/,
+    /async fetchHttp\(e,t,r,i,n\)\{"use owl ic1:s1234";\/\*codex-linux-skydive-route\*\/if\("vscode:\/\/codex\/linux-skydive"===t\?\.url\)return codexLinuxSkydiveFetch\(e,t,r\);if\(t\.url===tg\.ZxX\)/,
   );
   assert.ok(patched.startsWith('"use strict";var codexLinuxSkydiveRuntime'));
   assert.ok(!patched.includes("\n"), "the injected runtime stays on one line");
@@ -74,7 +74,9 @@ test("main bundle route coexists with read aloud in either order", () => {
 
 test("main bundle patch fails closed when the fetch entry drifts", () => {
   for (const drifted of [
-    MAIN_FIXTURE.replace("async fetchHttp(e,t,r,i,n){if(t.url===tg.ZxX)", "async fetchHttp(e,t,r,i,n){if(t.url!==tg.ZxX)"),
+    MAIN_FIXTURE.replace("if(t.url===tg.ZxX)", "if(t.url!==tg.ZxX)"),
+    MAIN_FIXTURE.replace('"use owl ic1:s1234";', ""),
+    MAIN_FIXTURE.replace('"use owl ic1:s1234";', '"use owl ic1:s1234";otherCode();'),
     MAIN_FIXTURE.replace("{response:Response.json(", "{reply:Response.json("),
     `${MAIN_FIXTURE}/*codex-linux-skydive-route*/`,
   ]) {
@@ -842,8 +844,8 @@ const UPSTREAM_ASSETS = {
     'FTWy(e,t,n){var r=n("YTz9"),d=n("AVZA"),vx=n("IOau"),t9=n("lIR5"),l5=n("rmk3"),te=n("WO5N"),vS=n("ztkB"),c=n("fo2r"),s=n("RqCy"),p=n("OWtl"),rG=n("SGsN");' +
     // Toasts as the footer module raises them.
     'function vT(e){let g=s.g(p.u),h=c.g(p.u);return()=>{g.get(rG.I).danger("a",{description:e}),g.get(rG.I).danger("b",{}),h.get(rG.I).danger("c",{})}}' +
-    'function vI(e){let n=e.label,w=e.onClick,_=!1,T=null,k=n;let f=(0,r.jsx)(v_,{children:(0,r.jsx)(vx.i,{pill:!0,"aria-label":n,disabled:_,"aria-busy":_,onClick:w,children:T})});return(0,r.jsx)(t9.m,{side:"top",content:k,children:f})}' +
-    'function v_(e){let{children:s}=e,[o]=(0,d.useState)(0),n=[{id:"remind-me-in-one-hour",message:te.z({id:"appHeader.remindMeInOneHour",defaultMessage:"Remind me in one hour"}),onSelect:()=>{}}];return(0,r.jsx)(l5.t,{items:n,children:s})}' +
+    'function vI(e){let t,h,k,[o]=(0,d.useState)(0),n=e.label,w=e.onClick,_=!1,T=null;t=t9.m,h="top",k=n;let f=(0,r.jsx)(v_,{children:(0,r.jsx)(vx.i,{pill:!0,"aria-label":n,disabled:_,"aria-busy":_,onClick:w,children:T})});return(0,r.jsx)(t,{side:h,content:k,children:f})}' +
+    'function v_(e){let t,{children:s}=e,l=c.g(p.u);t=te.m(l);return(0,r.jsx)(l5.t,{items:t,children:s})}' +
     'function vw(e){let{profile:c,usage:d}=e,h=null;return(0,r.jsx)(vS,{alignTrailingWithRows:!0,leading:c,trailing:(0,r.jsxs)(r.Fragment,{children:[d,h]})})}' +
     "n.d(t,{},{vw})}};",
   "async/526419.js":
@@ -1029,8 +1031,10 @@ test("the sidebar button falls back to its label when the footer has no toasts",
 test("the sidebar button patch fails closed when the footer drifts", () => {
   for (const [from, to] of [
     ["alignTrailingWithRows:!0,leading:c,", "leading:c,"],
-    ['(0,r.jsx)(t9.m,{side:"top",content:k,children:f})', "f"],
-    ["(0,r.jsx)(l5.t,{items:n,children:s})", "s"],
+    ["(0,r.jsx)(t,{side:h,content:k,children:f})", "f"],
+    ['t=t9.m,h="top",k=n', 't=t9.m,h="bottom",k=n'],
+    ["(0,r.jsx)(l5.t,{items:t,children:s})", "s"],
+    ["t=te.m(l)", "t=[]"],
   ]) {
     const drifted = { ...UPSTREAM_ASSETS, "async/276681.js": UPSTREAM_ASSETS["async/276681.js"].replace(from, to) };
     withWebview(drifted, ({ root, read }) => {

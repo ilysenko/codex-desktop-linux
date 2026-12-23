@@ -40,16 +40,17 @@ function inlineSource(file) {
 
 // Since 26.1209 webview HTTP requests reach the main process through the
 // per-window HTTP fetch service, which calls the fetch wrapper's
-// `async fetchHttp(requestId,request,signal,...)`. Its first statement serves
-// the dictation route inline and answers with `{response}` or an error
-// envelope. Skydive routes its own single URL ahead of that statement. Other
+// `async fetchHttp(requestId,request,signal,...)`. After its `"use owl ..."`
+// directive, its first statement serves the dictation route inline and answers
+// with `{response}` or an error envelope. Skydive routes its own single URL
+// between the two, so the directive stays first. Other
 // Linux routes may already sit there as `/*codex-linux-<id>-route*/`
 // statements; the entry tolerates them in any order.
 const FETCH_ROUTE_URL = `vscode://codex/${HANDLER_NAME}`;
 const FETCH_ROUTE_MARKER = "/*codex-linux-skydive-route*/";
 const FETCH_ROUTE_HELPER = "function codexLinuxSkydiveFetch(";
 const FETCH_REQUEST_ENTRY =
-  /async fetchHttp\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)(?:,[A-Za-z_$][\w$]*)*\)\{(?=(?:\/\*codex-linux-[a-z-]+-route\*\/[^\n]{0,4000}?)?if\(\2\.url===[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\)return this\.getDictationStreamConnectInfo\(\1,\2,\3\);)/g;
+  /async fetchHttp\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)(?:,[A-Za-z_$][\w$]*)*\)\{"use owl [^"]+";(?=(?:\/\*codex-linux-[a-z-]+-route\*\/[^\n]{0,4000}?)?if\(\2\.url===[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?\)return this\.getDictationStreamConnectInfo\(\1,\2,\3\);)/g;
 const DICTATION_RESPONSE_METHOD =
   /async getDictationStreamConnectInfo\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\{/g;
 
@@ -486,14 +487,20 @@ function sidebarButtonContract(assets) {
   const body = asset.source.slice(module.start, module.end);
   const j = escapeRegExp(jsx);
   // The update button beside it: an icon button in a context menu wrapper,
-  // under a tooltip.
+  // under a tooltip whose component and side are assigned to variables first
+  // (`t=<tooltip>,p="top",f=<label>`). The wrapper takes its items from
+  // another module (`t=<items>.m(<store>)`).
   const update = unique(body, new RegExp(`\\(0,${j}\\.jsx\\)\\((${ID}),\\{children:\\(0,${j}\\.jsx\\)\\((${REF}),\\{pill:!0,"aria-label":`, "g"));
-  const tooltip = unique(body, new RegExp(`\\(0,${j}\\.jsx\\)\\((${REF}),\\{side:"top",content:${ID},children:${ID}\\}\\)`, "g"));
+  const tip = unique(body, new RegExp(`\\(0,${j}\\.jsx\\)\\((${ID}),\\{side:(${ID}),content:(${ID}),children:${ID}\\}\\)`, "g"));
+  const tooltip = tip && unique(body, new RegExp(`(?<![\\w$.])${escapeRegExp(tip[1])}=(${ID}\\.${ID}),${escapeRegExp(tip[2])}="top",${escapeRegExp(tip[3])}=${ID}(?![\\w$.(])`, "g"));
   const wrapper = update && unique(body, new RegExp(`function ${escapeRegExp(update[1])}\\(${ID}\\)\\{`, "g"));
   const wrapperEnd = wrapper && findMatchingBrace(body, wrapper.index + wrapper[0].length - 1);
   const wrapperBody = wrapper && wrapperEnd > 0 ? body.slice(wrapper.index, wrapperEnd + 1) : "";
-  const menu = wrapperBody.includes("onSelect:") &&
-    unique(wrapperBody, new RegExp(`\\(0,${j}\\.jsx\\)\\((${REF}),\\{items:${ID},children:${ID}\\}\\)`, "g"));
+  const menuCall = unique(wrapperBody, new RegExp(`\\(0,${j}\\.jsx\\)\\((${REF}),\\{items:(${ID}),children:(${ID})\\}\\)`, "g"));
+  const menu = menuCall &&
+    wrapperBody.includes(`{children:${menuCall[3]}}=`) &&
+    unique(wrapperBody, new RegExp(`(?<![\\w$.])${escapeRegExp(menuCall[2])}=${ID}\\.m\\(${ID}\\)`, "g")) &&
+    menuCall;
   const reactNames = new Set([...body.matchAll(new RegExp(`\\(0,(${ID})\\.use(?:State|Effect|SyncExternalStore)\\)\\(`, "g"))].map((match) => match[1]));
   if (!update || !tooltip || !menu || reactNames.size !== 1) throw Error("could not resolve the sidebar footer's button, tooltip and menu");
   const imports = moduleImports(body, module.params[2]);
