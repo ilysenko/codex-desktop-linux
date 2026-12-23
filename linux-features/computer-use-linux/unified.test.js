@@ -7,15 +7,19 @@ const test = require("node:test");
 const vm = require("node:vm");
 const { applyUnifiedComputerUsePatch } = require("./unified.js");
 
-const fixture = [
-  'let keys={services:"NODE_REPL_TRUSTED_SERVICES"},pluginIds={cua:"cua"},banner="fallback";',
-  'let plugins={root:({localVersion:e})=>`/verified/${e}`};',
-  'function lookup({marketplaces:e,pluginName:t}){return e.find(e=>e.plugin.name===t)}',
+const builderFixture = [
   'function build({browserBackends:b,deferTools:d,confirmationPolicyConfig:c="{}",omitCuaConfirmationPolicyBySku:q,surfaces:s,nodeRepl:n,sharedPlugin:a=!1}){',
   'let o={};s.includes("browser")&&(o.browser="@oai/browser-desktop/service"),s.includes("computer")&&(o.sky="@oai/sky/service");',
   'let env={CUA_REPL_ENABLED_SURFACES:s.join(","),[keys.services]:JSON.stringify(o)};',
   'function packaged(e,fail){try{if(fail)throw Error("instructions unavailable")}catch{}return{NODE_REPL_TRUSTED_SERVICES:e.NODE_REPL_TRUSTED_SERVICES??JSON.stringify(o),NODE_REPL_JS_BANNER:e.NODE_REPL_JS_BANNER??banner}}',
   'return{env,packaged}}',
+].join("");
+
+const fixture = [
+  'let keys={services:"NODE_REPL_TRUSTED_SERVICES"},pluginIds={cua:"cua"},banner="fallback";',
+  'let plugins={root:({localVersion:e})=>`/verified/${e}`};',
+  'function lookup({marketplaces:e,pluginName:t}){return e.find(e=>e.plugin.name===t)}',
+  builderFixture,
   'async function synchronize(root,e){return build({...e,sharedPlugin:true})}',
   'async function initialize(e){let g=e.marketplaces,f=await select(),{codexHome:w,marketplaceName:y,runtimePaths:z,browserBackends:v,cuaReplSurfaces:S}=f;',
   'let k=await thread({appServerConnection:e,appVersion:z,selection:f,hostServicesPipePath:null,includePrivateProcessEnv:!1});globalThis.lastThread=k;',
@@ -82,6 +86,63 @@ test("Work can stage Browser and Any App from the cloned executor launch config"
   });
   assert.match(env.NODE_REPL_JS_BANNER, /\/verified\/v\/scripts\/native-client\.mjs/u);
   assert.equal(env.CODEX_LINUX_CUA_HOST_SOCKET, "/host.sock");
+});
+
+test("split Work keeps native imports in the installed plugin through sync, clone and staging", async () => {
+  const split = [
+    'let keys={services:"NODE_REPL_TRUSTED_SERVICES"},paths=require("node:path"),saved;',
+    'let p={T:({marketplaces:g})=>g[0]},id={jr:"unified",Li:({codexHome:x,localVersion:v})=>x+"/plugins/"+v};',
+    'const select=async function({appServerConnection:e,desktopFeatureAvailability:d,marketplaces:g,shouldUseWslPaths:w,...rest}){',
+    'let x="/trusted",y="bundled",u=true,t=d,c={computerUseEnabled:true,paths:{}},o={platform:"linux"},b=["chrome"];',
+    'let plugin=p.T({marketplaceName:y,marketplaces:g,pluginName:id.jr});',
+    'let h=u&&t.computerUse&&c.computerUseEnabled&&("win32"===o.platform||"darwin"===o.platform&&null!=c.paths.serviceAppPath),',
+    'a=t.computerUse&&(!t.browserUseTinysky||"darwin"!==o.platform||c.computerUseEnabled),m=["browser"];',
+    'h&&m.push("computer");return {codexHome:x,marketplaceName:y,browserServicePluginVersion:c.browserServicePluginVersion,desktopFeatureAvailability:d,',
+    'runtimePaths:o,shouldUseWslPaths:w,browserBackends:b,computerUse:a,computerUsePaths:c.paths,cuaReplSurfaces:m}};',
+    'async function initialize(list,features){let selected=await select({marketplaces:list,desktopFeatureAvailability:features}),',
+    '{codexHome:home,marketplaceName:market,runtimePaths:platform,browserBackends:backends,cuaReplSurfaces:surfaces}=selected,',
+    'thread=await helpers.thread({appServerConnection:list,appVersion:market,selection:selected,hostServicesPipePath:null,includePrivateProcessEnv:!1}),',
+    'policy="{}",ok=!1,launch=null;if("local"===features.hostConfig.kind){let repl=thread?.["mcp_servers.node_repl"],',
+    'config={browserBackends:backends,deferTools:features.deferCuaTools,confirmationPolicyConfig:policy,',
+    'omitCuaConfirmationPolicyBySku:features.omitCuaConfirmationPolicyBySku,surfaces:surfaces,nodeRepl:wsl?void 0:repl};',
+    'launch=(ok=await helpers.sync({...config,codexHome:home,marketplaceName:market,marketplaces:list}))?structuredClone(config):null}',
+    'return {launch,direct:saved}}',
+    'let wsl=false,helpers={thread:async()=>({"mcp_servers.node_repl":{env:{NODE_REPL_TRUSTED_CODE_PATHS:"/trusted:/modules"}}}),',
+    'sync:opts=>sync("/trusted/plugins/v",opts),build};',
+    'function resume(o,s,c){return helpers.build({browserBackends:o.browserBackends,deferTools:o.desktopFeatureAvailability.deferCuaTools,',
+    'confirmationPolicyConfig:s.confirmationPolicyConfig,omitCuaConfirmationPolicyBySku:o.desktopFeatureAvailability.omitCuaConfirmationPolicyBySku,',
+    'surfaces:o.cuaReplSurfaces,nodeRepl:c})}',
+    'const io={cp(){},rename(){}};',
+    'async function stage(src,tmp,dest,opts){await (0,io.cp)(src.path,tmp,{recursive:!0}),await sync(tmp,opts),await (0,io.rename)(tmp,dest);return saved}',
+    'async function sync(dir,opts){let file=paths.join(dir,".mcp.json");return saved={file,...build({...opts,sharedPlugin:!0})}}',
+    builderFixture.replace('let env={', 'let env={...n.env,'),
+    'globalThis.api={initialize,stage};',
+  ].join("");
+  const patched = applyUnifiedComputerUsePatch(split);
+  assert.equal(applyUnifiedComputerUsePatch(patched), patched);
+  const api = execute(patched);
+  const installed = [{ marketplace: { name: "bundled" }, plugin: { installed: true, name: "unified", localVersion: "v" } }];
+  const features = { computerUse: true, hostConfig: { kind: "local" } };
+  const { launch, direct } = await api.initialize(installed, features);
+  const staged = await api.stage({}, "/cache/.staging-test", "/cache/final", launch);
+  assert.equal(staged.file, "/cache/.staging-test/.mcp.json");
+  for (const { env } of [staged, direct]) {
+    assert.deepEqual(JSON.parse(env.NODE_REPL_TRUSTED_SERVICES), {
+      browser: "@oai/browser-desktop/service",
+      sky: "/trusted/plugins/v/scripts/native-service.mjs",
+    });
+    assert.match(env.NODE_REPL_JS_BANNER, /\/trusted\/plugins\/v\/scripts\/native-client\.mjs/u);
+    assert.equal(env.NODE_REPL_TRUSTED_CODE_PATHS, "/trusted:/modules");
+    assert.doesNotMatch(JSON.stringify(env), /\/cache\//u);
+  }
+  const browser = await api.initialize(installed, { ...features, computerUse: false });
+  const browserOnly = await api.stage({}, "/cache/.staging", "/cache/final", browser.launch);
+  assert.deepEqual(JSON.parse(browserOnly.env.NODE_REPL_TRUSTED_SERVICES), { browser: "@oai/browser-desktop/service" });
+  assert.equal(browserOnly.env.NODE_REPL_JS_BANNER, undefined);
+  await assert.rejects(() => api.stage({}, "/cache/.staging", "/cache/final",
+    { ...launch, codexLinuxCuaPluginRoot: undefined }), /trusted plugin root is unavailable/u);
+  assert.throws(() => applyUnifiedComputerUsePatch(split.replace("structuredClone(config)", "structuredClone(other)")),
+    /contract drift/u);
 });
 
 test("cached resume and packaged instruction fallbacks retain the verified bridge", async () => {
