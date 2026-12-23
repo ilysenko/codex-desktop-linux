@@ -72,8 +72,8 @@ to start it on first use) and the helper leaves with it.
 
 The Skydive button sits at the bottom of the sidebar, right of the profile.
 Its tooltip says what a click does: **Open Skydive** shows the composer,
-**Hide Skydive** hides it, **Stop Skydive** stops the running task. Its
-context menu has **Skydive settings**. The button shows when the helper is
+**Hide Skydive** hides it, **Stop Skydive** stops the running task; when
+that fails, it says why. Its context menu has **Skydive settings**. The button shows when the helper is
 installed.
 
 Where the desktop has the GlobalShortcuts portal (KDE Plasma, GNOME 48 and
@@ -339,6 +339,15 @@ Three keys of `settings.json` have no control on the page:
 would do with it, or why the desktop is not supported, and the helper's
 state. The helper's own output goes to
 `$XDG_STATE_HOME/codex-skydive-linux/helper.log` when ChatGPT starts it.
+
+## How it joins the app
+
+`app/` holds Skydive's own files, which the build adds to ChatGPT's:
+`main.js` runs the helper in the main process, `preload.js` gives the page
+one channel to it, and `webview.js` defines the button, the settings page and
+its icon as custom elements. `patch.js` loads them and places the elements in
+ChatGPT's bundles; a patch whose place has changed writes nothing and the
+build reports it.
 
 ## Tests
 

@@ -2,24 +2,16 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { EventEmitter, once } = require("node:events");
 const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const {
-  applyMainBundlePatch,
-  applyRuntimeEntryPatch,
-  applySettingsPatch,
-  applySidebarButtonPatch,
-  descriptors,
-  rspackModules,
-} = require("./patch.js");
-const readAloud = require("../read-aloud/patch.js");
+const { applyApp, applySettings, applySidebarButton, descriptors, rspackModules } = require("./patch.js");
+const { start } = require("./app/main.js");
 
-// Current official desktop fetch wrapper shape (26.1218 rspack main chunk).
-const MAIN_FIXTURE =
-  '"use strict";const tg={ZxX:"/codex/dictation-stream-connect-info"};class Ra{options;constructor(e){this.options=e}createHttpFetchService(e,t){return{fetch:(e,r,i,n)=>this.fetchHttp(e,r,i,n,t())}}async fetchHttp(e,t,r,i,n){"use owl ic1:s1234";if(t.url===tg.ZxX)return this.getDictationStreamConnectInfo(e,t,r);throw Error("HTTP requests must use the desktop network.")}async getDictationStreamConnectInfo(e,t,r){try{if(r.throwIfAborted(),"POST"!==t.method)throw Error("Dictation connection setup requires POST.");return{response:Response.json({websocketUrl:"wss://example.invalid/"})}}catch(t){return{type:"fetch-response",responseType:"error",requestId:e,status:r.aborted?499:432,error:t instanceof Error?t.message:"Failed to prepare dictation stream connection."}}}}';
+const APP = (file) => fs.readFileSync(path.join(__dirname, "app", file), "utf8");
 
 function warnings(fn) {
   const original = console.warn;
@@ -32,13 +24,6 @@ function warnings(fn) {
   }
 }
 
-function twice(fn, source) {
-  const patched = fn(source);
-  assert.notEqual(patched, source);
-  assert.equal(fn(patched), patched);
-  return patched;
-}
-
 test("the feature is off unless the user turns it on", () => {
   // AGENTS.md: workflow features stay disabled in committed configuration.
   const feature = JSON.parse(fs.readFileSync(path.join(__dirname, "feature.json"), "utf8"));
@@ -48,42 +33,84 @@ test("the feature is off unless the user turns it on", () => {
   assert.deepEqual(new Set(descriptors.map((descriptor) => descriptor.ciPolicy)), new Set(["optional"]));
 });
 
-test("main bundle gets one route ahead of the dictation route, once", () => {
-  const patched = twice(applyMainBundlePatch, MAIN_FIXTURE);
-  assert.match(
-    patched,
-    /async fetchHttp\(e,t,r,i,n\)\{"use owl ic1:s1234";\/\*codex-linux-skydive-route\*\/if\("vscode:\/\/codex\/linux-skydive"===t\?\.url\)return codexLinuxSkydiveFetch\(e,t,r\);if\(t\.url===tg\.ZxX\)/,
-  );
-  assert.ok(patched.startsWith('"use strict";var codexLinuxSkydiveRuntime'));
-  assert.ok(!patched.includes("\n"), "the injected runtime stays on one line");
-  new Function(patched.replace('"use strict";', ""));
+// The places the app is loaded from, in the shapes of ChatGPT 26.1218.
+const APP_FILES = {
+  "package.json": JSON.stringify({ main: ".vite/build/early-bootstrap.js" }),
+  ".vite/build/early-bootstrap.js": "(()=>{globalThis.booted=true})();\n//# sourceMappingURL=early-bootstrap.js.map",
+  ".vite/build/preload.js": '(()=>{er.contextBridge.exposeInMainWorld("electronBridge",eS)})();\n//# sourceMappingURL=preload.js.map',
+  "webview/index.html": '<!doctype html><html><head><title>ChatGPT</title></head><body><script type="module" src="/assets/1.js"></script></body></html>',
+  "webview/assets/1.js": "",
+};
+
+function withFiles(files, run) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-skydive-app-"));
+  const read = (dir = root) =>
+    Object.fromEntries(
+      fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
+        .map((file) => [path.relative(root, file), fs.readFileSync(file, "utf8")]),
+    );
+  try {
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      fs.writeFileSync(path.join(root, name), text);
+    }
+    return run({ root, read });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("the app loads Skydive's own files, once", () => {
+  withFiles(APP_FILES, ({ root, read }) => {
+    assert.deepEqual(applyApp(root), { matched: true, changed: 1 });
+    const patched = read();
+    assert.deepEqual(applyApp(root), { matched: true, changed: 0 });
+    assert.deepEqual(read(), patched);
+
+    assert.equal(patched[".vite/build/codex-linux-skydive.js"], APP("main.js"));
+    assert.equal(patched["webview/assets/codex-linux-skydive.js"], APP("webview.js"));
+    assert.ok(patched[".vite/build/early-bootstrap.js"].startsWith('require("./codex-linux-skydive.js").start(require("electron"));\n(()=>{'));
+    assert.ok(patched[".vite/build/preload.js"].endsWith(APP("preload.js")));
+    assert.match(patched["webview/index.html"], /<script src="\/assets\/codex-linux-skydive\.js"><\/script><\/head>/);
+    for (const name of [".vite/build/early-bootstrap.js", ".vite/build/preload.js"]) new Function("require", patched[name]);
+  });
 });
 
-test("main bundle route coexists with read aloud in either order", () => {
-  const source = `let c=require(\`electron\`);${MAIN_FIXTURE.replace('"use strict";', "")}`;
-  for (const order of [
-    [applyMainBundlePatch, readAloud.applyMainBundlePatch],
-    [readAloud.applyMainBundlePatch, applyMainBundlePatch],
+test("the app patch writes nothing when the app has changed", () => {
+  for (const [name, from, to] of [
+    ["package.json", ".vite/build/", "main/"],
+    [".vite/build/preload.js", "electronBridge", "bridge"],
+    ["webview/index.html", "</head>", ""],
   ]) {
-    const patched = order.reduce((text, apply) => apply(text), source);
-    assert.equal(patched.split("/*codex-linux-skydive-route*/").length, 2);
-    assert.equal(patched.split("/*codex-linux-read-aloud-route*/").length, 2);
-    assert.equal(order.reduce((text, apply) => apply(text), patched), patched);
+    const drifted = { ...APP_FILES, [name]: APP_FILES[name].replace(from, to) };
+    withFiles(drifted, ({ root, read }) => {
+      const { result, seen } = warnings(() => applyApp(root));
+      assert.equal(result.matched, false, name);
+      assert.equal(seen.length, 1);
+      assert.deepEqual(read(), drifted);
+    });
   }
 });
 
-test("main bundle patch fails closed when the fetch entry drifts", () => {
-  for (const drifted of [
-    MAIN_FIXTURE.replace("if(t.url===tg.ZxX)", "if(t.url!==tg.ZxX)"),
-    MAIN_FIXTURE.replace('"use owl ic1:s1234";', ""),
-    MAIN_FIXTURE.replace('"use owl ic1:s1234";', '"use owl ic1:s1234";otherCode();'),
-    MAIN_FIXTURE.replace("{response:Response.json(", "{reply:Response.json("),
-    `${MAIN_FIXTURE}/*codex-linux-skydive-route*/`,
-  ]) {
-    const { result, seen } = warnings(() => applyMainBundlePatch(drifted));
-    assert.equal(result, drifted);
-    assert.equal(seen.length, 1);
-  }
+test("the page reaches the main process over Skydive's own channel", async () => {
+  const exposed = {};
+  const calls = [];
+  const electron = {
+    contextBridge: { exposeInMainWorld: (name, api) => (exposed[name] = api) },
+    ipcRenderer: {
+      invoke: async (...args) => (calls.push(args), "answer"),
+      on: (channel, listener) => listener({ sender: "hidden" }, { channel }),
+    },
+  };
+  new Function("require", APP("preload.js"))(() => electron);
+  assert.deepEqual(Object.keys(exposed), ["codexLinuxSkydive"]);
+  assert.equal(await exposed.codexLinuxSkydive.request({ action: "open" }), "answer");
+  assert.deepEqual(calls, [["codex-linux-skydive", { action: "open" }]]);
+  const events = [];
+  exposed.codexLinuxSkydive.onEvent((...args) => events.push(args));
+  assert.deepEqual(events, [[{ channel: "codex-linux-skydive" }]]);
 });
 
 // A stand-in for the helper: speaks the settings-socket protocol.
@@ -113,7 +140,8 @@ socket.on("data", (chunk) => {
 });
 const stubborn = process.env.SKYDIVE_TEST_STUBBORN === "1";
 const fs = require("node:fs");
-const note = (line) => process.env.SKYDIVE_TEST_NOTES && fs.appendFileSync(process.env.SKYDIVE_TEST_NOTES, line + "\\n");
+const note = (line) => fs.appendFileSync(process.env.HOME + "/notes", line + "\\n");
+if (process.env.SKYDIVE_TEST_TOKEN) note("token " + process.env.SKYDIVE_SETTINGS_TOKEN);
 process.on("SIGTERM", () => {
   note("SIGTERM");
   if (!stubborn) process.exit(0);
@@ -125,251 +153,217 @@ socket.on("close", () => {
 });
 `;
 
-// `ready`: Electron's whenReady resolves; `setup(root)` runs before the
-// runtime loads.
-async function withHost(run, env = {}, { ready = false, setup = () => {} } = {}) {
+// Runs app/main.js against a stand-in for Electron. `window`: ChatGPT shows
+// a window, `setup(root)` runs before it does.
+async function withHost(run, env = {}, { window = false, setup = () => {}, graceMs } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-skydive-test-"));
   setup(root);
   const resources = path.join(root, "resources");
-  fs.mkdirSync(path.join(resources, "native"), { recursive: true });
-  fs.writeFileSync(path.join(resources, "native", "codex-skydive-linux"), FAKE_HELPER, { mode: 0o755 });
-  const quit = [];
-  const scripts = [];
+  const helperPath = path.join(resources, "native", "codex-skydive-linux");
+  fs.mkdirSync(path.dirname(helperPath), { recursive: true });
+  fs.writeFileSync(helperPath, FAKE_HELPER, { mode: 0o755 });
+
+  const saved = { env: process.env, resourcesPath: process.resourcesPath };
+  process.env = { ...saved.env, HOME: root, XDG_RUNTIME_DIR: root, XDG_STATE_HOME: path.join(root, "state"), XDG_CONFIG_HOME: path.join(root, "config"), ...env };
+  delete process.env.CODEX_CLI_PATH;
+  delete process.env.CODEX_SKYDIVE_LINUX_HELPER;
+  process.resourcesPath = resources;
+
+  const app = new EventEmitter();
   const quitting = { prevented: 0, requits: 0 };
-  let requit = () => {};
-  // Emits will-quit as Electron does: a handler may prevent it and call
-  // app.quit() again later.
-  const willQuit = () => {
+  let finished = () => {};
+  app.quit = () => {
     let prevented = false;
-    for (const fn of quit) fn({ preventDefault: () => (prevented = true) });
+    app.emit("will-quit", { preventDefault: () => (prevented = true) });
     if (prevented) quitting.prevented += 1;
-    return prevented;
+    else finished();
   };
-  const electron = {
-    app: {
-      on: (name, fn) => name === "will-quit" && quit.push(fn),
-      whenReady: () => (ready ? Promise.resolve() : new Promise(() => {})),
-      quit: () => {
-        quitting.requits += 1;
-        if (!willQuit()) requit();
-      },
-    },
-    BrowserWindow: {
-      getFocusedWindow: () => null,
-      getAllWindows: () => [
-        {
-          isDestroyed: () => false,
-          isVisible: () => true,
-          isMinimized: () => false,
-          show() {},
-          focus() {},
-          webContents: { executeJavaScript: (script) => (scripts.push(script), Promise.resolve()) },
-        },
-      ],
-    },
+  const quitApp = () => new Promise((resolve) => {
+    finished = resolve;
+    app.quit();
+  });
+
+  const page = new EventEmitter();
+  page.mainFrame = { url: "app://-/index.html" };
+  page.sent = [];
+  page.send = (channel, message) => {
+    assert.equal(channel, "codex-linux-skydive");
+    page.sent.push(message);
+    page.emit("sent");
   };
-  const fakeProcess = {
-    platform: "linux",
-    type: "browser",
-    resourcesPath: resources,
-    env: { ...process.env, HOME: root, XDG_RUNTIME_DIR: root, XDG_STATE_HOME: path.join(root, "state"), XDG_CONFIG_HOME: path.join(root, "config"), ...env },
+  const shown = [];
+  const browserWindow = { webContents: page, isVisible: () => true, isMinimized: () => false, show: () => shown.push("show"), focus: () => shown.push("focus") };
+  const menus = [];
+  let handler;
+  const helper = start({
+    app,
+    ipcMain: { handle: (channel, fn) => (assert.equal(channel, "codex-linux-skydive"), (handler = fn)) },
+    BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [browserWindow], fromWebContents: () => browserWindow },
+    Menu: { buildFromTemplate: (items) => ({ popup: (options) => menus.push({ items, options }) }) },
+  }, graceMs == null ? {} : { graceMs });
+  if (window) app.emit("browser-window-created");
+
+  const call = (message, senderFrame = page.mainFrame) => handler({ sender: page, senderFrame }, message);
+  const until = async (predicate) => {
+    while (!predicate()) await once(page, "sent");
   };
-  delete fakeProcess.env.CODEX_CLI_PATH;
-  delete fakeProcess.env.CODEX_SKYDIVE_LINUX_HELPER;
-  const patched = applyMainBundlePatch(MAIN_FIXTURE).replace('"use strict";', "");
-  const { fetch, host } = new Function(
-    "require",
-    "process",
-    `${patched};return{fetch:codexLinuxSkydiveFetch,host:codexLinuxSkydiveHost};`,
-  )((name) => (name === "electron" ? electron : require(name)), fakeProcess);
-  const call = async (body, method = "POST") => {
-    const reply = await fetch("request-1", { method, body: JSON.stringify(body) }, new AbortController().signal);
-    return reply.response ? reply.response.json() : reply;
-  };
-  const quitApp = () =>
-    new Promise((resolve) => {
-      requit = resolve;
-      if (!willQuit()) resolve();
-    });
   try {
-    await run({ call, host, root, scripts, quitApp, quitting });
+    await run({ call, helper, helperPath, root, page, menus, shown, browserWindow, until, quitApp, quitting });
   } finally {
     await quitApp();
+    process.env = saved.env;
+    process.resourcesPath = saved.resourcesPath;
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
-test("main runtime starts the helper and relays settings over the socket", async () => {
-  await withHost(async ({ call, host, root }) => {
-    assert.deepEqual(await call({ action: "state" }), {
-      version: 0,
-      installed: true,
-      running: false,
-      launcher: { visible: false, working: false, returning: false, settingsReady: false, canReopen: false },
-    });
+test("the main process runs the helper and relays its settings and state", async () => {
+  await withHost(async ({ call, helper, root, page, menus, browserWindow, until }) => {
+    const closed = { visible: false, working: false, returning: false, settingsReady: false, canReopen: false };
+    assert.deepEqual(await call({ action: "state" }), { state: { installed: true, ...closed } });
+    assert.equal(helper.running, false);
+    // No settings yet, no menu.
+    await call({ action: "menu" });
+    assert.deepEqual(menus, []);
+
     const first = await call({ action: "settings", refresh: true });
     const [control] = first.sections[0].controls;
     assert.equal(control.value, "old");
     assert.deepEqual(control.args, ["run", "--background"]);
     assert.equal(control.codex, path.join(root, "resources", "codex"));
-    const socketDir = host().state.dir;
-    assert.equal(fs.statSync(socketDir).mode & 0o777, 0o700);
+    assert.equal(helper.running, true);
+    assert.equal(fs.statSync(helper.dir).mode & 0o777, 0o700);
 
-    const saved = await call({ action: "settings", id: "customInstructions", value: "Mod+T opens a terminal" });
+    const saved = await call({ action: "change", id: "customInstructions", value: "Mod+T opens a terminal" });
     assert.equal(saved.sections[0].controls[0].value, "Mod+T opens a terminal");
-    assert.deepEqual(await call({ action: "settings", id: "bad", value: "" }), {
-      error: "This setting is no longer available.",
-    });
+    assert.equal((await call({ action: "change", id: "bad", value: "" })).error, "This setting is no longer available.");
 
-    // The sidebar button waits on the version it has; the helper's report
-    // of the shown composer answers it.
-    const before = await call({ action: "state" });
-    assert.equal(before.running, true);
-    assert.equal(before.launcher.visible, false);
-    const waiting = call({ action: "state", since: before.version });
-    let answered = false;
-    waiting.then(() => (answered = true));
-    await new Promise((r) => setTimeout(r, 50));
-    assert.equal(answered, false);
-    assert.deepEqual(await call({ action: "open" }), { ok: true });
-    const after = await waiting;
-    assert.equal(after.launcher.visible, true);
-    assert.ok(after.version > before.version);
-    assert.equal((await call({ action: "state", since: before.version })).version, after.version);
+    // What the helper reports reaches the page by itself.
+    await until(() => page.sent.at(-1)?.state.settingsReady);
+    assert.deepEqual(await call({ action: "open" }), {});
+    await until(() => page.sent.at(-1).state.visible);
+    await call({ action: "hide" });
+    await until(() => page.sent.at(-1).state.returning);
+    assert.equal(page.sent.at(-1).state.visible, false);
 
-    // The composer flying back to the button.
-    assert.deepEqual(await call({ action: "hide" }), { ok: true });
-    const back = await call({ action: "state", since: after.version });
-    assert.deepEqual([back.launcher.visible, back.launcher.returning], [false, true]);
+    // The button's context menu opens the settings page.
+    await call({ action: "menu" });
+    const [{ items: [item], options }] = menus;
+    assert.equal(item.label, "Skydive settings");
+    assert.equal(options.window, browserWindow);
+    item.click();
+    assert.deepEqual(page.sent.at(-1), { openSettings: true });
+
+    // A page that is gone gets nothing more.
+    page.emit("destroyed");
+    const count = page.sent.length;
+    await call({ action: "open" });
+    await call({ action: "settings" });
+    assert.equal(page.sent.length, count);
 
     assert.equal((await call({ action: "nope" })).error, "Unknown Skydive request");
-    assert.equal((await call({ action: "state" }, "GET")).error, "Skydive requests require POST");
   });
 });
 
-test("main runtime trusts only the helper that knows the token", async () => {
-  await withHost(async ({ call, host, scripts }) => {
+test("the main process answers the app's own pages only", async () => {
+  await withHost(async ({ call, helper, page }) => {
+    const refused = { error: "Skydive answers ChatGPT only" };
+    assert.deepEqual(await call({ action: "open" }, { url: "app://-/index.html" }), refused, "an embedded frame");
+    page.mainFrame = { url: "https://example.com/" };
+    assert.deepEqual(await call({ action: "open" }), refused, "another site");
+    assert.equal(helper.running, false);
+  });
+});
+
+test("the main process trusts only the helper that knows the token", async () => {
+  // The stand-in helper leaves its token where the test can read it.
+  await withHost(async ({ call, helper, page, shown, root }) => {
     await call({ action: "settings", refresh: true });
-    const state = host().state;
-    const helper = state.client;
-    const lines = (socket) =>
-      new Promise((resolve) => {
-        socket.on("close", () => resolve("closed"));
-        setTimeout(() => resolve("open"), 150);
-      });
-    const stranger = net.connect(path.join(state.dir, "settings.sock"));
+    const socket = path.join(helper.dir, "settings.sock");
+    const outcome = (connection) => new Promise((resolve) => {
+      connection.on("close", () => resolve("closed"));
+      setTimeout(() => resolve("open"), 150);
+    });
+    const stranger = net.connect(socket);
     stranger.write("guess\nopen-settings\n");
-    assert.equal(await lines(stranger), "closed");
-    assert.equal(state.client, helper);
-    assert.deepEqual(scripts, []);
+    assert.equal(await outcome(stranger), "closed");
+    assert.deepEqual([shown, page.sent], [[], []]);
 
     // The helper asks for its settings page: Settings → Skydive opens.
-    const friend = net.connect(path.join(state.dir, "settings.sock"));
-    friend.write(`${state.token}\nopen-settings\n`);
-    assert.equal(await lines(friend), "open");
-    assert.equal(scripts.length, 1);
-    assert.match(scripts[0], /navigate-to-route.*"\/settings\/native-companion"/);
+    const friend = net.connect(socket);
+    friend.write(`${fs.readFileSync(path.join(root, "notes"), "utf8").match(/^token (.*)$/m)[1]}\nopen-settings\n`);
+    assert.equal(await outcome(friend), "open");
+    assert.deepEqual([shown, page.sent], [["show", "focus"], [{ openSettings: true }]]);
     friend.destroy();
+  }, { SKYDIVE_TEST_TOKEN: "1" });
+});
+
+test("ChatGPT waits for the helper before it quits", async () => {
+  await withHost(async ({ call, helper, root, quitApp, quitting }) => {
+    await call({ action: "settings", refresh: true });
+    const { child, dir } = helper;
+    await quitApp();
+    assert.equal(quitting.prevented, 1);
+    assert.notEqual(child.exitCode ?? child.signalCode, null);
+    assert.equal(fs.existsSync(dir), false);
+    assert.match(fs.readFileSync(path.join(root, "notes"), "utf8"), /SIGTERM|closed/);
+    assert.match((await call({ action: "settings", refresh: true })).error, /quitting/);
+  });
+  // Quitting while the helper is about to start: it does not.
+  await withHost(async ({ call, helper, quitApp }) => {
+    const asked = call({ action: "open" });
+    await quitApp();
+    assert.match((await asked).error, /quitting/);
+    assert.deepEqual([helper.child, fs.existsSync(helper.dir)], [null, false]);
+  });
+  // Nothing to wait for.
+  await withHost(async ({ quitApp, quitting }) => {
+    await quitApp();
+    assert.equal(quitting.prevented, 0);
   });
 });
 
-test("main runtime lets the helper finish before ChatGPT quits", async () => {
-  const notes = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "codex-skydive-notes-")), "notes");
-  try {
-    await withHost(async ({ call, host, quitApp, quitting }) => {
-      await call({ action: "settings", refresh: true });
-      const child = host().state.child;
-      assert.equal(host().running(), true);
-      await quitApp();
-      // Quit waited for the helper: socket closed, SIGTERM, exit, then the
-      // real quit.
-      assert.equal(quitting.prevented, 1);
-      assert.equal(quitting.requits, 1);
-      assert.notEqual(child.exitCode ?? child.signalCode, null);
-      assert.equal(host().state.dir, null);
-      assert.equal(host().stop(), host().stop());
-      assert.match((await call({ action: "settings", refresh: true })).error, /quitting/);
-      await quitApp();
-      assert.equal(quitting.prevented, 1);
-    }, { SKYDIVE_TEST_NOTES: notes });
-    assert.match(fs.readFileSync(notes, "utf8"), /SIGTERM|closed/);
-  } finally {
-    fs.rmSync(path.dirname(notes), { recursive: true, force: true });
-  }
+test("ChatGPT kills a helper that outlives the grace period", async () => {
+  await withHost(async ({ call, helper, root, quitApp, quitting }) => {
+    await call({ action: "settings", refresh: true });
+    const started = Date.now();
+    await quitApp();
+    assert.ok(Date.now() - started >= 295);
+    assert.equal(helper.child.signalCode, "SIGKILL");
+    assert.equal(quitting.prevented, 1);
+    assert.match(fs.readFileSync(path.join(root, "notes"), "utf8"), /SIGTERM/);
+  }, { SKYDIVE_TEST_STUBBORN: "1" }, { graceMs: 300 });
 });
 
-test("main runtime kills a helper that outlives the grace period", async () => {
-  const notes = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "codex-skydive-notes-")), "notes");
-  try {
-    await withHost(async ({ call, host, quitApp, quitting }) => {
-      await call({ action: "settings", refresh: true });
-      const child = host().state.child;
-      host().state.graceMs = 300;
-      const started = Date.now();
-      await quitApp();
-      assert.ok(Date.now() - started >= 300);
-      assert.equal(child.signalCode, "SIGKILL");
-      assert.equal(quitting.prevented, 1);
-    }, { SKYDIVE_TEST_STUBBORN: "1", SKYDIVE_TEST_NOTES: notes });
-    assert.match(fs.readFileSync(notes, "utf8"), /SIGTERM/);
-  } finally {
-    fs.rmSync(path.dirname(notes), { recursive: true, force: true });
-  }
-});
-
-test("main runtime starts the helper with ChatGPT unless Start with ChatGPT is off", async () => {
+test("the helper starts with ChatGPT's window unless Start with ChatGPT is off", async () => {
   // The helper writes the setting (config.rs); this side reads it at launch.
   const rust = fs.readFileSync(path.join(__dirname, "../../skydive-linux/src/config.rs"), "utf8");
   assert.match(rust, /"start_with_chatgpt"/);
-  const settled = async (host) => {
-    for (let i = 0; i < 100 && !host().running(); i++) await new Promise((r) => setTimeout(r, 20));
-    return host().running();
+  const running = async (helper) => {
+    for (let i = 0; i < 10 && !helper.running; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    return helper.running;
   };
-  await withHost(async ({ host }) => assert.equal(await settled(host), true), {}, { ready: true });
-  await withHost(
-    async ({ host }) => {
-      await new Promise((r) => setTimeout(r, 100));
-      assert.equal(host().running(), false);
-      assert.equal(host().state.child, null);
+  await withHost(async ({ helper }) => assert.equal(await running(helper), true), {}, { window: true });
+  // A second ChatGPT, which hands over to the first, has no window.
+  await withHost(async ({ helper }) => assert.equal(await running(helper), false));
+  await withHost(async ({ helper }) => assert.equal(await running(helper), false), {}, {
+    window: true,
+    setup: (root) => {
+      fs.mkdirSync(path.join(root, "config", "codex-skydive-linux"), { recursive: true });
+      fs.writeFileSync(path.join(root, "config", "codex-skydive-linux", "settings.json"), JSON.stringify({ start_with_chatgpt: false }));
     },
-    {},
-    {
-      ready: true,
-      setup: (root) => {
-        fs.mkdirSync(path.join(root, "config", "codex-skydive-linux"), { recursive: true });
-        fs.writeFileSync(path.join(root, "config", "codex-skydive-linux", "settings.json"), JSON.stringify({ start_with_chatgpt: false }));
-      },
-    },
-  );
+  });
 });
 
-test("main runtime reports a missing helper", async () => {
-  await withHost(async ({ call, root }) => {
-    fs.rmSync(path.join(root, "resources", "native", "codex-skydive-linux"));
-    assert.equal((await call({ action: "state" })).installed, false);
+test("a missing helper is reported", async () => {
+  await withHost(async ({ call, helperPath }) => {
+    fs.rmSync(helperPath);
+    assert.equal((await call({ action: "state" })).state.installed, false);
     assert.equal((await call({ action: "settings", refresh: true })).error, "The Skydive helper is not installed");
   });
 });
 
-function runtimeEntryFixture() {
-  return 'var e,a,c,u={Gav4(e,a,c){let f="codex-host-chunked-message-v1"},GaA7(e,a,c){let d,f;c.r(a),c.d(a,{appHost:()=>d,appServices:()=>f},{setAppServices:function(e){f=e}})}};var v=function(e){return u[e]};export{v as __webpack_require__};\n//# sourceMappingURL=357055.09aab3f377.js.map';
-}
-
-test("webview runtime is appended to the runtime entry, once", () => {
-  const patched = twice(applyRuntimeEntryPatch, runtimeEntryFixture());
-  assert.match(patched, /return \(v\("GaA7"\)\)\?\.appServices\?\.httpFetch \?\? null;/);
-  assert.ok(!patched.includes("__SERVICES__"));
-  for (const drifted of [
-    runtimeEntryFixture().replace("appServices:()=>f", "services:()=>f"),
-    runtimeEntryFixture().replace("export{v as __webpack_require__};", ""),
-  ]) {
-    const { result, seen } = warnings(() => applyRuntimeEntryPatch(drifted));
-    assert.equal(result, drifted);
-    assert.equal(seen.length, 1);
-  }
-});
-
-// Just enough DOM for the settings element.
+// Just enough DOM for Skydive's elements.
 function fakeDom() {
   class Element {
     constructor(tag) {
@@ -389,6 +383,12 @@ function fakeDom() {
     appendChild(child) {
       this.children.push(child);
       return child;
+    }
+    removeAttribute(name) {
+      delete this.attributes[name];
+    }
+    togglePopover(open) {
+      this.open = open;
     }
     replaceChildren(...children) {
       this.children = children;
@@ -412,12 +412,8 @@ function fakeDom() {
     }
   }
   const defined = {};
-  const document = {
-    head: new Element("head"),
-    createElement: (tag) => new Element(tag),
-    getElementById: () => null,
-  };
-  return { Element, defined, document, customElements: { get: (tag) => defined[tag], define: (tag, cls) => (defined[tag] = cls) } };
+  const document = { head: new Element("head"), createElement: (tag) => new Element(tag) };
+  return { Element, defined, document, customElements: { define: (tag, cls) => (defined[tag] = cls) } };
 }
 
 // Timers the test runs by hand: the page refetches every 2 s.
@@ -438,17 +434,19 @@ function fakeTimers() {
   };
 }
 
-function loadRuntime(services, extra = {}) {
+// Loads app/webview.js with `request` in the main process's place.
+function loadPage(request) {
   const dom = fakeDom();
   const timers = fakeTimers();
-  const scope = { customElements: dom.customElements };
-  const source = applyRuntimeEntryPatch(runtimeEntryFixture()).split("\n").at(-1);
   const posted = [];
-  new Function("globalThis", "document", "customElements", "HTMLElement", "v", "TextEncoder", "window", "setTimeout", "clearTimeout", source)(
-    scope, dom.document, dom.customElements, dom.Element, () => services, TextEncoder,
-    { postMessage: (...args) => posted.push(args) }, timers.setTimeout, timers.clearTimeout, ...Object.values(extra),
+  let emit;
+  const bridge = { request: async (message) => request(message), onEvent: (listener) => (emit = listener) };
+  new Function("globalThis", "document", "customElements", "HTMLElement", "window", "setTimeout", "clearTimeout", APP("webview.js"))(
+    { codexLinuxSkydive: bridge }, dom.document, dom.customElements, dom.Element,
+    { postMessage: (...args) => posted.push(args) }, timers.setTimeout, timers.clearTimeout,
   );
-  return { dom, timers, scope, posted };
+  const element = (name) => new dom.defined[name](name);
+  return { element, timers, posted, emit };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -501,22 +499,14 @@ test("settings element draws every control kind the way macOS does", async () =>
     },
     { title: "Screen sharing", controls: [{ id: "forgetScreenShare", label: "Screen sharing permission", kind: "action", value: "Forget", isDeleteAction: true, enabled: true }] },
   ];
-  const services = {
-    appServices: {
-      httpFetch: {
-        fetch: async (id, request) => {
-          const body = JSON.parse(request.body);
-          requests.push(body);
-          if (hold) await hold;
-          if (body.id != null && body.id === refuse) return { response: Response.json({ error: "No microphone" }) };
-          if (body.id in values) values[body.id] = body.value;
-          return { response: Response.json({ sections: sections() }) };
-        },
-      },
-    },
-  };
-  const { dom, timers } = loadRuntime(services);
-  const root = new dom.defined["codex-linux-skydive-settings"]("codex-linux-skydive-settings");
+  const { element, timers } = loadPage(async (message) => {
+    requests.push(message);
+    if (hold) await hold;
+    if (message.id != null && message.id === refuse) return { error: "No microphone" };
+    if (message.id in values) values[message.id] = message.value;
+    return { sections: sections() };
+  });
+  const root = element("codex-linux-skydive-settings");
   root.connectedCallback();
   root.connectedCallback();
   await settle();
@@ -537,7 +527,7 @@ test("settings element draws every control kind the way macOS does", async () =>
   assert.equal(timers.count(2000), 1);
   timers.run(2000);
   await settle();
-  assert.deepEqual(requests.at(-1), { action: "settings" });
+  assert.deepEqual(requests.at(-1), { action: "settings", refresh: false });
 
   // A choice: a menu of labelled items with captions.
   const speed = row("mouseSpeed");
@@ -548,7 +538,7 @@ test("settings element draws every control kind the way macOS does", async () =>
   const item = speed.find((element) => element.attributes.role === "menuitemradio" && element.text().includes("Fast"));
   item.listeners.click();
   await settle();
-  assert.deepEqual(changed(), { action: "settings", id: "mouseSpeed", value: "fast" });
+  assert.deepEqual(changed(), { action: "change", id: "mouseSpeed", value: "fast" });
   assert.ok(row("mouseSpeed").text().includes("Fast ▾"));
 
   // A choice's delete action sits beside it, not in a row of its own.
@@ -557,14 +547,14 @@ test("settings element draws every control kind the way macOS does", async () =>
   assert.ok(forgetVoice.find((element) => element.className === "cls-sd-trash"));
   forgetVoice.listeners.click();
   await settle();
-  assert.deepEqual(changed(), { action: "settings", id: "forgetVoice", value: "" });
+  assert.deepEqual(changed(), { action: "change", id: "forgetVoice", value: "" });
 
   // An action: its value as the label, a trash icon when it deletes.
   const forget = button(row("forgetScreenShare"), "Forget");
   assert.ok(forget.find((element) => element.className === "cls-sd-trash"));
   forget.listeners.click();
   await settle();
-  assert.deepEqual(changed(), { action: "settings", id: "forgetScreenShare", value: "" });
+  assert.deepEqual(changed(), { action: "change", id: "forgetScreenShare", value: "" });
 
   // An action with a confirmation asks first; Cancel sends nothing.
   const confirmDialog = () => root.find((element) => element.attributes.role === "alertdialog");
@@ -582,7 +572,7 @@ test("settings element draws every control kind the way macOS does", async () =>
   await settle();
   button(confirmDialog(), "Reset").listeners.click();
   await settle();
-  assert.deepEqual(changed(), { action: "settings", id: "resetMemory", value: "" });
+  assert.deepEqual(changed(), { action: "change", id: "resetMemory", value: "" });
   assert.equal(confirmDialog(), null);
 
   // A slider commits when the pointer lets go, or on key up or blur.
@@ -593,7 +583,7 @@ test("settings element draws every control kind the way macOS does", async () =>
   const before = requests.length;
   slider.listeners.keyup();
   await settle();
-  assert.deepEqual(requests.slice(before).find((body) => "id" in body), { action: "settings", id: "zoom", value: "2" });
+  assert.deepEqual(requests.slice(before).find((body) => "id" in body), { action: "change", id: "zoom", value: "2" });
 
   // A shortcut: recorded as an accelerator with the key's code, cleared
   // with an empty value.
@@ -603,10 +593,10 @@ test("settings element draws every control kind the way macOS does", async () =>
   recorder.listeners.keydown({ key: "Control", ctrlKey: true, code: "ControlLeft", preventDefault() {} });
   recorder.listeners.keydown({ key: "k", ctrlKey: true, shiftKey: true, code: "KeyK", preventDefault() {} });
   await settle();
-  assert.deepEqual(changed(), { action: "settings", id: "launcherShortcut", value: JSON.stringify({ accelerator: "Ctrl+Shift+K", code: "KeyK" }) });
+  assert.deepEqual(changed(), { action: "change", id: "launcherShortcut", value: JSON.stringify({ accelerator: "Ctrl+Shift+K", code: "KeyK" }) });
   button(row("launcherShortcut"), "Clear").listeners.click();
   await settle();
-  assert.deepEqual(changed(), { action: "settings", id: "launcherShortcut", value: "" });
+  assert.deepEqual(changed(), { action: "change", id: "launcherShortcut", value: "" });
   assert.ok(row("launcherShortcut").text().includes("Record Shortcut"));
 
   // A change in flight disables every control.
@@ -619,7 +609,7 @@ test("settings element draws every control kind the way macOS does", async () =>
   hold = null;
   release();
   await settle();
-  assert.deepEqual(requests.find((body) => body.id === "opensWithVoice"), { action: "settings", id: "opensWithVoice", value: "true" });
+  assert.deepEqual(requests.find((body) => body.id === "opensWithVoice"), { action: "change", id: "opensWithVoice", value: "true" });
   assert.equal(row("opensWithVoice").find((element) => element.attributes.role === "switch").attributes["aria-checked"], "true");
 
   // A refused change: a red alert with the reason and Dismiss.
@@ -665,7 +655,7 @@ test("settings element draws every control kind the way macOS does", async () =>
 
   save().listeners.click();
   await settle();
-  assert.deepEqual(requests.findLast((body) => body.id === "customInstructions"), { action: "settings", id: "customInstructions", value: "Mod+T opens a terminal." });
+  assert.deepEqual(requests.findLast((body) => body.id === "customInstructions"), { action: "change", id: "customInstructions", value: "Mod+T opens a terminal." });
   assert.equal(root.find((element) => element.tagName === "textarea"), null);
   assert.ok(row("customInstructions"));
 
@@ -691,19 +681,12 @@ test("settings element draws every control kind the way macOS does", async () =>
 test("settings element retries a failed load once, then offers Retry", async () => {
   let failing = true;
   const requests = [];
-  const services = {
-    appServices: {
-      httpFetch: {
-        fetch: async (id, request) => {
-          requests.push(JSON.parse(request.body));
-          if (failing) return { type: "fetch-response", responseType: "error", error: "The Skydive helper did not start" };
-          return { response: Response.json({ sections: [{ title: "Skydive", controls: [{ id: "opensWithVoice", label: "Open with voice", kind: "toggle", value: "false", enabled: true }] }] }) };
-        },
-      },
-    },
-  };
-  const { dom, timers } = loadRuntime(services);
-  const root = new dom.defined["codex-linux-skydive-settings"]("codex-linux-skydive-settings");
+  const { element, timers } = loadPage((message) => {
+    requests.push(message);
+    if (failing) return { error: "The Skydive helper did not start" };
+    return { sections: [{ title: "Skydive", controls: [{ id: "opensWithVoice", label: "Open with voice", kind: "toggle", value: "false", enabled: true }] }] };
+  });
+  const root = element("codex-linux-skydive-settings");
   root.connectedCallback();
   await settle();
   assert.equal(root.find((element) => element.attributes.role === "alert"), null);
@@ -722,113 +705,71 @@ test("settings element retries a failed load once, then offers Retry", async () 
   root.disconnectedCallback();
 });
 
-test("sidebar button state follows the helper and its click does the matching action", async () => {
+test("the sidebar button shows the helper's state and its click does the matching action", async () => {
   const requests = [];
-  const states = [];
-  let answer = null;
   let refuse = null;
-  const reply = (body) => ({ response: Response.json(body) });
-  const services = {
-    appServices: {
-      httpFetch: {
-        fetch: (id, request) => {
-          const body = JSON.parse(request.body);
-          requests.push(body);
-          if (body.action === refuse) return Promise.resolve({ type: "fetch-response", responseType: "error", error: "No display" });
-          if (body.action !== "state") return Promise.resolve(reply({ ok: true }));
-          // The main process answers a state request once the version moves.
-          return new Promise((resolve) => {
-            answer = (state) => resolve(reply(state));
-            if (states.length > 0) answer(states.shift());
-          });
-        },
-      },
-    },
+  let state = { installed: false };
+  const { element, timers, posted, emit } = loadPage((message) => {
+    requests.push(message.action);
+    if (message.action === refuse) return { error: "No display" };
+    return message.action === "state" ? { state } : {};
+  });
+  const root = element("codex-linux-skydive-button");
+  root.connectedCallback();
+  const [button, tip] = root.children;
+  await settle();
+  // No helper installed: no button.
+  assert.deepEqual([requests, root.hidden], [["state"], true]);
+
+  const report = (launcher) => emit({ state: { installed: true, visible: false, working: false, returning: false, ...launcher } });
+  const shown = () => [button.attributes["data-skydive-state"], button.attributes["aria-label"], button.attributes["aria-expanded"]];
+  const click = async () => {
+    button.listeners.click();
+    await settle();
+    return requests.at(-1);
   };
-  const { scope, posted, timers } = loadRuntime(services);
-  const launcher = scope.codexLinuxSkydiveLauncher;
-  assert.equal(launcher.snapshot(), null);
-  let renders = 0;
-  const report = (version, launcherState, installed = true) => {
-    answer({ version, installed, running: true, launcher: { settingsReady: true, canReopen: true, ...launcherState } });
-  };
-  const unsubscribe = launcher.subscribe(() => renders++);
-  try {
-    await settle();
-    assert.deepEqual(requests.at(-1), { action: "state", since: -1 });
-    report(1, { visible: false, working: false });
-    await settle();
-    let shown = launcher.snapshot();
-    assert.equal(shown.state, "closed");
-    assert.equal(shown.label, "Open Skydive");
-    assert.equal(shown.expanded, false);
-    for (const layer of ["sd-blossom", "sd-chevron", "sd-stop"]) assert.ok(shown.icon.includes(layer), layer);
-    assert.match(shown.icon, /M5 7\.5 10 12\.5 15 7\.5/);
-    assert.match(shown.icon, /M10 1\.25a8\.75 8\.75/);
-    assert.deepEqual(requests.at(-1), { action: "state", since: 1 });
-    assert.ok(renders > 0);
-
-    await shown.activate();
-    assert.ok(requests.some((body) => body.action === "open"));
-    report(2, { visible: true, working: false });
-    await settle();
-    shown = launcher.snapshot();
-    assert.equal(shown.state, "visible");
-    assert.equal(shown.label, "Hide Skydive");
-    assert.equal(shown.expanded, true);
-    await shown.activate();
-    assert.ok(requests.some((body) => body.action === "hide"));
-
-    report(3, { visible: false, working: false, returning: true });
-    await settle();
-    shown = launcher.snapshot();
-    assert.deepEqual([shown.state, shown.label, shown.expanded], ["returning", "Open Skydive", false]);
-
+  for (const [launcher, look, action] of [
+    [{}, ["closed", "Open Skydive", "false"], "open"],
+    [{ visible: true }, ["visible", "Hide Skydive", "true"], "hide"],
+    [{ returning: true }, ["returning", "Open Skydive", "false"], "open"],
     // Working wins over everything else.
-    report(4, { visible: true, working: true, returning: true });
-    await settle();
-    shown = launcher.snapshot();
-    assert.equal(shown.state, "working");
-    assert.equal(shown.label, "Stop Skydive");
-    assert.equal(shown.expanded, undefined);
-    await shown.activate();
-    assert.ok(requests.some((body) => body.action === "stop"));
-
-    // A failed stop: the bundle's danger toast when it has one.
-    refuse = "stop";
-    const toasts = [];
-    await shown.activate((title, description) => toasts.push([title, description]));
-    assert.deepEqual(toasts, [["Couldn’t stop Skydive", "No display"]]);
-    assert.equal(launcher.snapshot().label, "Stop Skydive");
-    // Without one, the label says so for a while.
-    await shown.activate({ type: "click" });
-    assert.equal(launcher.snapshot().label, "Couldn’t stop Skydive");
-    timers.run(4000);
-    assert.equal(launcher.snapshot().label, "Stop Skydive");
-    refuse = null;
-
-    // The context menu opens Settings → Skydive.
-    assert.deepEqual(shown.menu.map((entry) => entry.message.defaultMessage), ["Skydive settings"]);
-    shown.menu[0].onSelect();
-    assert.deepEqual(posted, [[{ type: "navigate-to-route", path: "/settings/native-companion" }, "*"]]);
-
-    // Only once the helper's settings are ready.
-    report(5, { visible: false, working: false, settingsReady: false });
-    await settle();
-    assert.deepEqual(launcher.snapshot().menu, []);
-
-    // No helper installed: no button.
-    report(6, { visible: false, working: false }, false);
-    await settle();
-    assert.equal(launcher.snapshot(), null);
-  } finally {
-    unsubscribe();
-    report(7, { visible: false, working: false });
+    [{ visible: true, working: true, returning: true }, ["working", "Stop Skydive", undefined], "stop"],
+  ]) {
+    report(launcher);
+    assert.equal(root.hidden, false);
+    assert.deepEqual(shown(), look);
+    assert.equal(await click(), action);
   }
+
+  // The label is the tooltip.
+  assert.equal(tip.open, false);
+  button.listeners.pointerenter();
+  assert.deepEqual([tip.open, tip.textContent], [true, "Stop Skydive"]);
+  button.listeners.pointerleave();
+  assert.equal(tip.open, false);
+
+  // A failure stays in it for a while, hovered or not.
+  refuse = "stop";
+  await click();
+  assert.deepEqual([tip.open, tip.textContent], [true, "Couldn’t stop Skydive: No display"]);
+  timers.run(4000);
+  assert.deepEqual([tip.open, tip.textContent], [false, "Stop Skydive"]);
+
+  // The context menu is the main process's.
+  let prevented = false;
+  button.listeners.contextmenu({ preventDefault: () => (prevented = true) });
+  assert.deepEqual([prevented, requests.at(-1)], [true, "menu"]);
+  emit({ openSettings: true });
+  assert.deepEqual(posted, [[{ type: "navigate-to-route", path: "/settings/native-companion" }, "*"]]);
+
+  // A button that left the page is not drawn again.
+  root.disconnectedCallback();
+  report({});
+  assert.equal(shown()[0], "working");
 });
 
 // A cut-down unpacked webview with the upstream sites the two webview
-// patches change, in the shapes of ChatGPT 26.1212.
+// patches change, in the shapes of ChatGPT 26.1218.
 const LABEL_MODULE = (name) =>
   `${name}(e,t,n){var a=n("WO5N");let c=a.z({id:"settings.nav.general-settings",defaultMessage:"General"}),u=a.Y({accessibility:{id:"settings.nav.accessibility",defaultMessage:"Accessibility"},"native-companion":c,family:c,billing:{id:"settings.nav.billing",defaultMessage:"Billing"}});n.d(t,{},{u})}`;
 const UPSTREAM_ASSETS = {
@@ -842,10 +783,6 @@ const UPSTREAM_ASSETS = {
   "async/276681.js":
     'export const __webpack_modules__={n74t(e,t,n){var i=n("v4LA");let o=i.e(async()=>(await Promise.all([n.e(4635),n.e(526419)]).then(()=>n("WBaX"))).GeneralSettings),c={"native-companion":o,gateways:i.e(async()=>(await n.e(978336).then(()=>n("xlEW"))).GatewaysSettings)};n.d(t,{},{c})},' +
     'FTWy(e,t,n){var r=n("YTz9"),d=n("AVZA"),vx=n("IOau"),t9=n("lIR5"),l5=n("rmk3"),te=n("WO5N"),vS=n("ztkB"),c=n("fo2r"),s=n("RqCy"),p=n("OWtl"),rG=n("SGsN");' +
-    // Toasts as the footer module raises them.
-    'function vT(e){let g=s.g(p.u),h=c.g(p.u);return()=>{g.get(rG.I).danger("a",{description:e}),g.get(rG.I).danger("b",{}),h.get(rG.I).danger("c",{})}}' +
-    'function vI(e){let t,h,k,[o]=(0,d.useState)(0),n=e.label,w=e.onClick,_=!1,T=null;t=t9.m,h="top",k=n;let f=(0,r.jsx)(v_,{children:(0,r.jsx)(vx.i,{pill:!0,"aria-label":n,disabled:_,"aria-busy":_,onClick:w,children:T})});return(0,r.jsx)(t,{side:h,content:k,children:f})}' +
-    'function v_(e){let t,{children:s}=e,l=c.g(p.u);t=te.m(l);return(0,r.jsx)(l5.t,{items:t,children:s})}' +
     'function vw(e){let{profile:c,usage:d}=e,h=null;return(0,r.jsx)(vS,{alignTrailingWithRows:!0,leading:c,trailing:(0,r.jsxs)(r.Fragment,{children:[d,h]})})}' +
     "n.d(t,{},{vw})}};",
   "async/526419.js":
@@ -884,9 +821,9 @@ const jsxRuntime = { jsx: (type, props) => ({ type, props }), jsxs: (type, props
 
 test("Skydive gets a settings section of its own, once", () => {
   withWebview(UPSTREAM_ASSETS, ({ root, read }) => {
-    assert.deepEqual(applySettingsPatch(root), { matched: true, changed: 6 });
+    assert.deepEqual(applySettings(root), { matched: true, changed: 6 });
     const patched = read();
-    assert.deepEqual(applySettingsPatch(root), { matched: true, changed: 0 });
+    assert.deepEqual(applySettings(root), { matched: true, changed: 0 });
     assert.deepEqual(read(), patched);
 
     for (const name of ["async/39532.js", "async/837981.js"]) {
@@ -897,12 +834,10 @@ test("Skydive gets a settings section of its own, once", () => {
     assert.match(patched["async/276681.js"], /c=\{"native-companion":i\.e\(async\(\)=>\(await Promise\.all\(\[n\.e\(4635\),n\.e\(526419\)\]\)\.then\(\(\)=>n\("WBaX"\)\)\)\.codexLinuxSkydiveSettingsPage\),gateways:/);
     for (const text of Object.values(patched)) new Function(text.replace("export const ", "const "));
 
-    // The icon renders the blossom.
+    // The icon is Skydive's element. The navigation asks `16 in component`,
+    // which throws for a bare element name.
     const icons = runModule(patched["async/563437.js"], "rhfy", { YTz9: jsxRuntime, Oswc: { A: "fallback" } }).Q;
-    const icon = icons["native-companion"].component({ className: "size-5" });
-    assert.equal(icon.type, "svg");
-    assert.equal(icon.props.className, "size-5");
-    assert.match(icon.props.dangerouslySetInnerHTML.__html, /stroke="currentColor"/);
+    assert.deepEqual(icons["native-companion"].component, { 16: "codex-linux-skydive-icon-16", 20: "codex-linux-skydive-icon-20" });
 
     // The page is the settings frame titled by the slug, around the element.
     const general = runModule(patched["async/526419.js"], "WBaX", { YTz9: jsxRuntime, jxU8: { P: "Page" }, pkoQ: { s: "Title" } });
@@ -928,7 +863,7 @@ test("the settings section is all or nothing", () => {
   ]) {
     const drifted = { ...UPSTREAM_ASSETS, [name]: UPSTREAM_ASSETS[name].replace(from, to) };
     withWebview(drifted, ({ root, read }) => {
-      const { result, seen } = warnings(() => applySettingsPatch(root));
+      const { result, seen } = warnings(() => applySettings(root));
       assert.equal(result.matched, false, `${name}: ${to}`);
       assert.equal(seen.length, 1);
       assert.deepEqual(read(), drifted);
@@ -938,110 +873,22 @@ test("the settings section is all or nothing", () => {
 
 test("the sidebar footer gets the Skydive button right of the profile, once", () => {
   withWebview(UPSTREAM_ASSETS, ({ root, read }) => {
-    assert.deepEqual(applySidebarButtonPatch(root), { matched: true, changed: 1 });
+    assert.deepEqual(applySidebarButton(root), { matched: true, changed: 1 });
     const patched = read();
-    assert.deepEqual(applySidebarButtonPatch(root), { matched: true, changed: 0 });
+    assert.deepEqual(applySidebarButton(root), { matched: true, changed: 0 });
     assert.deepEqual(read(), patched);
-    assert.match(patched["async/276681.js"], /children:\[d,h,\(0,r\.jsx\)\(codexLinuxSkydiveLauncher,\{\}\)\]/);
-
-    const imports = {
-      YTz9: jsxRuntime,
-      AVZA: { useState: (value) => [value, () => {}], useSyncExternalStore: (subscribe, snapshot) => (subscribe(() => {})(), snapshot()) },
-      IOau: { i: "IconButton" },
-      lIR5: { m: "Tooltip" },
-      rmk3: { t: "ContextMenu" },
-      ztkB: { j: "FooterRow" },
-      RqCy: { g: (store) => ({ get: (key) => ({ danger: (title, options) => toasts.push([store, key, title, options]) }) }) },
-      OWtl: { u: "store" },
-      SGsN: { I: "toasts" },
-    };
-    const toasts = [];
-    const footer = runModule(patched["async/276681.js"], "FTWy", imports).vw({ profile: "profile", usage: "usage" });
-    const [, , launcher] = footer.props.trailing.props.children;
+    const footer = runModule(patched["async/276681.js"], "FTWy", { YTz9: jsxRuntime, ztkB: { j: "FooterRow" } }).vw({ profile: "profile", usage: "usage" });
     assert.equal(footer.props.leading, "profile");
-
-    // Without the webview runtime the button draws nothing.
-    delete globalThis.codexLinuxSkydiveLauncher;
-    assert.equal(launcher.type(), null);
-
-    const activated = [];
-    const activate = (...args) => activated.push(args);
-    const menu = [{ id: "skydive-settings" }];
-    globalThis.codexLinuxSkydiveLauncher = {
-      subscribe: () => () => {},
-      snapshot: () => ({ state: "returning", label: "Open Skydive", expanded: false, pending: false, menu, icon: "<path/>", activate }),
-    };
-    try {
-      const tree = launcher.type();
-      assert.equal(tree.type, "ContextMenu");
-      assert.equal(tree.props.items, menu);
-      const tooltip = tree.props.children.props.children;
-      assert.deepEqual([tooltip.type, tooltip.props.side, tooltip.props.content], ["Tooltip", "top", "Open Skydive"]);
-      const button = tooltip.props.children;
-      assert.equal(button.type, "IconButton");
-      assert.equal(button.props["aria-label"], "Open Skydive");
-      assert.equal(button.props["data-skydive-launcher"], true);
-      assert.equal(button.props.pill, true);
-      assert.equal(button.props["aria-expanded"], false);
-      const svg = button.props.children;
-      assert.equal(svg.props.dangerouslySetInnerHTML.__html, "<path/>");
-      assert.equal(svg.props.style.scale, "0.666667");
-      assert.equal(svg.props["data-skydive-state"], "returning");
-      assert.equal(svg.props["data-returning"], "true");
-      // A failure reaches the footer's own danger toast.
-      button.props.onClick({ type: "click" });
-      assert.equal(activated.length, 1);
-      activated[0][0]("Couldn\u2019t open Skydive", "No display");
-      assert.deepEqual(toasts, [["store", "toasts", "Couldn\u2019t open Skydive", { description: "No display" }]]);
-    } finally {
-      delete globalThis.codexLinuxSkydiveLauncher;
-    }
+    assert.deepEqual(footer.props.trailing.props.children, ["usage", null, { type: "codex-linux-skydive-button", props: {} }]);
   });
 });
 
-test("the sidebar button falls back to its label when the footer has no toasts", () => {
-  const drifted = { ...UPSTREAM_ASSETS, "async/276681.js": UPSTREAM_ASSETS["async/276681.js"].replace(/\.danger\(/g, ".warning(") };
+test("the sidebar button patch writes nothing when the footer has changed", () => {
+  const drifted = { ...UPSTREAM_ASSETS, "async/276681.js": UPSTREAM_ASSETS["async/276681.js"].replace("leading:c,", "") };
   withWebview(drifted, ({ root, read }) => {
-    assert.deepEqual(applySidebarButtonPatch(root), { matched: true, changed: 1 });
-    const patched = read()["async/276681.js"];
-    assert.ok(!patched.includes("skydiveToasts"));
-    const imports = {
-      YTz9: jsxRuntime,
-      AVZA: { useSyncExternalStore: (subscribe, snapshot) => (subscribe(() => {})(), snapshot()) },
-      IOau: { i: "IconButton" },
-      lIR5: { m: "Tooltip" },
-      rmk3: { t: "ContextMenu" },
-    };
-    const footer = runModule(patched, "FTWy", imports).vw({ profile: "profile", usage: "usage" });
-    const [, , launcher] = footer.props.trailing.props.children;
-    const activated = [];
-    globalThis.codexLinuxSkydiveLauncher = {
-      subscribe: () => () => {},
-      snapshot: () => ({ state: "closed", label: "Open Skydive", expanded: false, pending: false, menu: [], icon: "", activate: (...args) => activated.push(args) }),
-    };
-    try {
-      launcher.type().props.children.props.children.props.children.props.onClick({ type: "click" });
-      assert.deepEqual(activated, [[]]);
-    } finally {
-      delete globalThis.codexLinuxSkydiveLauncher;
-    }
+    const { result, seen } = warnings(() => applySidebarButton(root));
+    assert.equal(result.matched, false);
+    assert.equal(seen.length, 1);
+    assert.deepEqual(read(), drifted);
   });
-});
-
-test("the sidebar button patch fails closed when the footer drifts", () => {
-  for (const [from, to] of [
-    ["alignTrailingWithRows:!0,leading:c,", "leading:c,"],
-    ["(0,r.jsx)(t,{side:h,content:k,children:f})", "f"],
-    ['t=t9.m,h="top",k=n', 't=t9.m,h="bottom",k=n'],
-    ["(0,r.jsx)(l5.t,{items:t,children:s})", "s"],
-    ["t=te.m(l)", "t=[]"],
-  ]) {
-    const drifted = { ...UPSTREAM_ASSETS, "async/276681.js": UPSTREAM_ASSETS["async/276681.js"].replace(from, to) };
-    withWebview(drifted, ({ root, read }) => {
-      const { result, seen } = warnings(() => applySidebarButtonPatch(root));
-      assert.equal(result.matched, false, to);
-      assert.equal(seen.length, 1);
-      assert.deepEqual(read(), drifted);
-    });
-  }
 });

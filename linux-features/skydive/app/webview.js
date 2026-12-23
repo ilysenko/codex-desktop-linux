@@ -1,72 +1,24 @@
-/* Skydive on Linux in the webview: the settings element of Settings →
-   Skydive, and the state and actions of the sidebar button, as macOS's
-   settings page and footer button behave. Appended to the webview runtime
-   entry as text: no line comments, every statement ends with a semicolon or
-   a brace. __SERVICES__ is the module that exports the desktop
-   appServices, __GLYPH__ the button's glyph and __SETTINGS_PATH__ the
-   settings section's route. */
-;(() => {
-  const VERSION = "codex-linux-skydive-v3";
-  if (globalThis.codexLinuxSkydiveVersion === VERSION) return;
-  globalThis.codexLinuxSkydiveVersion = VERSION;
-  const TAG = "codex-linux-skydive-settings";
-  /* The main process gives the helper 10 s for a read and 120 s for a
-     change, after up to 8 s to start it; the webview waits a little longer
-     so the main process's own reason is the one shown. */
-  const READ_TIMEOUT = 20000;
-  const CHANGE_TIMEOUT = 130000;
+// Skydive on Linux in the page: elements the app's own markup names.
+// <codex-linux-skydive-button> is the sidebar button,
+// <codex-linux-skydive-icon-16> and -20 are the settings navigation's icon and
+// <codex-linux-skydive-settings> is the content of Settings → Skydive; they
+// behave as macOS's do. index.html loads this file before the app's own
+// scripts; the main process is behind `codexLinuxSkydive` (preload.js).
+(() => {
+  "use strict";
+  const bridge = globalThis.codexLinuxSkydive;
+  if (bridge == null) return;
+  /* The route of the settings section the Linux build carries for Skydive. */
+  const SETTINGS_PATH = "/settings/native-companion";
   const REFETCH_EVERY = 2000;
   const RETRY_AFTER = 1000;
-  let counter = 0;
-  function httpFetch() {
-    try {
-      return (__SERVICES__)?.appServices?.httpFetch ?? null;
-    } catch {
-      return null;
-    }
+  async function request(message) {
+    const reply = await bridge.request(message);
+    if (reply.error != null) throw Error(reply.error);
+    return reply;
   }
-  function release(value) {
-    try {
-      value?.[Symbol.dispose]?.();
-    } catch {}
-  }
-  async function post(body, timeoutMs) {
-    const service = httpFetch();
-    if (typeof service?.fetch !== "function") throw Error("HTTP fetch service is unavailable");
-    const requestId = "codex-linux-skydive-" + Date.now() + "-" + ++counter;
-    let timer;
-    const call = service.fetch(requestId, {
-      url: "vscode://codex/linux-skydive",
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
-    const timeout = new Promise((resolve, reject) => {
-      timer = setTimeout(() => {
-        Promise.resolve(service.cancel?.(requestId)).catch(() => {});
-        reject(Error("Skydive did not answer"));
-      }, timeoutMs);
-    });
-    try {
-      const reply = await Promise.race([call, timeout]);
-      if (reply == null || typeof reply !== "object" || !("response" in reply)) throw Error(reply?.error || "Skydive is unavailable");
-      const text = await reply.response.text();
-      let parsed = null;
-      try {
-        parsed = text ? JSON.parse(text) : null;
-      } catch {}
-      if (!reply.response.ok) throw Error(parsed?.error || "Skydive is unavailable");
-      return parsed ?? {};
-    } finally {
-      clearTimeout(timer);
-      Promise.resolve(call).then(release, () => {});
-      release(call);
-    }
-  }
-  async function settings(body) {
-    const reply = await post({ action: "settings", ...body }, typeof body.id === "string" ? CHANGE_TIMEOUT : READ_TIMEOUT);
-    if (typeof reply.error === "string") throw Error(reply.error);
-    return Array.isArray(reply.sections) ? reply.sections : null;
+  async function settings(message) {
+    return (await request(message)).sections ?? null;
   }
   function node(tag, props = {}, children = []) {
     const element = document.createElement(tag);
@@ -85,7 +37,19 @@
   const danger = "var(--text-danger,var(--token-error-foreground,#e5484d))";
   const surface = "var(--color-surface,var(--token-editor-background,Canvas))";
   const STYLE = [
-    TAG + "{display:block}",
+    /* In the app's base layer, so that the classes the navigation gives its icons win. */
+    "@layer base{codex-linux-skydive-icon-16{display:inline-block;width:16px;height:16px}codex-linux-skydive-icon-20{display:inline-block;width:20px;height:20px}}",
+    ":is(codex-linux-skydive-icon-16,codex-linux-skydive-icon-20) svg{display:block;width:100%;height:100%}",
+    "codex-linux-skydive-settings{display:block}",
+    "codex-linux-skydive-button{display:flex}",
+    "codex-linux-skydive-button[hidden]{display:none}",
+    /* The look of the app's own icon button beside it, from its design tokens. */
+    ".cls-sd-launcher{anchor-name:--codex-skydive;display:flex;align-items:center;justify-content:center;width:var(--control-size-lg,36px);height:var(--control-size-lg,36px);border:0;border-radius:999px;padding:0;background:transparent;color:var(--color-text-secondary-ghost," + dim + ");cursor:var(--cursor-interaction,pointer);-webkit-app-region:no-drag}",
+    ".cls-sd-launcher:hover{background:var(--color-background-secondary-ghost-hover,rgba(127,127,127,.12));color:var(--color-text-secondary-ghost-hover," + fg + ")}",
+    ".cls-sd-launcher:active{background:var(--color-background-secondary-ghost-active,rgba(127,127,127,.2))}",
+    ".cls-sd-launcher:focus-visible{outline:2px solid var(--color-ring,currentColor);outline-offset:-1px}",
+    ".cls-sd-launcher svg{width:24px;height:24px;overflow:visible}",
+    ".cls-sd-tip{position-anchor:--codex-skydive;position:fixed;inset:auto;position-area:top;margin:0 0 6px;max-width:320px;border:0;border-radius:8px;padding:4px 8px;background:" + surface + ";color:" + fg + ";font-size:13px;box-shadow:0 0 0 1px " + border + ",0 4px 12px rgba(0,0,0,.15);pointer-events:none}",
     ".cls-sd{display:flex;flex-direction:column;gap:24px}",
     ".cls-sd-section{display:flex;flex-direction:column;gap:8px}",
     ".cls-sd-title{font-size:13px;font-weight:500;color:" + fg + "}",
@@ -129,17 +93,13 @@
     ".cls-sd-dialog-title{font-size:15px;font-weight:500;color:" + fg + "}",
     ".cls-sd-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}",
     ".cls-sd-discard{color:" + danger + "}",
-    "svg[data-skydive-state] .sd-blossom{opacity:0;transition:opacity 50ms}",
-    "svg[data-skydive-state=closed] .sd-blossom{opacity:1}",
-    "svg[data-skydive-state] .sd-fade{opacity:0;filter:blur(4px);scale:.5;transform-origin:center;mix-blend-mode:plus-lighter;transition:opacity 350ms ease-in-out,filter 350ms ease-in-out,scale 350ms ease-in-out}",
-    "svg[data-skydive-state=visible] .sd-chevron,svg[data-skydive-state=working] .sd-stop{opacity:1;filter:none;scale:1}",
-    "svg[data-returning=true] .sd-fade{transition-duration:160ms}",
-    "@media (prefers-reduced-motion:reduce){svg[data-skydive-state] .sd-fade,svg[data-skydive-state] .sd-blossom{transition:none}}",
+    "[data-skydive-state] .sd-blossom{opacity:0;transition:opacity 50ms}",
+    "[data-skydive-state=closed] .sd-blossom{opacity:1}",
+    "[data-skydive-state] .sd-fade{opacity:0;filter:blur(4px);scale:.5;transform-origin:center;mix-blend-mode:plus-lighter;transition:opacity 350ms ease-in-out,filter 350ms ease-in-out,scale 350ms ease-in-out}",
+    "[data-skydive-state=visible] .sd-chevron,[data-skydive-state=working] .sd-stop{opacity:1;filter:none;scale:1}",
+    "[data-skydive-state=returning] .sd-fade{transition-duration:160ms}",
+    "@media (prefers-reduced-motion:reduce){[data-skydive-state] .sd-fade,[data-skydive-state] .sd-blossom{transition:none}}",
   ].join("");
-  function installStyle() {
-    if (document.getElementById("codex-linux-skydive-style")) return;
-    document.head.appendChild(node("style", { id: "codex-linux-skydive-style", text: STYLE }));
-  }
   function bytes(text) {
     return new TextEncoder().encode(text).length;
   }
@@ -165,7 +125,6 @@
     return parts.join("+");
   }
   function mount(root) {
-    installStyle();
     const page = node("div", { className: "cls-sd" });
     root.replaceChildren(page);
     const view = {
@@ -191,7 +150,7 @@
       if (view.loaded && document.hidden) return schedule(REFETCH_EVERY);
       const generation = ++view.generation;
       try {
-        const sections = await settings(view.loaded ? {} : { refresh: true });
+        const sections = await settings({ action: "settings", refresh: !view.loaded });
         if (!view.alive || generation !== view.generation) return;
         view.sections = sections;
         view.loaded = true;
@@ -217,7 +176,7 @@
       clearTimeout(view.timer);
       render(true);
       try {
-        const sections = await settings({ id, value });
+        const sections = await settings({ action: "change", id, value });
         if (sections != null) view.sections = sections;
         view.loaded = true;
         after?.();
@@ -494,122 +453,117 @@
       clearTimeout(view.timer);
     };
   }
-  /* The sidebar button: the bundle draws it with the footer's own icon
-     button, tooltip, context menu and toasts, and reads everything else from
-     here through useSyncExternalStore. The state comes from the main
-     process, which answers a state request once the helper reports a
-     change. */
+  /* Skydive's mark: a six-petal blossom with a pointer in it. */
+  const BLOSSOM =
+    "M6.76 4.38A3.3 3.3 0 0 1 13.24 4.38A3.3 3.3 0 0 1 16.48 10A3.3 3.3 0 0 1 13.24 15.62" +
+    "A3.3 3.3 0 0 1 6.76 15.62A3.3 3.3 0 0 1 3.52 10A3.3 3.3 0 0 1 6.76 4.38Z";
+  const POINTER = "M7.05 6.55 13.35 9.2 10.75 10.75 9.2 13.35Z";
+  const NAV_ICON =
+    `<svg aria-hidden="true" viewBox="0 0 20 20"><path d="${BLOSSOM}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>` +
+    `<path d="${POINTER}" fill="currentColor"/></svg>`;
+  /* The button's glyph: the mark while Skydive is closed, a chevron while the
+     composer is shown, a stop disc while a task runs. All three are drawn and
+     `data-skydive-state` picks one; the style cross-fades them with macOS's
+     blur and scale, 350 ms (160 ms while returning). */
+  const GLYPH =
+    '<svg aria-hidden="true" viewBox="0 0 20 20">' +
+    `<g class="sd-blossom"><path d="${BLOSSOM}${POINTER}" fill="light-dark(#303238, white)" fill-opacity=".44" fill-rule="evenodd"/></g>` +
+    '<path class="sd-fade sd-chevron" d="M5 7.5 10 12.5 15 7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path class="sd-fade sd-stop" d="M10 1.25a8.75 8.75 0 1 1 0 17.5 8.75 8.75 0 1 1 0-17.5Z M7.8 6.8h4.4q1 0 1 1v4.4q0 1-1 1H7.8q-1 0-1-1V7.8q0-1 1-1Z" ' +
+    'fill="currentColor" fill-rule="evenodd"/></svg>';
   const LABELS = { closed: "Open Skydive", returning: "Open Skydive", visible: "Hide Skydive", working: "Stop Skydive" };
-  const GLYPH = __GLYPH__;
-  const listeners = new Set();
-  let info = null;
-  let current = null;
-  let pending = false;
-  let failure = null;
-  let failureTimer = 0;
-  let polling = false;
-  function openSettings() {
-    window.postMessage({ type: "navigate-to-route", path: __SETTINGS_PATH__ }, "*");
-  }
-  const menu = [
-    {
-      id: "skydive-settings",
-      message: { id: "settings.skydive.core.title", defaultMessage: "Skydive settings" },
-      onSelect: openSettings,
-      selectAfterClose: true,
-    },
-  ];
+  const ACTIONS = { closed: "open", returning: "open", visible: "hide", working: "stop" };
+  const FAILURE_SHOWN = 4000;
+
+  /* What every button shows. The main process sends the helper's state when
+     it changes, from the first time a button asks for it. */
+  const launcher = { state: null, pending: false, failure: null, timer: 0, buttons: new Set() };
   function phase() {
-    const launcher = info?.launcher;
-    return launcher?.working ? "working" : launcher?.visible ? "visible" : launcher?.returning ? "returning" : "closed";
+    const { working, visible, returning } = launcher.state;
+    return working ? "working" : visible ? "visible" : returning ? "returning" : "closed";
   }
-  function publish() {
-    if (info?.installed !== true) {
-      current = null;
-    } else {
-      const state = phase();
-      current = {
-        state,
-        label: failure ?? LABELS[state],
-        expanded: state === "working" ? undefined : state === "visible",
-        pending,
-        menu: info?.launcher?.settingsReady === true ? menu : [],
-        icon: GLYPH,
-        activate,
-      };
-    }
-    for (const listener of [...listeners]) listener();
+  function show(change) {
+    Object.assign(launcher, change);
+    for (const button of launcher.buttons) button.render();
   }
-  async function poll() {
-    if (polling) return;
-    polling = true;
+  bridge.onEvent((message) => {
+    if (message.state) show({ state: message.state });
+    if (message.openSettings) window.postMessage({ type: "navigate-to-route", path: SETTINGS_PATH }, "*");
+  });
+  async function activate() {
+    if (launcher.pending) return;
+    const action = ACTIONS[phase()];
+    clearTimeout(launcher.timer);
+    show({ pending: true, failure: null });
     try {
-      while (listeners.size > 0) {
-        try {
-          info = await post({ action: "state", since: info?.version ?? -1 }, 30000);
-          publish();
-        } catch {
-          await new Promise((resolve) => setTimeout(resolve, 3000));
-        }
-      }
-    } finally {
-      polling = false;
-    }
-  }
-  async function activate(toast) {
-    if (pending) return;
-    const state = phase();
-    const action = state === "working" ? "stop" : state === "visible" ? "hide" : "open";
-    pending = true;
-    failure = null;
-    clearTimeout(failureTimer);
-    publish();
-    try {
-      await post({ action }, READ_TIMEOUT);
+      await request({ action });
+      show({ pending: false });
     } catch (error) {
-      const title = action === "stop" ? "Couldn’t stop Skydive" : "Couldn’t open Skydive";
-      const message = error instanceof Error ? error.message : String(error);
-      if (typeof toast === "function") {
-        try {
-          toast(title, message);
-        } catch {
-          toast = null;
-        }
-      }
-      if (typeof toast !== "function") {
-        failure = title;
-        failureTimer = setTimeout(() => {
-          failure = null;
-          publish();
-        }, 4000);
-      }
-    } finally {
-      pending = false;
-      publish();
+      show({ pending: false, failure: `${action === "stop" ? "Couldn’t stop Skydive" : "Couldn’t open Skydive"}: ${error.message}` });
+      launcher.timer = setTimeout(() => show({ failure: null }), FAILURE_SHOWN);
     }
   }
-  globalThis.codexLinuxSkydiveLauncher = {
-    subscribe(listener) {
-      try {
-        installStyle();
-      } catch {}
-      listeners.add(listener);
-      poll();
-      return () => listeners.delete(listener);
-    },
-    snapshot() {
-      return current;
-    },
-  };
-  if (!globalThis.customElements || customElements.get(TAG)) return;
-  customElements.define(TAG, class extends HTMLElement {
+  class SkydiveButton extends HTMLElement {
+    #button = node("button", { className: "cls-sd-launcher", type: "button", html: GLYPH });
+    #tip = node("div", { className: "cls-sd-tip", role: "tooltip", popover: "manual" });
+    #hovered = false;
+    constructor() {
+      super();
+      this.#button.addEventListener("click", activate);
+      this.#button.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        request({ action: "menu" }).catch(() => {});
+      });
+      for (const [name, hovered] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]]) {
+        this.#button.addEventListener(name, () => {
+          this.#hovered = hovered;
+          this.render();
+        });
+      }
+    }
     connectedCallback() {
-      if (this.codexLinuxSkydiveUnmount) return;
-      this.codexLinuxSkydiveUnmount = mount(this);
+      this.replaceChildren(this.#button, this.#tip);
+      launcher.buttons.add(this);
+      this.render();
+      request({ action: "state" }).then(show, () => {});
     }
     disconnectedCallback() {
-      this.codexLinuxSkydiveUnmount?.();
-      this.codexLinuxSkydiveUnmount = null;
+      launcher.buttons.delete(this);
+      this.#hovered = false;
     }
-  });
+    /* A failure shows itself in the tooltip, hovered or not. */
+    render() {
+      this.hidden = launcher.state?.installed !== true;
+      if (this.hidden) return;
+      const state = phase();
+      const label = LABELS[state];
+      this.#button.setAttribute("data-skydive-state", state);
+      this.#button.setAttribute("aria-label", label);
+      if (state === "working") this.#button.removeAttribute("aria-expanded");
+      else this.#button.setAttribute("aria-expanded", String(state === "visible"));
+      this.#button.setAttribute("aria-busy", String(launcher.pending));
+      this.#tip.textContent = launcher.failure ?? label;
+      this.#tip.togglePopover(launcher.failure != null || this.#hovered);
+    }
+  }
+  class SkydiveIcon extends HTMLElement {
+    connectedCallback() {
+      this.innerHTML = NAV_ICON;
+    }
+  }
+  class SkydiveSettings extends HTMLElement {
+    #unmount = null;
+    connectedCallback() {
+      this.#unmount ??= mount(this);
+    }
+    disconnectedCallback() {
+      this.#unmount?.();
+      this.#unmount = null;
+    }
+  }
+  document.head.appendChild(node("style", { text: STYLE }));
+  customElements.define("codex-linux-skydive-button", SkydiveButton);
+  // An element class has one name.
+  for (const size of [16, 20]) customElements.define(`codex-linux-skydive-icon-${size}`, class extends SkydiveIcon {});
+  customElements.define("codex-linux-skydive-settings", SkydiveSettings);
 })();
