@@ -35,23 +35,24 @@ const quickModule = 'quick(e,t,n){n.d(t,{G2:()=>V,ZE:()=>Q});var a=n("cap"),s=n(
   'function ea(e,t){let n=!e.get(q);e.set(q,!0),e.set(F,!0)}function es(e,t){null!=t&&e.set(Y,null)}}';
 const senderModule = 'sender(e,t,n){n.d(t,{submitChatGPTCompletion:()=>tr});var p=n("lockdown"),D=n("dispatch");' +
   'async function tr(e,{requestInput:t,extraDeveloperInstructions:w=[],messageMetadata:j,' +
-  'toolApproval:ea,conversationId:g,...rest}){let eb=null!=ea;if(!eb&&e.get(p.Nk))throw new ' +
+  'toolApproval:ea,conversationId:g,requireDispatchAcceptance:b,...rest}){let eb=null!=ea;if(!eb&&e.get(p.Nk))throw new ' +
   'Error("Lockdown");if(null!=ea)throw Error("Lockdown mode blocks connector approvals");return await D.S(e,' +
-  '{...rest,conversationId:g,extraDeveloperInstructions:w,messageMetadata:j})}}';
+  '{...rest,requireDispatchAcceptance:b,conversationId:g,extraDeveloperInstructions:w,messageMetadata:j})}}';
 const dispatchModule = 'dispatch(e,t,n){n.d(t,{S:()=>ts});var eo=n("service");' +
   'function ts(e,t){let c=e.get(tn,t.conversationId),u=null,r={streamHandlers:{}},i={cacheStatus:"missing",clientPrepareState:"none",' +
   'inFlightPrepared:null};return(async()=>{t.first&&c.onModelMessage(t.first);t.recovered&&c.onModelMessage(t.recovered);' +
   'let s={...t.extra},l=await e.get(eo.e).startCompletionStream({assertRequestCurrent:()=>{},...r.streamHandlers,onPrepareRequestStart:()=>{},' +
-  'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&null==u&&(t.requireResponseAcceptance&&c?.resolve(null))},onTiming:e=>{},' +
+  'onRequestStart:()=>{},onResponse:n=>{n.isEventStream&&null==u&&(t.requireResponseAcceptance&&!s&&c?.resolve(null),accepted())},onTiming:e=>{},' +
   'onStreamData:c.onStreamData,onComplete:()=>{},onTransportClose:()=>{},onError:e=>{},onRecoverableError:e=>{},' +
-  'inFlightPrepared:i.inFlightPrepared,request:t});return l})()}let tn="overrides"}';
+  'inFlightPrepared:i.inFlightPrepared,request:t});return l})()}function accepted(){}let tn="overrides"}';
 const followModule = 'follow(e,t,n){n.d(t,{submitChatGptFollowUp:()=>s});var r=n("composer"),i=n("status"),' +
-  'a=n("sender");async function s(e,{conversationId:t,prompt:h}){let g=e.get(i.SL,t),_=e.get(i.F1,t),y=i.QN(_);' +
-  'if(e.get(r.Mb,t)||e.get(i.PH,t)||y&&null==g)return!1;let v=e.get(r.ch,t),k=null==h?void 0:{};e.set(r.Mb,t,!0);try{return null!=await ' +
+  'q=n("steering"),a=n("sender");async function s(e,{conversationId:t,prompt:h}){let g=e.get(q.Q,t),_=e.get(i.F1,t),y=i.QN(_);' +
+  'if(e.get(r.Mb,t)||e.get(i.PH,t)||y&&null==g)return!1;let v=r.Y(e.get,t);if(null==v)return!1;' +
+  'let k=null==h?void 0:{};e.set(r.Mb,t,!0);try{return null!=await ' +
   'a.submitChatGPTCompletion(e,{conversationId:t,model:v.slug,prompt:h,thinkingEffort:v.thinkingEffort,' +
   'systemHints:[]})}finally{e.set(r.Mb,t,!1)}}}';
 const runtimeStubModules = ["cap", "hosts", "accounts", "ids", "store", "dock", "telemetry", "lockdown", "service",
-  "composer", "status"].map((id) => `${id}(e,t,n){t.stub=${JSON.stringify(id)}}`);
+    "composer", "status", "steering"].map((id) => `${id}(e,t,n){t.stub=${JSON.stringify(id)}}`);
 
 function chunk(id, modules) {
   return `export const __rspack_esm_id=${id};export const __rspack_esm_ids=[${id}];` +
@@ -136,7 +137,7 @@ test("More details patches both rspack chunks once, restorably, and detects comp
   // Cross-module access goes through each owner's own require parameter.
   assert.match(runtime, /var codexLinuxSelectedTextQuickChatRequire=n;/);
   assert.match(runtime, /send:codexLinuxSelectedTextQuickChatRequire\("sender"\)\.submitChatGPTCompletion/);
-  assert.match(runtime, /model:codexLinuxSelectedTextQuickChatRequire\("composer"\)\.ch/);
+  assert.match(runtime, /model:\(scope,conversationId\)=>codexLinuxSelectedTextQuickChatRequire\("composer"\)\.Y\(scope\.get,conversationId\)/);
   assert.match(runtime, /status:codexLinuxSelectedTextQuickChatRequire\("status"\)\.F1/);
   assert.match(runtime, /blocked:codexLinuxSelectedTextQuickChatRequire\("lockdown"\)\.Nk/);
   assert.match(overlay, /var codexLinuxSelectedTextOverlayIntl=n\("intl"\);/);
@@ -150,7 +151,7 @@ test("More details patches both rspack chunks once, restorably, and detects comp
 
 test("More details discovers renamed minified symbols and module ids", () => {
   const rename = (source) => source
-    .replace(/\b(V|Q|D|P|ea|es|tr|ts|w|x|u)\(/gu, "$1_renamed(")
+    .replace(/\b(V|Q|D|P|Y|ea|es|tr|ts|w|x|u)\(/gu, "$1_renamed(")
     .replace(/([(,{])(V|Q|ea|tr|w|x|u)([,)}])/gu, "$1$2_renamed$3")
     .replace(/=>(V|Q|tr|u)\b/gu, "=>$1_renamed")
     .replace(/"(composer|status|sender|lockdown|intl|toolbar)"/gu, '"$1Renamed"')
@@ -158,6 +159,7 @@ test("More details discovers renamed minified symbols and module ids", () => {
   const result = patchSources({ "1.js": rename(runtimeFixture()), "2.js": rename(overlayFixture()) });
   assert.equal(result.applied, false);
   assert.match(result.chunks["1.js"], /send:codexLinuxSelectedTextQuickChatRequire\("senderRenamed"\)/);
+  assert.match(result.chunks["1.js"], /model:\(scope,conversationId\)=>codexLinuxSelectedTextQuickChatRequire\("composerRenamed"\)\.Y_renamed/);
   assert.match(result.chunks["1.js"], /context:Q_renamed, /);
   assert.match(result.chunks["1.js"], /show:ea_renamed,/);
   assert.match(result.chunks["2.js"], /n\("intlRenamed"\)/);
@@ -181,9 +183,10 @@ test("missing, ambiguous, mixed, and drifted contracts leave every asset unchang
     (source) => source.replace("n.isEventStream&&", "n.isEventStream||"),
     (source) => source.replace(/requireResponseAcceptance/gu, "responseAcceptanceChanged"),
     (source) => source.replace("e.set(r.Mb,t,!0)", "e.set(r.Mb,t,drifted)"),
-    // Retired 26.1204-shaped follow-up locks and response acceptance are rejected.
-    (source) => source.replace(",k=null==h?void 0:{};e.set(r.Mb", ";e.set(r.Mb"),
-    (source) => source.replace("null==u&&(t.requireResponseAcceptance&&c?.resolve(null))",
+    // Retired atom-based model selection and the previous response-acceptance
+    // shape are rejected rather than retained as release-specific fallbacks.
+    (source) => source.replace("let v=r.Y(e.get,t);if(null==v)return!1;", "let v=e.get(r.ch,t);"),
+    (source) => source.replace("t.requireResponseAcceptance&&!s&&c?.resolve(null),accepted()",
       "t.requireResponseAcceptance&&c?.resolve(null)"),
     (source) => source.replace("Lockdown mode blocks connector approvals", "Lockdown changed"),
     (source) => source.replace("has-opened-quick-chat-v1", "has-opened-quick-chat-v2"),
@@ -268,7 +271,7 @@ test("already-patched validation rejects every incomplete or edited insertion by
     ["overlay", "o[10]=codexLinuxMoreDetails,", ""],
     ["overlay", "~20*/26", "~20*/27"],
     ["overlay", 'n("intl")', 'n("other")'],
-    ["runtime", 'codexLinuxSelectedTextQuickChatRequire("composer").ch', 'codexLinuxSelectedTextQuickChatRequire("composer").other'],
+    ["runtime", 'codexLinuxSelectedTextQuickChatRequire("composer").Y', 'codexLinuxSelectedTextQuickChatRequire("composer").other'],
     ["runtime", '"stream-data",', '"stream-data-changed",'],
     ["runtime", "/*codex-linux-selected-text-more-details:-*/", ""],
   ];
@@ -348,7 +351,9 @@ test("patched chunks connect the overlay to Quick Chat and send the selected tex
   const externals = {
     cap: { G: "cap", current: "current" }, hosts: { qX: "host" }, accounts: { p: "account" }, ids: { co: () => "new-chat" },
     store: { vP: () => ({}), m3: (key) => key, gh: () => activeScope }, dock: { Nk() {} }, telemetry: { yR() {}, Zs: {} },
-    lockdown: { Nk: "blocked" }, service: { e: "service" }, composer: { Mb: "submitting", ch: "model" },
+    lockdown: { Nk: "blocked" }, service: { e: "service" },
+    composer: { Mb: "submitting", Y: (get, conversationId) => get("model", conversationId) },
+    steering: { Q: "steering" },
     status: { F1: "status", PH: "stopping", SL: "steering", QN: () => false },
     jsx: { jsx: (component, props) => ({ component, props }) }, memo: { c: (size) => {
       if (!memo.has(size)) memo.set(size, []);
@@ -425,6 +430,7 @@ function runtimeHarness(options = {}) {
     submitting: "submitting", stopping: "stopping" };
   const runtimeGlobals = { setTimeout, clearTimeout, console,
     ...Object.fromEntries(["cap", "blocked", "account", "session", "host", "model", "status", "submitting", "stopping"].map((key) => [key, key])),
+    model: (value, conversationId) => value.get("model", conversationId),
     busy: (status) => ["streaming", "active-async-turn", "active-tpp-turn"].includes(status),
     create(value, input) { const id = input.conversationId ?? `new-chat-${++sequence}`;
       value.set("session", { conversationId: id, contextSourceThread: input.contextSourceThread, hasConversation: false }); return id; },
@@ -543,6 +549,10 @@ test("capability, submission guards, sign-out, empty selections, and account cha
   await switched.open();
   assert.equal(switched.calls.some((call) => call.type === "send"), false);
   assert.equal(switched.state.has("session"), false);
+  const missingModel = runtimeHarness();
+  missingModel.state.set("model", null);
+  await missingModel.open();
+  assert.equal(missingModel.calls.some((call) => call.type === "send"), false);
 });
 
 test("loading capability keeps Quick Chat closed until account availability is ready", async () => {
