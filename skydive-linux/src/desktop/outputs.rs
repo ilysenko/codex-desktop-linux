@@ -21,15 +21,6 @@ impl Rect {
     pub fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }
-
-    pub fn scaled(&self, by: f64) -> Rect {
-        Rect {
-            x: self.x * by,
-            y: self.y * by,
-            width: self.width * by,
-            height: self.height * by,
-        }
-    }
 }
 
 /// One output of the compositor, as `wl_output` and `xdg_output` describe

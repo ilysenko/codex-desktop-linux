@@ -73,8 +73,15 @@ pub mod restore {
     pub fn keep(route: Route, token: Option<&str>) {
         match token {
             Some(token) => {
-                let _ = std::fs::create_dir_all(state_dir());
-                let _ = std::fs::write(path(route), token);
+                let path = path(route);
+                if let Err(err) =
+                    std::fs::create_dir_all(state_dir()).and_then(|()| std::fs::write(&path, token))
+                {
+                    eprintln!(
+                        "skydive: {}: {err}; the desktop will ask for the screen again",
+                        path.display()
+                    );
+                }
             }
             None => forget(route),
         }

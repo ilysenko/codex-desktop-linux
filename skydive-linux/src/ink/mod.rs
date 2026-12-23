@@ -80,10 +80,6 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn is_empty(&self) -> bool {
-        self.marks.is_empty() && self.lasso.is_none()
-    }
-
     /// Something is still being drawn at `now`.
     pub fn drawing(&self, now: Instant) -> bool {
         self.marks.iter().any(|placed| !placed.mark.done(now))
@@ -318,11 +314,6 @@ impl Ink {
     /// The marks on the desktop.
     pub fn len(&self) -> usize {
         self.canvas.len()
-    }
-
-    /// Something is still being drawn at `now`.
-    pub fn drawing(&self, now: Instant) -> bool {
-        self.scene().drawing(now)
     }
 
     /// What the overlay draws: the canvas, with the preview where there
@@ -895,8 +886,8 @@ mod tests {
         assert_eq!(all[0].start, now);
         assert!((all[1].start.duration_since(now).as_secs_f32() - 0.25).abs() < 1e-3);
         assert_eq!(all[2].start, now);
-        assert!(ink.drawing(now));
-        assert!(!ink.drawing(now + Duration::from_secs(1)));
+        assert!(ink.scene().drawing(now));
+        assert!(!ink.scene().drawing(now + Duration::from_secs(1)));
     }
 
     #[test]
@@ -1142,7 +1133,7 @@ mod tests {
             .unwrap();
         ink.preview_delta("t", Field::Text, &json!("typed"), FRAME, now)
             .unwrap();
-        assert!(ink.scene().is_empty());
+        assert!(ink.is_empty());
         ink.preview_begin("a", &begun, FRAME, now).unwrap();
         ink.preview_delta("a", Field::Points, &json!(["200,100"]), FRAME, now)
             .unwrap();

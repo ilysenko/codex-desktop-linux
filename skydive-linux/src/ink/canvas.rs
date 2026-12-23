@@ -103,10 +103,6 @@ impl Label {
         ((elapsed * LABEL_RATE) as usize + 1).min(self.text.chars().count())
     }
 
-    pub fn duration(&self) -> f32 {
-        self.text.chars().count() as f32 / LABEL_RATE
-    }
-
     /// Roughly where the text is; the overlay lays it out for real.
     pub fn bounds(&self) -> (Point, Point) {
         let (x, y) = self.at;
@@ -199,10 +195,6 @@ impl Canvas {
 
     pub fn len(&self) -> usize {
         self.marks.len()
-    }
-
-    pub fn clear(&mut self) {
-        self.marks.clear();
     }
 
     pub fn add(&mut self, mark: Mark) -> u64 {

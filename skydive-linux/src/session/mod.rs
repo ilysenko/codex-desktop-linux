@@ -729,11 +729,6 @@ impl Session {
         }
     }
 
-    /// Whether the session is held, made ahead of a request.
-    pub fn held(&self) -> bool {
-        self.held
-    }
-
     /// A held session is wanted: the user's request (or voice) comes. The
     /// kept answer is applied while it is fresh and the memory has not
     /// moved on since its offer; otherwise a regular offer is made on the

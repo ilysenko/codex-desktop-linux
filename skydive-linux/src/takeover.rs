@@ -414,12 +414,6 @@ impl Arbiter {
         self.last
     }
 
-    /// The review under way waits for the user.
-    pub fn review_frozen(&self) -> bool {
-        self.review
-            .is_some_and(|watch| watch.frozen.is_some() && !watch.decided)
-    }
-
     /// What happened since the last call, for the session to carry out.
     pub fn said(&mut self) -> Vec<Said> {
         std::mem::take(&mut self.said)
@@ -832,6 +826,13 @@ mod tests {
             .collect()
     }
 
+    /// The review under way waits for the user.
+    fn review_frozen(arbiter: &Arbiter) -> bool {
+        arbiter
+            .review
+            .is_some_and(|watch| watch.frozen.is_some() && !watch.decided)
+    }
+
     #[test]
     fn a_lone_late_sample_is_dismissed_and_costs_only_a_freeze() {
         let (mut arbiter, t) = fresh(LEVEL);
@@ -1175,14 +1176,14 @@ mod tests {
         );
         arbiter.evidence(Evidence::Seat { seen: t + ms(10) }, true);
         assert_eq!(arbiter.control(), Control::Model);
-        assert!(arbiter.review_frozen());
+        assert!(review_frozen(&arbiter));
         assert_eq!(reviews(&arbiter.said()), [Decision::Freeze]);
         // The user on the way to the card dates none of the model's plans.
         assert_eq!(arbiter.last_input(), None);
         assert_eq!(arbiter.deadline(), Some(t + Duration::from_secs(10)));
         assert_eq!(arbiter.go(), Went::Review);
         assert_eq!(reviews(&arbiter.said()), [Decision::Continue]);
-        assert!(!arbiter.review_frozen());
+        assert!(!review_frozen(&arbiter));
         // Decided: the frozen limit, a second press and the hand that
         // pressed change nothing while the hands glide back.
         arbiter.tick(t + Duration::from_secs(10), true);

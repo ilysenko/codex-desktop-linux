@@ -1281,7 +1281,7 @@ fn a_held_session_keeps_the_answer_until_the_request_and_uses_it() {
     );
     assert_eq!(rig.session.answers, ["answer"]);
     assert_eq!(rig.session.stage, Stage::Channel);
-    assert!(rig.session.reserved && !rig.session.held());
+    assert!(rig.session.reserved && !rig.session.held);
     assert_eq!(rig.state.phase, Phase::Starting(Step::Connecting));
     let opened = SessionEvent::Media(rig.session.generation, MediaEvent::ChannelOpen);
     rig.session.handle(opened, &mut rig.state);

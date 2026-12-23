@@ -367,13 +367,23 @@ impl Store {
             Err(why) => {
                 let suffix = format!("unreadable-{}", std::process::id());
                 eprintln!(
-                    "skydive: memory: {} is unreadable ({why}); starting empty, the old files end in .{suffix}",
+                    "skydive: memory: {} is unreadable ({why}); starting empty",
                     path.display(),
                 );
                 for old in [store.path(), store.journal_path()] {
                     let mut aside = old.clone().into_os_string();
                     aside.push(format!(".{suffix}"));
-                    let _ = std::fs::rename(&old, aside);
+                    match std::fs::rename(&old, &aside) {
+                        Ok(()) => eprintln!(
+                            "skydive: memory: kept the old file as {}",
+                            Path::new(&aside).display()
+                        ),
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(err) => eprintln!(
+                            "skydive: memory: could not set {} aside: {err}",
+                            old.display()
+                        ),
+                    }
                 }
                 store.number = 0;
                 store.current = None;

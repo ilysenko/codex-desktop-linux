@@ -5,7 +5,6 @@
 //! the desktop may be showing.
 
 use std::future::Future;
-use std::io::Write;
 use std::os::fd::OwnedFd;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -22,6 +21,8 @@ use ashpd::zbus;
 use ashpd::zbus::{OwnedObjectPath, OwnedVariant, Variant};
 use futures_util::StreamExt;
 use std::collections::HashMap;
+use tokio::io::AsyncWriteExt;
+use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::survey::Route;
@@ -456,6 +457,9 @@ enum Ask {
 const DESKTOP_READ_WAIT: Duration = Duration::from_millis(200);
 /// The most of a previous selection that is kept to give back.
 const KEPT_SELECTION: usize = 8 << 20;
+/// How long a paste may take to read what it asked for. Under the three
+/// seconds the hands give the clipboard task to answer.
+const PASTE_WAIT: Duration = Duration::from_secs(2);
 /// Mime types that ask clipboard managers not to keep the text in their
 /// history (Klipper, and those that follow it).
 const SECRET_HINT: &str = "x-kde-passwordManagerHint";
@@ -500,6 +504,14 @@ async fn read_pipe(fd: OwnedFd) -> Option<Vec<u8>> {
         .await
         .ok()?
         .ok()?
+}
+
+/// All of `bytes` into a pipe from the portal; false when its reader went
+/// away or did not take them `within` the time. Never blocks the thread:
+/// the core runs on it, and a reader may be slow or stuck.
+async fn write_pipe(fd: OwnedFd, bytes: &[u8], within: Duration) -> bool {
+    let write = async { pipe::Sender::from_owned_fd(fd)?.write_all(bytes).await };
+    matches!(tokio::time::timeout(within, write).await, Ok(Ok(())))
 }
 
 /// The desktop's word on a new selection: its types, and whether it is
@@ -654,10 +666,7 @@ impl Selection {
                     bytes,
                     self.portal.selection_write(&self.session, serial).await,
                 ) {
-                    (Some(bytes), Ok(fd)) => {
-                        let fd: OwnedFd = fd.into();
-                        std::fs::File::from(fd).write_all(&bytes).is_ok()
-                    }
+                    (Some(bytes), Ok(fd)) => write_pipe(fd.into(), &bytes, PASTE_WAIT).await,
                     _ => false,
                 };
                 let _ = self
@@ -814,6 +823,37 @@ mod tests {
                 Variant::from(own).try_into().unwrap(),
             ),
         ])
+    }
+
+    /// More than a pipe holds, so that the write needs its reader.
+    const LARGE: usize = 1 << 20;
+
+    #[tokio::test]
+    async fn a_paste_gets_more_than_a_pipe_holds() {
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        let read = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut reader, &mut bytes).unwrap();
+            bytes
+        });
+        let bytes = vec![7; LARGE];
+        assert!(write_pipe(writer.into(), &bytes, Duration::from_secs(30)).await);
+        assert!(read.join().unwrap() == bytes);
+    }
+
+    #[tokio::test]
+    async fn a_paste_nobody_reads_is_given_up_and_holds_nothing_else_up() {
+        let (_reader, writer) = std::io::pipe().unwrap();
+        let bytes = vec![7; LARGE];
+        let write = write_pipe(writer.into(), &bytes, Duration::from_millis(200));
+        let mut write = std::pin::pin!(write);
+        // Another task of the same thread gets its turn first.
+        tokio::select! {
+            biased;
+            _ = &mut write => panic!("the write ended with nobody reading"),
+            _ = tokio::task::yield_now() => {}
+        }
+        assert!(!write.await);
     }
 
     #[test]

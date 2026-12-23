@@ -656,11 +656,6 @@ impl Screen {
         });
     }
 
-    /// The picture, once the stream's size is known.
-    pub fn picture(&self) -> Option<Picture> {
-        lock(&self.sizing).picture
-    }
-
     /// The size frames are made at now: the picture's or the inspection's.
     pub fn size(&self) -> (u32, u32) {
         lock(&self.sizing).size()

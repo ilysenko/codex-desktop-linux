@@ -80,9 +80,12 @@ mod kept {
     }
 
     pub fn keep_history(history: &[String]) {
-        let _ = std::fs::create_dir_all(state_dir());
-        if let Ok(text) = serde_json::to_string(history) {
-            let _ = std::fs::write(state_dir().join("history.json"), text);
+        let path = state_dir().join("history.json");
+        let text = serde_json::json!(history).to_string();
+        if let Err(err) =
+            std::fs::create_dir_all(state_dir()).and_then(|()| std::fs::write(&path, text))
+        {
+            eprintln!("skydive: {}: {err}", path.display());
         }
     }
 }

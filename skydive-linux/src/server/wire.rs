@@ -32,6 +32,10 @@ pub const LONGEST_EVENT: usize = 65_536;
 pub const LONGEST_INPUT: usize = 8192;
 /// How far ahead a `wait` may point.
 const LONGEST_WAIT_AHEAD: f64 = 1200.0;
+/// The longest `sleep`, in milliseconds: a day. macOS names no limit; a
+/// longer one is cut to this, because a `Duration` or the clock cannot hold
+/// every finite number.
+const LONGEST_SLEEP: f64 = 86_400_000.0;
 /// The review's longest wait.
 const LONGEST_REVIEW: f64 = 10_000.0;
 /// Review targets are within this square.
@@ -672,7 +676,7 @@ impl Command {
                     .ok_or_else(|| {
                         invalid("Duration must be a finite, non-negative number of milliseconds.")
                     })?;
-                Command::Sleep(Duration::from_secs_f64(ms / 1000.0))
+                Command::Sleep(Duration::from_secs_f64(ms.min(LONGEST_SLEEP) / 1000.0))
             }
             "wait" => {
                 only(command, &["timestamp"])?;
@@ -1096,6 +1100,13 @@ mod tests {
         assert!(refused(json!({"type":"computer.press","character":"ab"})));
         assert!(refused(json!({"type":"computer.sleep","ms":-1})));
         assert!(refused(json!({"type":"computer.sleep"})));
+        // Any finite length is taken, and is one the clock can hold.
+        for ms in [1e19, 1e300] {
+            assert_eq!(
+                decode(json!({"type":"computer.sleep","ms":ms})),
+                Ok(Command::Sleep(Duration::from_secs(86_400)))
+            );
+        }
         assert!(refused(json!({"type":"computer.text","text":["a"]})));
     }
 
