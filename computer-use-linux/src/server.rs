@@ -1294,6 +1294,11 @@ impl ComputerUseLinux {
             diagnostics.readiness.record_screenshot_skipped();
         }
         diagnostics.readiness.last_screenshot_capture = crate::screenshot::last_capture_attempt();
+        // The interactive view leaves out containers, so read the whole tree.
+        let typing = crate::typing_target::typing_fields(
+            search_tree.as_deref().unwrap_or(&accessibility_tree),
+            accessibility_tree_truncated,
+        );
         let snapshot_id = if accessibility_error.is_none() {
             // Record a pid only when the tree's roots were matched by it. An
             // explicit app-name filter can match another process when this pid
@@ -1416,6 +1421,7 @@ impl ComputerUseLinux {
             }),
             screenshot_error,
             snapshot_id,
+            typing,
             accessibility_tree: TreeNodes::new(Vec::new(), detail),
             accessibility_tree_raw_count,
             accessibility_tree_spill: None,
@@ -6479,6 +6485,10 @@ struct GetAppStateOutput {
     /// replaced is refused. Absent when the tree read failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshot_id: Option<String>,
+    /// Which field typed text belongs in: on a web page its own field, not the
+    /// address bar a new page leaves focused. Absent when no field takes text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    typing: Option<crate::typing_target::TypingFields>,
     /// Compacted tree, or its leading nodes when the whole tree is in
     /// `accessibility_tree_spill`. Nodes use the compact encoding (empty and
     /// default fields left out, actions by name) unless verbose=true.
@@ -12080,6 +12090,11 @@ fn should_keep_accessibility_node(node: &AccessibilityNode) -> bool {
     // interactive_only runs on this tree, so keep what it keeps: controls
     // whatever their actions, and a live region whose text sits in its children.
     if is_control_role(&node.role) || (is_live_region_role(&node.role) && node.child_count > 0) {
+        return true;
+    }
+
+    // Marks where a page begins, also when it has no title: typing_target needs it.
+    if crate::typing_target::is_page(node) {
         return true;
     }
 
@@ -18342,6 +18357,7 @@ case "$*" in *"-- 5001 1301"*) echo "xdotool: test failure" >&2; exit 1 ;; esac
             screenshot: screenshot.map(ScreenshotSummary::from),
             screenshot_error: None,
             snapshot_id: None,
+            typing: None,
             accessibility_tree: TreeNodes::default(),
             accessibility_tree_spill: None,
             accessibility_tree_partial: false,
@@ -20009,6 +20025,27 @@ esac
             named_action(0, "doDefault"),
             named_action(1, "showContextMenu"),
         ]
+    }
+
+    #[test]
+    fn compaction_keeps_a_page_without_a_title() {
+        let page = AccessibilityNode {
+            index: 7,
+            parent_index: None,
+            depth: 9,
+            object_ref: ":1.1/7".to_string(),
+            role: "document web".to_string(),
+            name: None,
+            description: None,
+            child_count: 1,
+            bounds: None,
+            states: Vec::new(),
+            actions: Vec::new(),
+            value: None,
+            text: None,
+            supports_editable_text: false,
+        };
+        assert_eq!(compact_accessibility_tree(vec![page]).len(), 1);
     }
 
     #[test]

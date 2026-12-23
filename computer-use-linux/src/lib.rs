@@ -30,6 +30,7 @@ pub mod terminal;
 mod test_sockets;
 pub(crate) mod tree_encoding;
 pub(crate) mod tree_spill;
+mod typing_target;
 mod virtual_pen;
 pub mod windowing;
 pub mod windows;

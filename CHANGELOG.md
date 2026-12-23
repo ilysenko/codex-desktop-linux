@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync Computer Use 0.7.74. `get_app_state` reports `typing`: the focused text
+  field, a browser's address bar, the page's own fields, and the `target` that
+  text belongs in when the request names none. The target is never the address
+  bar or an unfocused password field.
+
 - Sync Computer Use 0.7.73. GNOME Wayland verifies element positions against
   window and monitor geometry before clicking or scrolling. Screenshots try
   the Shell extension first and use a private directory for each capture.
