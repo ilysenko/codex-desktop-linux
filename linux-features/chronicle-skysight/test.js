@@ -191,7 +191,7 @@ test("chronicle-skysight owns the activity-memory bridge", () => {
   assert.match(patched, /const codexLinuxChronicleBridgeHandlers=\{/);
   assert.match(
     patched,
-    /async handleMessage\(e,t\)\{\/\*codex-linux-chronicle-skysight-route\*\/if\("codex-linux-bridge-request"===t\?\.type&&codexLinuxChronicleFetchHandler\(t\.url\)\)return void await codexLinuxChronicleFetch\(t,codexLinuxChronicleMessage=>this\.sendMessageToView\(e,codexLinuxChronicleMessage\)\);switch\(t\.type\)\{case"log-message":/,
+    /async handleMessage\(e,t\)\{\/\*codex-linux-chronicle-skysight-route\*\/if\("codex-linux-bridge-request"===t\?\.type&&codexLinuxChronicleFetchHandler\(t\.url\)\)return void await codexLinuxChronicleFetch\(t,codexLinuxChronicleMessage=>this\.chunkedMessageSender\.sendInlineMessageForView\(e,codexLinuxChronicleMessage\)\);switch\(t\.type\)\{case"log-message":/,
   );
   assert.doesNotMatch(patched, /set-remote-wsl-connections-enabled/);
   assert.match(patched, /\(N\|\|"linux"===process\.platform\)&&\(xe=new Hse\(/);
@@ -268,13 +268,9 @@ test("chronicle-skysight fails closed for missing duplicate ambiguous mixed and 
       'async handleRequest(e,t){if("/codex/dictation-stream-connect-info"===t.url)return;switch(t.type){',
     ),
     duplicateViewMessageEntry: `${current}class OtherViewMessageHandler{async handleMessage(e,t){switch(t.type){case"log-message":break}}}`,
-    missingViewResponder: current.replace(
-      "sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}",
-      "sendMessageToView(e,t){this.windowManager.sendMessageToWebContents(e,t)}",
-    ),
-    detachedViewResponder: current
-      .replace("sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}", "")
-      + "class OtherSender{sendMessageToView(e,t){this.chunkedMessageSender.sendInlineMessageForView(e,t)}}",
+    missingViewSender: current.replace("chunkedMessageSender;", "otherSender;"),
+    detachedViewSender: current.replace("chunkedMessageSender;", "otherSender;")
+      + "class OtherSender{chunkedMessageSender;}",
     missingRoute: patched.replace("/*codex-linux-chronicle-skysight-route*/", ""),
     alteredRoute: patched.replace(
       /\/\*codex-linux-chronicle-skysight-route\*\/[^;]+\)\);/,

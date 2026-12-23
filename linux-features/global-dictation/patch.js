@@ -13,18 +13,34 @@ const {
 } = require("../../scripts/patches/lib/global-shortcuts-portal.js");
 const IDENT = "[A-Za-z_$][\\w$]*";
 
-const DICTATION_SCOPE_NEEDLES = ["dictation.composer", "dictation.chatgpt", "dictation.global", "os-global"];
+const DICTATION_SCOPE_NEEDLES = [
+  ".data?.platform;return\"linux\"===",
+  "dictation.composer",
+  "dictation.chatgpt",
+  "dictation.global",
+  "os-global",
+];
+const DICTATION_SETTINGS_PATCH_MARKER = "codex-linux-global-dictation-settings-v1";
 const DICTATION_SCOPE_SELECTOR = new RegExp(
   `return${literal("linux")}===(?<platform>${IDENT})\\?` +
     `(?<get>${IDENT})\\((?<capability>${IDENT}\\.${IDENT}),\\{name:${literal("dictation.composer")}\\}\\)\\.isCapable\\|\\|` +
     `\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.chatgpt")}\\}\\)\\.isCapable\\?${literal("app")}:null:` +
-    `\\(${literal("darwin")}===\\k<platform>\\|\\|${literal("win32")}===\\k<platform>\\)&&` +
+    `${IDENT}\\.${IDENT}\\(\\k<platform>,${literal("darwin")},${literal("win32")}\\)&&` +
     `(?<globalCapability>\\k<get>\\(\\k<capability>,\\{name:${literal("dictation.global")}\\}\\)\\.isCapable)\\?${literal("os-global")}:null`,
   "gu",
 );
 
+function matchesLinuxGlobalDictationSettingsContract(source) {
+  return [...source.matchAll(DICTATION_SCOPE_SELECTOR)].length === 1;
+}
+
 function applyLinuxGlobalDictationSettingsPatch(source) {
   const matches = [...source.matchAll(DICTATION_SCOPE_SELECTOR)];
+  const markerCount = source.split(DICTATION_SETTINGS_PATCH_MARKER).length - 1;
+  if (markerCount > 1 || (markerCount === 1 && matches.length > 0)) {
+    throw new Error("Ambiguous patched dictation shortcut scope selector");
+  }
+  if (markerCount === 1) return source;
   if (matches.length > 1) {
     throw new Error("Ambiguous dictation shortcut scope selector");
   }
@@ -33,8 +49,20 @@ function applyLinuxGlobalDictationSettingsPatch(source) {
   const { index, groups: { platform, globalCapability } } = matches[0];
   // Keep the upstream in-app fallback when the global service is unavailable.
   return source.slice(0, index) +
-    `return"linux"===${platform}&&${globalCapability}?"os-global":` +
+    `return"linux"===${platform}/*${DICTATION_SETTINGS_PATCH_MARKER}*/&&${globalCapability}?"os-global":` +
     source.slice(index + "return".length);
+}
+
+function applyLinuxGlobalDictationSettingsAssetPatch(source) {
+  const matches = [...source.matchAll(DICTATION_SCOPE_SELECTOR)];
+  const markerCount = source.split(DICTATION_SETTINGS_PATCH_MARKER).length - 1;
+  if (markerCount === 1 && matches.length === 0) return source;
+  if (matches.length !== 1 || markerCount !== 0) {
+    throw new Error(
+      `Expected exactly one dictation shortcut scope selector in matched asset; found ${matches.length}`,
+    );
+  }
+  return applyLinuxGlobalDictationSettingsPatch(source);
 }
 
 function warn(message) {
@@ -175,6 +203,27 @@ function normalizeCurrentCaptureOwner(source) {
   return source.slice(0, match.index) + replacement + source.slice(match.index + match[0].length);
 }
 
+// Current upstream centralizes platform support in a tiny resolver whose
+// unsupported values map to null.  Give Linux its own semantic branch before
+// extending the two switches below; the map and resolver must be unique.
+function normalizeCurrentPlatformResolver(source) {
+  const map = new RegExp(
+    `let (?<map>${IDENT})=\\{(?=[^{}]{0,500}?darwin:${literal("darwin")})(?=[^{}]{0,500}?win32:${literal("win32")})` +
+      `(?<before>[^{}]{0,500}?)linux:null(?<after>[^{}]{0,500}?)\\};` +
+      `function (?<resolver>${IDENT})\\(\\)\\{return \\k<map>\\[process\\.platform\\]\\}`,
+    "u",
+  );
+  const matches = [...source.matchAll(new RegExp(map.source, "gu"))];
+  if (matches.length === 0) return { source, resolver: null };
+  if (matches.length !== 1) throw new Error(`global dictation platform resolver matched ${matches.length} times`);
+  const match = matches[0];
+  return {
+    source: source.slice(0, match.index) + match[0].replace("linux:null", 'linux:"linux"') +
+      source.slice(match.index + match[0].length),
+    resolver: match.groups.resolver,
+  };
+}
+
 function applyLinuxGlobalDictationMainProcessPatch(source) {
   if (source.includes(PATCH_MARKER)) {
     return source;
@@ -186,7 +235,8 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
 
   try {
     const { name: registerFunction, bareModifier: bareModifierTestFunction } = registrationContract(source);
-    let patched = insertBeforeRegistration(source, helperSource());
+    const normalizedPlatform = normalizeCurrentPlatformResolver(source);
+    let patched = insertBeforeRegistration(normalizedPlatform.source, helperSource());
     const replace = (pattern, replacement, description) => {
       patched = replaceInRegistrationModule(patched, pattern, replacement, description);
     };
@@ -201,18 +251,34 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
       "Linux modifier-only validation",
     );
 
-    replace(
-      new RegExp(
-        `(?<header>function ${IDENT}\\((?<accelerator>${IDENT}),(?<onReleased>${IDENT})\\)\\{switch\\(process\\.platform\\)\\{case${literal("darwin")}:[\\s\\S]{0,1500}?)` +
-          unsupportedPlatformCases(UNSUPPORTED_RELEASE_WATCHING).source,
-        "u",
-      ),
-      (...args) => {
-        const { header, accelerator, onReleased, before, after } = args.at(-1);
-        return `${header}case"linux":{let n=codexLinuxGlobalDictationReleaseWatcher(${accelerator},${onReleased});if(null==n)throw Error(${JSON.stringify(UNSUPPORTED_RELEASE_WATCHING)});return n}${before}${after}throw Error(${JSON.stringify(UNSUPPORTED_RELEASE_WATCHING)})`;
-      },
-      "Linux release watcher platform branch",
-    );
+    if (normalizedPlatform.resolver == null) {
+      replace(
+        new RegExp(
+          `(?<header>function ${IDENT}\\((?<accelerator>${IDENT}),(?<onReleased>${IDENT})\\)\\{switch\\(process\\.platform\\)\\{case${literal("darwin")}:[\\s\\S]{0,1500}?)` +
+            unsupportedPlatformCases(UNSUPPORTED_RELEASE_WATCHING).source,
+          "u",
+        ),
+        (...args) => {
+          const { header, accelerator, onReleased, before, after } = args.at(-1);
+          return `${header}case"linux":{let n=codexLinuxGlobalDictationReleaseWatcher(${accelerator},${onReleased});if(null==n)throw Error(${JSON.stringify(UNSUPPORTED_RELEASE_WATCHING)});return n}${before}${after}throw Error(${JSON.stringify(UNSUPPORTED_RELEASE_WATCHING)})`;
+        },
+        "Linux release watcher platform branch",
+      );
+    } else {
+      replace(
+        new RegExp(
+          `(?<header>function ${IDENT}\\((?<accelerator>${IDENT}),(?<onReleased>${IDENT}),${IDENT}\\)\\{` +
+            `switch\\(${escapeRegexLiteral(normalizedPlatform.resolver)}\\(\\)\\)\\{case${literal("darwin")}:[\\s\\S]{0,1800}?)` +
+            `case${literal("win32")}:case null:throw Error\\(${literal(UNSUPPORTED_RELEASE_WATCHING)}\\)`,
+          "u",
+        ),
+        (...args) => {
+          const { header, accelerator, onReleased } = args.at(-1);
+          return `${header}case"linux":{let n=codexLinuxGlobalDictationReleaseWatcher(${accelerator},${onReleased});if(null==n)throw Error(${JSON.stringify(UNSUPPORTED_RELEASE_WATCHING)});return n}case"win32":case null:throw Error(${JSON.stringify(UNSUPPORTED_RELEASE_WATCHING)})`;
+        },
+        "Linux release watcher platform branch",
+      );
+    }
 
     replace(
       new RegExp(`function (${IDENT})\\(\\)\\{return ?${platformIs("darwin")}\\|\\|${platformIs("win32")}\\}`, "u"),
@@ -220,14 +286,26 @@ function applyLinuxGlobalDictationMainProcessPatch(source) {
       "global dictation platform capability",
     );
 
-    replace(
-      unsupportedPlatformCases(UNSUPPORTED_PASTE),
-      (...args) => {
-        const { before, after } = args.at(-1);
-        return `case"linux":if(codexLinuxGlobalShortcutsUsesWayland()){await codexLinuxGlobalShortcutsPaste();return}await codexLinuxGlobalDictationPasteX11();return;${before}${after}throw Error(${JSON.stringify(UNSUPPORTED_PASTE)})`;
-      },
-      "Linux global dictation paste branch",
-    );
+    if (normalizedPlatform.resolver == null) {
+      replace(
+        unsupportedPlatformCases(UNSUPPORTED_PASTE),
+        (...args) => {
+          const { before, after } = args.at(-1);
+          return `case"linux":if(codexLinuxGlobalShortcutsUsesWayland()){await codexLinuxGlobalShortcutsPaste();return}await codexLinuxGlobalDictationPasteX11();return;${before}${after}throw Error(${JSON.stringify(UNSUPPORTED_PASTE)})`;
+        },
+        "Linux global dictation paste branch",
+      );
+    } else {
+      replace(
+        new RegExp(
+          `(?<header>switch\\((?:${IDENT}\\?\\.${IDENT}\\(\\),)?${escapeRegexLiteral(normalizedPlatform.resolver)}\\(\\)\\)\\{case${literal("darwin")}:[\\s\\S]{0,8000}?case${literal("win32")}:[\\s\\S]{0,2500}?)` +
+            `case null:throw Error\\(${literal(UNSUPPORTED_PASTE)}\\)`,
+          "u",
+        ),
+        (...args) => `${args.at(-1).header}case"linux":if(codexLinuxGlobalShortcutsUsesWayland()){await codexLinuxGlobalShortcutsPaste();return}await codexLinuxGlobalDictationPasteX11();return;case null:throw Error(${JSON.stringify(UNSUPPORTED_PASTE)})`,
+        "Linux global dictation paste branch",
+      );
+    }
 
     const gesture = gestureRegistration(registerFunction).exec(patched);
     if (gesture != null) assertGestureCallers(patched, gesture.groups.method);
@@ -275,7 +353,7 @@ const descriptors = [
     assetNeedles: DICTATION_SCOPE_NEEDLES,
     missingDescription: "dictation shortcut scope bundle",
     skipDescription: "Linux global dictation settings",
-    apply: applyLinuxGlobalDictationSettingsPatch,
+    apply: applyLinuxGlobalDictationSettingsAssetPatch,
   }),
 ];
 
@@ -283,4 +361,5 @@ module.exports = {
   applyLinuxGlobalDictationMainProcessPatch,
   applyLinuxGlobalDictationSettingsPatch,
   descriptors,
+  matchesLinuxGlobalDictationSettingsContract,
 };

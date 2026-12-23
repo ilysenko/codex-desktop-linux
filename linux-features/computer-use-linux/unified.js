@@ -193,11 +193,150 @@ function banner(root) {
   return `'await import("@oai/cua/tinyskyAlt");await(await import('+JSON.stringify(${pluginFile(root, "native-client.mjs")})+')).installLinuxComputerUse(cua);'`;
 }
 
+function applyCurrentSplitArchitecture(chunk) {
+  const marker = "/*codex-linux-current-unified-cua*/";
+  const selectors = [...chunk.matchAll(selectorPattern())];
+  if (selectors.length !== 1) return null;
+  const selector = selectors[0];
+  const bounds = moduleBounds(chunk, selector.index);
+  const selectionModule = chunk.slice(bounds.start, bounds.end);
+  const selectionOwnerPattern = new RegExp(
+    `async function\\(\\{appServerConnection:${ID},desktopFeatureAvailability:${ID},marketplaces:(?<marketplaces>${ID}),` +
+      `shouldUseWslPaths:${ID},\\.\\.\\.${ID}\\}\\)\\{`, "gu");
+  const selectionOwners = [...selectionModule.matchAll(selectionOwnerPattern)];
+  // The previous unified owner shares the native surface selector, but not the
+  // current split selection function. Let the legacy semantic contract inspect
+  // it instead of misclassifying it as a drifted current owner.
+  if (selectionOwners.length === 0) return null;
+  if (selectionOwners.length !== 1) throw drift("current split selection owner");
+  const selectionOwner = selectionOwners[0];
+  const selectionReturn = unique(selectionModule, new RegExp(
+    `\\{codexHome:(?<home>${ID}),marketplaceName:(?<market>${ID}),` +
+    `browserServicePluginVersion:${ID}\\.browserServicePluginVersion,desktopFeatureAvailability:(?<features>${ID}),` +
+    `runtimePaths:(?<runtime>${ID}),shouldUseWslPaths:${ID},browserBackends:${ID},computerUse:(?<computer>${ID}),` +
+    `computerUsePaths:${ID}\\.paths,cuaReplSurfaces:(?<surfaceList>${ID})(?<selectionRoot>,${ROOT_KEY}:${ROOT_KEY})?\\}`, "gu"),
+  "current split selection return");
+  const lookup = unique(selectionModule, new RegExp(
+    `let ${ID}=(?<lookup>${ID})\\.T\\(\\{marketplaceName:${ID},marketplaces:${ID},pluginName:(?<constants>${ID})\\.jr\\}\\);`, "gu"),
+  "current unified plugin lookup");
+  const builders = [...chunk.matchAll(new RegExp(
+    `function (?<builder>${ID})\\(\\{browserBackends:(?<backends>${ID}),deferTools:(?<defer>${ID}),` +
+      `confirmationPolicyConfig:(?<confirmation>${ID})="\\{\\}",omitCuaConfirmationPolicyBySku:(?<omit>${ID}),` +
+      `surfaces:(?<builderSurfaces>${ID}),nodeRepl:(?<nodeRepl>${ID}),sharedPlugin:(?<shared>${ID})=!1` +
+      `(?<root>,${ROOT_KEY})?\\}\\)\\{`, "gu"))];
+  if (builders.length !== 1) return null;
+  const builder = builders[0];
+  const builderClose = findMatchingBrace(chunk, builder.index + builder[0].length - 1);
+  if (builderClose < 0) throw drift("current split builder owner");
+  const builderSource = chunk.slice(builder.index, builderClose + 1);
+  const service = unique(builderSource, new RegExp(
+    `${escapeRegExp(builder.groups.builderSurfaces)}\\.includes\\("computer"\\)&&\\((?<services>${ID})\\.sky=` +
+      `(?<patched>"linux"===process\\.platform\\?${escapeRegExp(pluginFile(ROOT_KEY, "native-service.mjs"))}:)?"@oai/sky/service"\\)`, "gu"),
+  "current split native service");
+  const environment = unique(builderSource, new RegExp(
+    `CUA_REPL_ENABLED_SURFACES:${escapeRegExp(builder.groups.builderSurfaces)}\\.join\\(","\\),` +
+      `(?<patched>\\.\\.\\.\\("linux"===process\\.platform&&${escapeRegExp(builder.groups.builderSurfaces)}\\.includes\\("computer"\\)\\?\\{` +
+      `CODEX_LINUX_CUA_HOST_SOCKET:process\\.env\\.CODEX_LINUX_CUA_HOST_SOCKET,NODE_REPL_JS_BANNER:[^}]+\\}:\\{\\}\\),)?`, "gu"),
+  "current split builder environment");
+  // Direct sync and Work both spread the launch options. Keep the selected
+  // plugin root on those options *before* the structuredClone, so the paths
+  // also participate in the executor cache key. Neither the temporary directory
+  // nor the published executor directory is a NodeREPL trusted code root.
+  const launch = unique(chunk, new RegExp(
+    `\\{codexHome:(?<home>${ID}),marketplaceName:(?<market>${ID}),runtimePaths:${ID},` +
+    `browserBackends:(?<backends>${ID}),cuaReplSurfaces:(?<surfaces>${ID})\\}=(?<selection>${ID}),` +
+    `(?<thread>${ID})=await ${ID}\\.${ID}\\(\\{appServerConnection:${ID},appVersion:${ID},selection:\\k<selection>,` +
+    `hostServicesPipePath:null,includePrivateProcessEnv:!1\\}\\)[^;]{0,200};if\\("local"===${ID}\\.hostConfig\\.kind\\)\\{let (?<repl>${ID})=\\k<thread>\\?\\.\\["mcp_servers\\.node_repl"\\],` +
+    `(?<config>${ID})=\\{browserBackends:\\k<backends>,deferTools:(?<features>${ID})\\.deferCuaTools,` +
+    `confirmationPolicyConfig:${ID},omitCuaConfirmationPolicyBySku:\\k<features>\\.omitCuaConfirmationPolicyBySku,` +
+    `surfaces:\\k<surfaces>,(?<node>nodeRepl:${ID}\\?void 0:\\k<repl>)(?<root>,${ROOT_KEY}:\\k<selection>\\.${ROOT_KEY})?\\};` +
+    `${ID}=\\(${ID}=await ${ID}\\.${ID}\\(\\{\\.\\.\\.\\k<config>,codexHome:\\k<home>,marketplaceName:\\k<market>,` +
+    `marketplaces:${ID}\\}\\)\\)\\?structuredClone\\(\\k<config>\\):null`, "gu"),
+  "current split Work launch options");
+  const sharedCall = unique(chunk, new RegExp(
+    `${escapeRegExp(builder.groups.builder)}\\(\\{\\.\\.\\.(?<options>${ID}),sharedPlugin:!0\\}\\)`, "gu"),
+  "current split shared plugin builder");
+  const sharedOwner = enclosingFunction(chunk, sharedCall.index);
+  if (sharedOwner == null) throw drift("current split shared plugin synchronizer owner");
+  const sharedOwnerSource = chunk.slice(sharedOwner.start, sharedOwner.end);
+  const sharedOwnerHeader = sharedOwnerSource.match(new RegExp(
+    `^async function (?<sync>${ID})\\((?<pluginRoot>${ID}),${escapeRegExp(sharedCall.groups.options)}\\)\\{`, "u"));
+  if (sharedOwnerHeader == null) throw drift("current split shared plugin synchronizer parameters");
+  unique(sharedOwnerSource, new RegExp(
+    `${ID}(?:\\(\\))?\\.join\\(${escapeRegExp(sharedOwnerHeader.groups.pluginRoot)},"\\.mcp\\.json"\\)`, "gu"),
+  "current split shared plugin root ownership");
+  const ownerBounds = moduleBounds(chunk, sharedOwner.start);
+  unique(chunk.slice(ownerBounds.start, ownerBounds.end), new RegExp(
+    `\\(0,(?<fs>${ID})\\.cp\\)\\(${ID}\\.path,(?<temp>${ID}),\\{recursive:!0\\}\\),` +
+    `await ${escapeRegExp(sharedOwnerHeader.groups.sync)}\\(\\k<temp>,${ID}\\),` +
+    `await \\(0,\\k<fs>\\.rename\\)\\(\\k<temp>,${ID}\\)`, "gu"),
+  "current split executor plugin publication");
+  const daemonCall = unique(chunk, new RegExp(
+    `${ID}\\.${ID}\\(\\{browserBackends:(?<selection>${ID})\\.browserBackends,` +
+      `deferTools:\\k<selection>\\.desktopFeatureAvailability\\.deferCuaTools,confirmationPolicyConfig:${ID}\\.confirmationPolicyConfig,` +
+      `omitCuaConfirmationPolicyBySku:\\k<selection>\\.desktopFeatureAvailability\\.omitCuaConfirmationPolicyBySku,` +
+      `surfaces:\\k<selection>\\.cuaReplSurfaces,nodeRepl:${ID}(?<root>,${ROOT_KEY}:\\k<selection>\\.${ROOT_KEY})?\\}\\)`, "gu"),
+  "current split daemon builder");
+  const rootGuard = `if("linux"===process.platform&&${builder.groups.builderSurfaces}.includes("computer")){${guard(ROOT_KEY)}}`;
+  const guarded = builderSource.startsWith(rootGuard, builder[0].length);
+  const patched = selector.groups.linux != null || builder.groups.root != null || service.groups.patched != null ||
+    environment.groups.patched != null || launch.groups.root != null || daemonCall.groups.root != null || guarded || chunk.includes(marker);
+  if (patched) {
+    if (selector.groups.linux != null && selector.groups.modeLinux != null && selectionReturn.groups.selectionRoot != null && builder.groups.root != null &&
+        service.groups.patched != null && environment.groups.patched != null && launch.groups.root != null &&
+        daemonCall.groups.root != null && guarded &&
+        chunk.split(marker).length === 2) return chunk;
+    throw drift("partial current split unified Computer Use patch");
+  }
+  const g = selector.groups;
+  const selectorReplacement =
+    `${g.native}=${g.ready}&&${g.features}.computerUse&&${g.legacy}.computerUseEnabled&&("win32"===${g.runtime}.platform||"darwin"===${g.runtime}.platform&&null!=${g.legacy}.paths.serviceAppPath)` +
+    `||${g.ready}&&"linux"===${g.runtime}.platform&&${g.features}.computerUse&&${g.legacy}.computerUseEnabled,` +
+    `${g.mode}="linux"===${g.runtime}.platform?${g.native}:${g.modeValue}`;
+  const root = `codexLinuxCuaPluginRoot`;
+  const selectionInjection = `${marker}let codexLinuxCuaPlugin=${lookup.groups.lookup}.T({marketplaceName:${selectionReturn.groups.market},` +
+    `marketplaces:${selectionOwner.groups.marketplaces},pluginName:${lookup.groups.constants}.jr}),${root}=` +
+    `codexLinuxCuaPlugin?.plugin.installed?${lookup.groups.constants}.Li({codexHome:${selectionReturn.groups.home},` +
+    `localVersion:codexLinuxCuaPlugin.plugin.localVersion,marketplaceName:codexLinuxCuaPlugin.marketplace.name,` +
+    `pluginName:codexLinuxCuaPlugin.plugin.name}):null;`;
+  const returnReplacement = selectionReturn[0].replace(/\}$/, `,${ROOT_KEY}:${root}}`);
+  const selectionReturnIndex = selectionModule.lastIndexOf("return ", selectionReturn.index);
+  if (selectionReturnIndex < 0 || selectionReturn.index - selectionReturnIndex > 200) {
+    throw drift("current split selection return owner");
+  }
+  const builderHeader = builder[0].replace(`${builder.groups.shared}=!1}){`, `${builder.groups.shared}=!1,${ROOT_KEY}}){`) + rootGuard;
+  const serviceReplacement = `${builder.groups.builderSurfaces}.includes("computer")&&(${service.groups.services}.sky=` +
+    `"linux"===process.platform?${pluginFile(ROOT_KEY, "native-service.mjs")}:"@oai/sky/service")`;
+  const environmentReplacement = `CUA_REPL_ENABLED_SURFACES:${builder.groups.builderSurfaces}.join(","),` +
+    `...("linux"===process.platform&&${builder.groups.builderSurfaces}.includes("computer")?{` +
+    `CODEX_LINUX_CUA_HOST_SOCKET:process.env.CODEX_LINUX_CUA_HOST_SOCKET,NODE_REPL_JS_BANNER:${banner(ROOT_KEY)}}:{}),`;
+  const launchReplacement = launch[0].replace(launch.groups.node,
+    `${launch.groups.node},${ROOT_KEY}:${launch.groups.selection}.${ROOT_KEY}`);
+  const daemonReplacement = daemonCall[0].replace(/\}\)$/, `,${ROOT_KEY}:${daemonCall.groups.selection}.${ROOT_KEY}})`);
+  const edits = [
+    { index: selector.index, length: selector[0].length, replacement: selectorReplacement },
+    { index: bounds.start + selectionReturnIndex, length: 0, replacement: selectionInjection },
+    { index: bounds.start + selectionReturn.index, length: selectionReturn[0].length, replacement: returnReplacement },
+    { index: builder.index, length: builder[0].length, replacement: builderHeader },
+    { index: builder.index + service.index, length: service[0].length, replacement: serviceReplacement },
+    { index: builder.index + environment.index, length: environment[0].length, replacement: environmentReplacement },
+    { index: launch.index, length: launch[0].length, replacement: launchReplacement },
+    { index: daemonCall.index, length: daemonCall[0].length, replacement: daemonReplacement },
+  ];
+  let result = chunk;
+  for (const edit of edits.sort((a, b) => b.index - a.index)) {
+    result = result.slice(0, edit.index) + edit.replacement + result.slice(edit.index + edit.length);
+  }
+  return result;
+}
+
 function applyUnifiedComputerUsePatch(chunk) {
   if (!chunk.includes("cuaReplSurfaces")) {
     console.warn("WARN: Could not find the unified Computer Use surface selector - skipping Linux unified Computer Use patch");
     return chunk;
   }
+  const current = applyCurrentSplitArchitecture(chunk);
+  if (current != null) return current;
   const selectors = [...chunk.matchAll(selectorPattern())];
   if (selectors.length !== 1) throw drift(`native surface selector matched ${selectors.length} times`);
   const bounds = moduleBounds(chunk, selectors[0].index);

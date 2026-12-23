@@ -30,11 +30,28 @@ const COMPUTER_USE_CURSOR_REGISTRATION_PATTERN = new RegExp(
     String.raw`(?<body>(?:return )?(?<helper>[\w$]+)\(\k<options>,(?<addon>[\w$]+)=>\k<addon>\.${COMPUTER_USE_CURSOR_HANDLER_MARKER}\(\k<handler>\)\))\}`,
   "g",
 );
+const COMPUTER_USE_CURSOR_DIRECT_PATTERN = new RegExp(
+  String.raw`(?<!:)(?<helper>[\w$]+)\((?<addon>[\w$]+)=>\k<addon>\.${COMPUTER_USE_CURSOR_HANDLER_MARKER}\((?<handler>[\w$]+)\)\)`,
+  "g",
+);
+const COMPUTER_USE_CURSOR_DIRECT_PATCHED_PATTERN = new RegExp(
+  String.raw`\("linux"===process\.platform\?${LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER}\((?<handler>[\w$]+)\):` +
+    String.raw`(?<helper>[\w$]+)\((?<addon>[\w$]+)=>\k<addon>\.${COMPUTER_USE_CURSOR_HANDLER_MARKER}\(\k<handler>\)\)\)`,
+  "g",
+);
 
 function darwinAddonHelperPattern(helper) {
   const name = helper.replace(/\$/g, "\\$");
   return new RegExp(
     String.raw`function ${name}\(\{addon:[\w$]+,electronAppPath:[\w$]+,platform:(?<platform>[\w$]+)=process\.platform,resourcesPath:[\w$]+=process\.resourcesPath\},[\w$]+\)\{if\("darwin"!==\k<platform>\)return!1;try\{`,
+    "g",
+  );
+}
+
+function callbackDarwinAddonHelperPattern(helper) {
+  const name = helper.replace(/\$/g, "\\$");
+  return new RegExp(
+    String.raw`function ${name}\([\w$]+,\{addon:[\w$]+,electronAppPath:[\w$]+,platform:(?<platform>[\w$]+)=process\.platform,resourcesPath:[\w$]+=process\.resourcesPath\}=\{\}\)\{if\("darwin"!==\k<platform>\)return!1;try\{`,
     "g",
   );
 }
@@ -53,6 +70,25 @@ function applyLinuxComputerUseAvatarCursorBridgePatch(currentSource) {
     return skip("Could not find the Computer Use cursor handler marker");
   }
   const registrations = [...currentSource.matchAll(COMPUTER_USE_CURSOR_REGISTRATION_PATTERN)];
+  const direct = [...currentSource.matchAll(COMPUTER_USE_CURSOR_DIRECT_PATTERN)];
+  const directPatched = [...currentSource.matchAll(COMPUTER_USE_CURSOR_DIRECT_PATCHED_PATTERN)];
+  const runtime = linuxComputerUseCursorBridgeRuntimeSource();
+  const runtimeCount = countOccurrences(currentSource, runtime);
+  const bridgeCount = countOccurrences(currentSource, LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER);
+  if (registrations.length === 0 && direct.length + directPatched.length === 1) {
+    const registration = direct[0] ?? directPatched[0];
+    if ([...currentSource.matchAll(callbackDarwinAddonHelperPattern(registration.groups.helper))].length !== 1) {
+      return skip("Could not identify the callback-style darwin-only Computer Use addon helper");
+    }
+    if (directPatched.length === 1) {
+      return runtimeCount === 1 && bridgeCount === countOccurrences(runtime, LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER) + 1
+        ? currentSource : skip("Computer Use cursor bridge is partially applied");
+    }
+    if (runtimeCount !== 0 || bridgeCount !== 0) return skip("Computer Use cursor bridge is partially applied");
+    const replacement = `("linux"===process.platform?${LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER}(${registration.groups.handler}):${registration[0]})`;
+    return runtime + currentSource.slice(0, registration.index) + replacement +
+      currentSource.slice(registration.index + registration[0].length);
+  }
   if (markerCount !== 1 || registrations.length !== 1) {
     return skip("Could not identify the Computer Use cursor registration function");
   }
@@ -62,9 +98,6 @@ function applyLinuxComputerUseAvatarCursorBridgePatch(currentSource) {
     return skip("Could not identify the darwin-only Computer Use addon helper");
   }
 
-  const runtime = linuxComputerUseCursorBridgeRuntimeSource();
-  const runtimeCount = countOccurrences(currentSource, runtime);
-  const bridgeCount = countOccurrences(currentSource, LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER);
   if (registration.groups.linux != null) {
     // Runtime: two declarations plus three self references; guard: one call.
     if (runtimeCount === 1 && bridgeCount === countOccurrences(runtime, LINUX_COMPUTER_USE_CURSOR_BRIDGE_MARKER) + 1) {

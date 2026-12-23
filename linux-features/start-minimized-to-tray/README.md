@@ -127,7 +127,7 @@ the window stays hidden. Quit fully and launch from the regular shortcut;
 verify that the window opens even with **Start minimized to tray** also enabled.
 
 The current startup contracts and settings patch build against signed stable
-`26.1029.61003`. Tests exercise upstream background guards and interactive
+`26.1215.41732`. Tests exercise upstream background guards and interactive
 activation alongside the feature preferences.
 
 The login-only extension previously built with this feature enabled alone on

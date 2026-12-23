@@ -491,12 +491,16 @@ function installPortalBackend(source) {
     patched.slice(quitClose + 1);
   // Capture suspension: the first nested suspend pauses the portal session and
   // stops unregistering Electron accelerators that a portal registration owns.
-  const suspend = new RegExp(`if\\(1===\\((?<depth>${IDENT})\\+=1\\)\\)for\\(let (?<item>${IDENT}) of\\((?<effects>(?:${IDENT}\\(!0\\),)*)${escapeRegExp(registry)}\\)\\)` +
-    `\\k<item>\\.onCancelled\\?\\.\\(\\),\\k<item>\\.registered=!1,${escapeRegExp(electron)}\\.globalShortcut\\.unregister\\(\\k<item>\\.registrationHotkey\\)`, "u");
+  const suspend = new RegExp(`if\\(1===\\((?<depth>${IDENT})\\+=1\\)\\)(?<open>\\{for\\(let ${IDENT} of ${IDENT}\\)${IDENT}\\(!0\\);)?` +
+    `for\\(let (?<item>${IDENT}) of\\((?<effects>(?:${IDENT}\\(!0\\),)*)${escapeRegExp(registry)}\\)\\)` +
+    `\\k<item>\\.onCancelled\\?\\.\\(\\),\\k<item>\\.registered=!1,${escapeRegExp(electron)}\\.globalShortcut\\.unregister\\(\\k<item>\\.registrationHotkey\\)` +
+    `(?<changed>,\\k<item>\\.onRegistrationChanged\\?\\.\\(\\))?(?<close>\\})?`, "u");
   const { depth } = uniqueAnchor(suspend, "global shortcut suspension").groups;
-  patched = replaceUnique(patched, suspend, (_match, depthVar, item, effects) =>
-    `if(1===(${depthVar}+=1))for(let ${item} of(codexLinuxGlobalShortcutsCaptureReady=codexLinuxGlobalShortcutsPortalPause(),${effects}${registry}))` +
-    `${item}.onCancelled?.(),${item}.registered=!1,null==${item}.portalRegistration&&${electron}.globalShortcut.unregister(${item}.registrationHotkey)`,
+  patched = replaceUnique(patched, suspend, (...args) => {
+    const { depth: depthVar, open = "", item, effects, changed = "", close = "" } = args.at(-1);
+    return `if(1===(${depthVar}+=1))${open}for(let ${item} of(codexLinuxGlobalShortcutsCaptureReady=codexLinuxGlobalShortcutsPortalPause(),${effects}${registry}))` +
+      `${item}.onCancelled?.(),${item}.registered=!1,null==${item}.portalRegistration&&${electron}.globalShortcut.unregister(${item}.registrationHotkey)${changed}${close}`;
+  },
   "global shortcut suspension");
   const activation = new RegExp(`function ${escapeRegExp(activate)}\\((${IDENT})\\)\\{let (${IDENT})=\\+\\+\\1\\.generation;`, "u");
   uniqueAnchor(activation, "Wayland registration adapter");

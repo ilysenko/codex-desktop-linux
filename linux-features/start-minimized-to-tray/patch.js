@@ -24,7 +24,7 @@ const ID = "[A-Za-z_$][\\w$]*";
 const REQUEST_TYPE = "codex-linux-start-minimized-to-tray-request";
 const RESPONSE_TYPE = "codex-linux-start-minimized-to-tray-response";
 const ROUTE_MARKER = "/*codex-linux-start-minimized-to-tray-route*/";
-const VIEW_HANDLER_FIELDS = ["globalState;", "chunkedMessageSender;", "appServerConnectionRegistry;"];
+const VIEW_HANDLER_FIELDS = ["globalState;", "appServerConnectionRegistry;"];
 const HANDLE_MESSAGE = new RegExp(`async handleMessage\\((${ID}),(${ID})\\)\\{`, "g");
 
 // Answers one settings request for the two owned preference keys.
@@ -58,8 +58,8 @@ function codexLinuxStartMinimizedRoute(request, globalState, respond) {
   }
 }
 
-function routeSource(webContents, message) {
-  return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:codexLinuxStartMinimizedRoute(${message},this.globalState,codexLinuxStartMinimizedResponse=>this.chunkedMessageSender.sendInlineMessageForView(${webContents},codexLinuxStartMinimizedResponse));break;`;
+function routeSource(webContents, message, sender) {
+  return `${ROUTE_MARKER}case${JSON.stringify(REQUEST_TYPE)}:codexLinuxStartMinimizedRoute(${message},this.globalState,codexLinuxStartMinimizedResponse=>this.${sender}.sendInlineMessageForView(${webContents},codexLinuxStartMinimizedResponse));break;`;
 }
 
 // The view-message switch belongs to exactly one handler class: the one
@@ -71,11 +71,17 @@ const CLASS_OPEN = new RegExp(`class ${ID}(?: extends ${ID}(?:\\.${ID})*)?\\{`, 
 function viewHandlerClasses(source) {
   return [...source.matchAll(CLASS_OPEN)]
     .map((match) => match.index + match[0].length - 1)
-    .filter((open) => {
+    .map((open) => {
       const fields = source.slice(open, open + 1000).split(/[(=]/, 1)[0];
-      return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field));
+      const sender = fields.includes("chunkedMessageSender;") ||
+          source.slice(open, open + 5000).includes("this.chunkedMessageSender.sendInlineMessageForView(")
+        ? "chunkedMessageSender"
+        : fields.includes("windowManager;") ? "windowManager" : null;
+      return VIEW_HANDLER_FIELDS.every((field) => fields.includes(field)) && sender != null
+        ? { open, sender } : null;
     })
-    .map((open) => ({ open, end: findMatchingBrace(source, open) }));
+    .filter(Boolean)
+    .map(({ open, sender }) => ({ open, sender, end: findMatchingBrace(source, open) }));
 }
 
 // The dispatcher is the first switch on the message type in the owner's
@@ -102,13 +108,13 @@ function viewMessageSwitch(source) {
   if (switchClose === -1 || switchClose > close) return null;
   const cases = source.slice(switchOpen, switchClose);
   if (!['case"show-settings":', 'case"view-focused":', 'case"ready":'].every((needle) => cases.includes(needle))) return null;
-  return { insertAt: switchOpen + 1, switchClose, webContents, message };
+  return { insertAt: switchOpen + 1, switchClose, webContents, message, sender: owner.sender };
 }
 
 function viewMessageRoutePlan(source) {
   const dispatcher = viewMessageSwitch(source);
   if (!dispatcher) return null;
-  const route = routeSource(dispatcher.webContents, dispatcher.message);
+  const route = routeSource(dispatcher.webContents, dispatcher.message, dispatcher.sender);
   const routeCount = source.split(ROUTE_MARKER).length - 1;
   if (routeCount === 1) {
     const index = source.indexOf(route);
@@ -120,7 +126,8 @@ function viewMessageRoutePlan(source) {
   // patched source; the contract is unchanged by those edits.
   return (patched) => {
     const current = viewMessageSwitch(patched);
-    if (!current || current.message !== dispatcher.message || current.webContents !== dispatcher.webContents) {
+    if (!current || current.message !== dispatcher.message || current.webContents !== dispatcher.webContents ||
+        current.sender !== dispatcher.sender) {
       throw Error("Start minimized to tray view-message switch changed while patching");
     }
     return patched.slice(0, current.insertAt) + route + patched.slice(current.insertAt);
@@ -179,7 +186,7 @@ function unique(source, pattern) {
 function trayReadyContract(source, fromIndex) {
   const matches = [...source.slice(fromIndex).matchAll(new RegExp(`canHideLastWindowToTray:(${ID}),isRemoteHostedPIPEnabled:`, "g"))]
     .filter((match) => unique(source, new RegExp(`function ${escapeRegExp(match[1])}\\(\\)\\{return ${ID}&&${ID}\\?\\.isReady\\(\\)===!0\\}`, "g")));
-  return matches.length === 1 ? matches[0] : null;
+  return matches.length > 0 && new Set(matches.map((match) => match[1])).size === 1 ? matches[0] : null;
 }
 
 // The renderer mode handler; its upstream background deferral must replay
@@ -189,7 +196,7 @@ function windowModeContract(source) {
   if (!match) return null;
   const [, webContents, mode, window] = match;
   const body = source.slice(match.index, findMatchingBrace(source, source.indexOf("{", match.index)) + 1);
-  const deferral = `if(!this.shouldShowPrimaryWindow()&&!${window}.isVisible())return void ${window}.once("show",()=>this.setPrimaryWindowMode(${webContents},${mode}));`;
+  const deferral = `if((!this.shouldShowPrimaryWindow()||this.windowManager.isWaitingForInitialActivation(${window}))&&!${window}.isVisible())return void ${window}.once("show",()=>this.setPrimaryWindowMode(${webContents},${mode}));`;
   return body.split(deferral).length === 2 ? match : null;
 }
 
@@ -213,8 +220,8 @@ const traySetupSource = (enabled, setup) =>
 // screen and revealed later unless this is a background launch, and that
 // reveal is the interactive-launch callback.
 function startupContracts(source) {
-  const state = unique(source, new RegExp(`let ${ID}=${ID}\\.${ID}\\(\\),(${ID})=await ${ID}\\.${ID}\\(\\{moduleDir:__dirname\\}\\),`, "g"));
-  const startup = unique(source, new RegExp(`shouldShowPrimaryWindow:\\(\\)=>!\\(?(${ID})\\.isBackgroundLaunch`, "g"));
+  const state = unique(source, new RegExp(`let ${ID}=${ID}(?:\\.${ID})?\\(\\),(${ID})=await ${ID}(?:\\.${ID})?\\(\\{moduleDir:__dirname\\}\\),`, "g"));
+  const startup = unique(source, new RegExp(`shouldShowPrimaryWindow:\\(\\)=>(${ID})\\.shouldShowPrimaryWindow(?:&&!codexLinuxStartMinimized)?,`, "g"));
   const windowCreation = unique(source, new RegExp(
     `let (${ID})=${ID}\\.deepLinks\\.isWakeOnlyLaunch\\(\\)&&!${ID}\\?null:await (${ID})\\.ensureWindow\\(\\{background:!0,startupScreen:!0,restoreLastRoute:${ID}\\("startup"\\)\\}\\),` +
       `${ID}=null==\\1\\?null:\\2\\.windowManager\\.getPersistenceWindowId\\(\\1\\);`,
@@ -226,11 +233,46 @@ function startupContracts(source) {
   const owner = startup[1];
   const services = windowCreation[2];
   return {
-    state, startup, owner, services, trayReady, windowMode,
+    state, startup, windowCreation, owner, services, trayReady, windowMode,
     clearHidden: `codexLinuxStartMinimized=!1;${services}.windowManager.codexLinuxStartMinimized=!1;`,
     readiness: trayReadinessStatement(services, trayReady[1]),
-    shouldShow: `shouldShowPrimaryWindow:()=>!(${owner}.isBackgroundLaunch||codexLinuxStartMinimized)`,
+    shouldShow: `shouldShowPrimaryWindow:()=>${owner}.shouldShowPrimaryWindow&&!codexLinuxStartMinimized,`,
   };
+}
+
+// The initial reveal owns the same startup-state object passed to the window
+// context, validates the persisted startup window, and delegates visibility to
+// the window manager. Bind every name semantically so a nearby callback cannot
+// become the insertion point.
+function startupRevealContract(source, contracts) {
+  const { owner, services, windowCreation } = contracts;
+  const match = unique(source, new RegExp(
+    `let (${ID})=\\((${ID})=!0\\)=>\\{${escapeRegExp(owner)}\\.shouldShowPrimaryWindow&&(${MEMBER})\\((${ID})\\)&&` +
+      `${escapeRegExp(services)}\\.windowManager\\.whenReadyToShow\\(\\4,\\(\\)=>(${MEMBER})\\(\\4,\\2\\)\\)\\};` +
+      `\\1\\(!(${ID})\\),${escapeRegExp(owner)}\\.onInteractiveLaunch=\\1`,
+    "g",
+  ));
+  return match && match[4] === windowCreation[1] ? match : null;
+}
+
+function patchedStartupRevealContract(source, contracts) {
+  const { owner, services, windowCreation, clearHidden, readiness } = contracts;
+  const match = unique(source, new RegExp(
+    `let (${ID})=\\((${ID})=!0\\)=>\\{${escapeRegExp(owner)}\\.shouldShowPrimaryWindow&&!codexLinuxStartMinimized&&` +
+      `(${MEMBER})\\((${ID})\\)&&${escapeRegExp(services)}\\.windowManager\\.whenReadyToShow\\(\\4,` +
+      `\\(\\)=>(${MEMBER})\\(\\4,\\2\\)\\)\\};${escapeRegExp(readiness)}\\1\\(!(${ID})\\),` +
+      `${escapeRegExp(owner)}\\.onInteractiveLaunch=\\(\\)=>\\{${escapeRegExp(clearHidden)}\\1\\(\\)\\}`,
+    "g",
+  ));
+  return match && match[4] === windowCreation[1] ? match : null;
+}
+
+function patchedStartupRevealSource(contracts, reveal) {
+  const { owner, services, clearHidden, readiness } = contracts;
+  const [, revealWindow, visible, isPersistedWindow, window, showWindow, startInBackground] = reveal;
+  return `let ${revealWindow}=(${visible}=!0)=>{${owner}.shouldShowPrimaryWindow&&!codexLinuxStartMinimized&&` +
+    `${isPersistedWindow}(${window})&&${services}.windowManager.whenReadyToShow(${window},()=>${showWindow}(${window},${visible}))};` +
+    `${readiness}${revealWindow}(!${startInBackground}),${owner}.onInteractiveLaunch=()=>{${clearHidden}${revealWindow}()}`;
 }
 
 const HELPERS = [codexLinuxStartMinimizedRoute, codexLinuxStartMinimizedAutostart,
@@ -239,10 +281,10 @@ const HELPERS = [codexLinuxStartMinimizedRoute, codexLinuxStartMinimizedAutostar
 // A patched chunk is accepted only when every inserted piece is present
 // exactly once and bound to the same upstream names it was derived from.
 function hasCompleteMainPatch(source, contracts) {
-  const { state, owner, clearHidden, readiness, shouldShow, windowMode } = contracts;
+  const { state, clearHidden, shouldShow, windowMode } = contracts;
   const exactlyOnce = (value) => source.split(value).length === 2;
   const clear = escapeRegExp(clearHidden);
-  const reveal = unique(source, new RegExp(`${escapeRegExp(readiness)}\\(${escapeRegExp(owner)}\\.isBackgroundLaunch\\|\\|codexLinuxStartMinimized\\)\\|\\|(${ID})\\(!${ID}\\),${escapeRegExp(owner)}\\.onInteractiveLaunch=\\(\\)=>\\{${clear}\\1\\(\\)\\}`, "g"));
+  const reveal = patchedStartupRevealContract(source, contracts);
   const traySetup = unique(source, new RegExp(`;let codexLinuxStartMinimizedTraySetup=\\((${ID})\\|\\|"linux"===process\\.platform\\)\\?(${ID})\\(\\):null;`, "g"));
   const activate = unique(source, new RegExp(`${ID}\\.app\\.on\\("activate",\\(\\)=>\\{${clear}if\\(!${ID}\\)\\{`, "g"));
   return reveal != null && traySetup != null && activate != null &&
@@ -266,23 +308,19 @@ function applyMainPatch(source) {
     }
     return source;
   }
-  const reveal = contracts && unique(source, new RegExp(
-    `${escapeRegExp(contracts.owner)}\\.isBackgroundLaunch\\|\\|(${ID})\\(!(${ID})\\),${escapeRegExp(contracts.owner)}\\.onInteractiveLaunch=\\1`,
-    "g",
-  ));
+  const reveal = contracts && startupRevealContract(source, contracts);
   const traySetup = unique(source, new RegExp(`;\\((${ID})\\|\\|"linux"===process\\.platform\\)&&(${ID})\\(\\);`, "g"));
   const activate = unique(source, new RegExp(`${ID}\\.app\\.on\\("activate",\\(\\)=>\\{if\\(!${ID}\\)\\{`, "g"));
   if (!contracts || !reveal || !traySetup || !activate) {
     console.warn("WARN: Start minimized to tray startup contract missing or ambiguous");
     return source;
   }
-  const { state, startup, owner, clearHidden, readiness, shouldShow, windowMode } = contracts;
+  const { state, startup, clearHidden, shouldShow, windowMode } = contracts;
   // Function replacements keep `$`-named minified bindings literal.
   const edits = [
     [state[0], state[0] + preferenceDeclaration(state[1])],
     [traySetup[0], traySetupSource(traySetup[1], traySetup[2])],
-    [reveal[0], `${readiness}(${owner}.isBackgroundLaunch||codexLinuxStartMinimized)||${reveal[1]}(!${reveal[2]}),` +
-      `${owner}.onInteractiveLaunch=()=>{${clearHidden}${reveal[1]}()}`],
+    [reveal[0], patchedStartupRevealSource(contracts, reveal)],
     [startup[0], shouldShow],
     [windowMode[0], windowMode[0] + hiddenWindowModeBody(...windowMode.slice(1, 4))],
     [activate[0], activate[0].replace("=>{", `=>{${clearHidden}`)],

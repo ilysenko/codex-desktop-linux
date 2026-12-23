@@ -88,11 +88,21 @@ test("the signed baseline owns approved quit completion and shell startup", {
   assert.equal(handlerBody.split(approvalGate).length - 1, 1);
   const pendingMatches = [...handlerBody.matchAll(new RegExp(`(?<![\\w$.])${pending}\\(\\)`, "g"))];
   assert.equal(pendingMatches.length, 1);
-  assert.equal(handlerBody.split(localApproval).length - 1, 1);
+  const pendingResult = new RegExp(`(?<result>${identifier})=${pending}\\(\\)`, "u").exec(handlerBody)?.groups.result;
+  assert.ok(pendingResult, "Expected the pending-review result to be retained for quit approval");
+  assert.equal(handlerBody.split(localApproval).length - 1, 2);
+  assert.match(
+    handlerBody,
+    new RegExp(`=>\\{${pendingResult}&&${quitState}\\.markQuitApproved\\(\\),${identifier}\\.app\\.quit\\(\\)\\}`, "u"),
+  );
+  assert.ok(
+    handlerBody.includes(`:(${localApproval},!0)`),
+    "Expected immediate approval after the native confirmation completes",
+  );
   assert.equal(handlerBody.split(quittingTransition).length - 1, 1);
   assert.ok(handlerBody.indexOf(approvalGate) < pendingMatches[0].index);
   assert.ok(pendingMatches[0].index < handlerBody.indexOf(localApproval));
-  assert.ok(handlerBody.indexOf(localApproval) < handlerBody.indexOf(quittingTransition));
+  assert.ok(handlerBody.lastIndexOf(localApproval) < handlerBody.indexOf(quittingTransition));
 
   const shellOwner = uniqueOwner([
     "main app.whenReady resolved",

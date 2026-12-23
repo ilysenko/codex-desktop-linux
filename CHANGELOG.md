@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Nix: the NixOS and Home Manager modules expose a read-only
+  `programs.codexDesktopLinux.bundledCliPackage`, the Codex CLI bundled in the
+  Desktop build the module selects. With custom `linuxFeatures`, Home Manager's
+  `programs.codex.package` can follow that build instead of the `codex-cli`
+  flake output, which pulled in a second, default Desktop derivation.
 - Sync the embedded Computer Use backend to standalone v0.7.72. The crate is
   0.7.72. Umbriel layouts whose outputs use different scales now work: `grim -`
   captures all outputs at the greatest output scale, so window bounds,

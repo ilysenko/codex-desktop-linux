@@ -177,7 +177,8 @@ function validateNativeEditor(editorChunks, cardChunks) {
     uniqueMatch(card.body, `${escapeRegExp(cardRequire)}\\.d\\(${escapeRegExp(exportsParam)},\\{[^{}]*?` +
       `(?<![\\w$])${escapeRegExp(render.groups.exported)}:\\(\\)=>`, "native annotation card export");
     const keydown = uniqueMatch(card.body,
-      `onKeyDownCapture:(?<event>${IDENT})=>\\{if\\(` +
+      `onKeyDownCapture:(?<event>${IDENT})=>\\{` +
+        `"use owl [^"]+";if\\(` +
         `\\k<event>\\.defaultPrevented\\|\\|\\k<event>\\.nativeEvent\\.isComposing\\)return;`,
       "native annotation keydown handler");
     const openingBrace = keydown.index + `onKeyDownCapture:${keydown.groups.event}=>`.length;
@@ -198,8 +199,8 @@ function validateNativeEditor(editorChunks, cardChunks) {
     // resolver makes "direct" for both edited and newly created annotations.
     uniqueMatch(card.body,
       `\\{(?:${IDENT}:${IDENT},)*modifiedSubmitMode:${mode}(?:,${IDENT}:${IDENT})*\\}=function\\(\\{[^{}]*\\}\\)\\{` +
-        `[^{}]*\\{[^{}]*modifiedSubmitMode:${IDENT}&&${IDENT}\\?"direct":"saved"[^{}]*\\};` +
-        `let (?<created>${IDENT})=${IDENT}&&"saved"===${IDENT}\\?"direct":"saved";` +
+        `[^{}]*return\\{[^{}]*modifiedSubmitMode:${IDENT}&&${IDENT}\\?"direct":"saved"[^{}]*\\};` +
+        `let (?<created>${IDENT})=${IDENT}&&\\(!${IDENT}\\|\\|"saved"===${IDENT}\\)\\?"direct":"saved";` +
         `return\\{[^{}]*modifiedSubmitMode:\\k<created>[,}]`,
       "native annotation keyboard direct mode");
     const submit = uniqueMatch(card.body,

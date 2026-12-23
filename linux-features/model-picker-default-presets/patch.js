@@ -739,7 +739,7 @@ function modelSettingsOptimisticTarget(section) {
   const id = "[A-Za-z_$][\\w$]*";
   const call = `(?:\\(0,${id}\\.${id}\\)|${id}\\.${id})`;
   const selections = [...source.matchAll(new RegExp(
-    `(?<selection>${id})=\\{model:(?<model>${id}),reasoningEffort:(?<effort>${id}),persistAsDefault:(?<persist>${id})` +
+    `(?<selection>${id})=\\{pickerTurnId:[^,{}]{1,120},model:(?<model>${id}),reasoningEffort:(?<effort>${id}),persistAsDefault:(?<persist>${id})` +
       `(?<patched>,codexLinuxKeepOptimisticSelection:[^{}]{1,300}?/\\*${escapeRegExp(EXISTING_CHAT_OPTIMISTIC_MARKER)}\\*/)?` +
       `,onThreadModelApplied:`,
     "gu",
@@ -752,7 +752,7 @@ function modelSettingsOptimisticTarget(section) {
   const { selection: name } = selection.groups;
   const route = new RegExp(
     `^,(?<result>${id})=${call}\\((?<store>${id}),(?<target>${id}),${escapeRegExp(name)},` +
-      `\\(\\)=>(?<writer>${id})\\(${escapeRegExp(name)}\\),[^;{}]{1,200}?"immediate":"debounced"\\)`,
+      `\\(\\)=>(?<writer>${id})\\(${escapeRegExp(name)}(?:,[^(){}]{1,100})?\\),[^;{}]{1,200}?"immediate":"debounced"\\)`,
     "u",
   ).exec(source.slice(close + 1));
   if (route == null) return null;

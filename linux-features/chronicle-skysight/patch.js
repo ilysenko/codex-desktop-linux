@@ -27,10 +27,6 @@ const VIEW_MESSAGE_ENTRY = new RegExp(
   `async handleMessage\\((${IDENTIFIER}),(${IDENTIFIER})\\)\\{(?=((?:\\/\\*codex-linux-[a-z-]+-route\\*\\/[^\\n]{0,4000}?)?)switch\\(\\2\\.type\\)\\{(?:\\/\\*codex-linux-[a-z-]+-route\\*\\/case"codex-linux-[a-z-]+":[^\\n]{0,4000}?)?case"log-message":)`,
   "g",
 );
-const VIEW_MESSAGE_SENDER = new RegExp(
-  `sendMessageToView\\((${IDENTIFIER}),(${IDENTIFIER})\\)\\{this\\.chunkedMessageSender\\.sendInlineMessageForView\\(\\1,\\2\\)\\}`,
-  "g",
-);
 const CLASS_HEADER = new RegExp(`\\bclass ${IDENTIFIER}(?: extends ${IDENTIFIER}(?:\\.${IDENTIFIER})*)?\\{`, "g");
 
 // Returns the class body range that encloses `index`, or null.
@@ -47,21 +43,26 @@ function enclosingClassRange(source, index) {
 // Returns the unique desktop view-message entry, or null when it drifted.
 function findFetchRequestEntry(source) {
   const entries = matchAll(source, VIEW_MESSAGE_ENTRY);
-  const senders = matchAll(source, VIEW_MESSAGE_SENDER);
-  if (entries.length !== 1 || senders.length !== 1) return null;
+  if (entries.length !== 1) return null;
   const range = enclosingClassRange(source, entries[0].index);
-  if (range == null || senders[0].index < range.open || senders[0].index > range.close) return null;
+  if (range == null) return null;
+  const fields = source.slice(range.open, Math.min(range.open + 2000, range.close)).split(/[(=]/, 1)[0];
+  const sender = fields.includes("chunkedMessageSender;")
+    ? "chunkedMessageSender"
+    : fields.includes("windowManager;") ? "windowManager" : null;
+  if (sender == null) return null;
   const [text, webContentsVar, requestVar, routePrefix] = entries[0];
   return {
     insertAt: entries[0].index + text.length,
     webContentsVar,
     requestVar,
     routePrefix,
+    sender,
   };
 }
 
-function fetchRouteSource(webContentsVar, requestVar) {
-  return `${FETCH_ROUTE_MARKER}if("${BRIDGE_REQUEST_TYPE}"===${requestVar}?.type&&codexLinuxChronicleFetchHandler(${requestVar}.url))return void await codexLinuxChronicleFetch(${requestVar},codexLinuxChronicleMessage=>this.sendMessageToView(${webContentsVar},codexLinuxChronicleMessage));`;
+function fetchRouteSource(webContentsVar, requestVar, sender) {
+  return `${FETCH_ROUTE_MARKER}if("${BRIDGE_REQUEST_TYPE}"===${requestVar}?.type&&codexLinuxChronicleFetchHandler(${requestVar}.url))return void await codexLinuxChronicleFetch(${requestVar},codexLinuxChronicleMessage=>this.${sender}.sendInlineMessageForView(${webContentsVar},codexLinuxChronicleMessage));`;
 }
 
 function warn(message, patchName) {
@@ -299,7 +300,7 @@ function chronicleControllerContract(source) {
   const entry = findFetchRequestEntry(source);
   const routeMarkerCount = countOccurrences(source, FETCH_ROUTE_MARKER);
   const routeInEntry = entry != null
-    && entry.routePrefix.includes(fetchRouteSource(entry.webContentsVar, entry.requestVar));
+    && entry.routePrefix.includes(fetchRouteSource(entry.webContentsVar, entry.requestVar, entry.sender));
   const currentCoherent = coherentContract(current);
   const patchedCoherent = coherentContract(patched);
   const helperCounts = helperParts.map((part) => countOccurrences(source, part));
@@ -368,7 +369,7 @@ function applyChronicleSkysightMainBridgePatch(currentSource) {
   const initReplacement = `(${init[1]}||${linux})&&(${init[2]}=new ${init[3]}({request:${linux}?codexLinuxChronicleRequest:${init[4]}.requestComputerUseWorker,reconcileComputerHistoryPluginInstallation:${linux}?()=>{}:`;
   const archiveDependencyReplacement = `archiveLegacyChronicleSkill:${linux}?async()=>{}:`;
   const getterReplacement = `getSkysightRecorderController:()=>${linux}||${getter[1]}().skysight?${getter[2]}:null,artifactSessionHostLifecycle:`;
-  const routed = `${currentSource.slice(0, entry.insertAt)}${fetchRouteSource(entry.webContentsVar, entry.requestVar)}${currentSource.slice(entry.insertAt)}`;
+  const routed = `${currentSource.slice(0, entry.insertAt)}${fetchRouteSource(entry.webContentsVar, entry.requestVar, entry.sender)}${currentSource.slice(entry.insertAt)}`;
   let patched = routed
     .replace(init[0], () => initReplacement)
     .replace(archiveDependency[0], () => archiveDependencyReplacement)

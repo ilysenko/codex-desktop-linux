@@ -9,7 +9,7 @@ const MIN_EXTENDED_UI_FONT_SIZE = 17;
 const RUNTIME_MARKER = "codex-linux-ui-font-size-max";
 // The main-process entry and the chat-search, runtime-probe and sqlite-writer
 // workers each inline their own copy of the settings registry; the webview
-// keeps one copy in a lazily loaded async chunk.
+// keeps one copy in an rspack asset (entry or lazily loaded async chunk).
 const EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT = 4;
 const EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT = 1;
 const EXPECTED_FONT_SIZE_BUNDLE_COUNT =
@@ -169,8 +169,8 @@ function applyUiFontSizePatch(source, context = {}) {
   }
 }
 
-// The rspack webview keeps its app code in lazily loaded webview/assets/async
-// chunks, so every webview script asset is scanned, not only the entries.
+// Rspack can place webview app code in either webview/assets or its async
+// subdirectory, so both locations are scanned.
 function fontSizeBundlePaths(extractedDir) {
   const buildDir = path.join(extractedDir, ".vite", "build");
   const webviewAssetsDir = path.join(extractedDir, "webview", "assets");

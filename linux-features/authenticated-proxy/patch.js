@@ -18,11 +18,17 @@ const PATCHED_READY_PATTERN = new RegExp(
 // The bundler emits module-member calls either indirectly as `(0,m.Xy)(...)`
 // or directly as `m.X(...)`; both forms occur in current official chunks.
 const MEMBER_CALLEE = `(?:\\(0,${JS_IDENT}\\.${JS_IDENT}\\)|${JS_IDENT}\\.${JS_IDENT})`;
-const FETCH_TAIL =
+const LEGACY_FETCH_TAIL =
   `\\{let ${JS_IDENT}=\\{method:${JS_IDENT},(?:cache:${JS_IDENT},)?headers:${JS_IDENT},body:${JS_IDENT}\\(\\),` +
   `redirect:[^,{}]{1,120},signal:${JS_IDENT},credentials:(?<credentialsFlag>${JS_IDENT})\\?"include":"same-origin"\\};` +
   `\\(${JS_IDENT}\\|\\|!\\k<credentialsFlag>&&${MEMBER_CALLEE}\\(${JS_IDENT},${JS_IDENT}\\)\\)&&\\(${JS_IDENT}\\.credentials="omit"\\),` +
   `(?:(?!applicationNetwork\\.fetch)[^{}]){0,220}?${JS_IDENT}=await this\\.options\\.applicationNetwork\\.fetch\\(`;
+const CURRENT_FETCH_TAIL =
+  `\\{let ${JS_IDENT}=\\{method:${JS_IDENT},(?:cache:${JS_IDENT},)?headers:${JS_IDENT},body:${JS_IDENT}\\(\\),` +
+  `redirect:[^,{}]{1,120},signal:${JS_IDENT},credentials:"same-origin"\\};` +
+  `\\(${JS_IDENT}\\|\\|${MEMBER_CALLEE}\\(${JS_IDENT},${JS_IDENT}\\)\\)&&\\(${JS_IDENT}\\.credentials="omit"\\),` +
+  `(?:(?!applicationNetwork\\.fetch)[^{}]){0,220}?${JS_IDENT}=await this\\.options\\.applicationNetwork\\.fetch\\(`;
+const FETCH_TAIL = `(?:${LEGACY_FETCH_TAIL}|${CURRENT_FETCH_TAIL})`;
 const FETCH_GATE = new RegExp(`if\\(null==(${JS_IDENT})\\)(?=${FETCH_TAIL})`, "g");
 const PATCHED_FETCH_GATE = new RegExp(
   `if\\(null==(${JS_IDENT})&&!codexLinuxProxyAuthEntry\\(\\)\\)(?=${FETCH_TAIL})`,
@@ -31,7 +37,7 @@ const PATCHED_FETCH_GATE = new RegExp(
 const REQUEST_PATTERN = new RegExp(
   `let (?<request>${JS_IDENT})=(?<owner>this\\.options\\.applicationNetwork)\\.request\\(` +
     `\\{method:(?<method>${JS_IDENT}),url:(?<url>${JS_IDENT}),redirect:(?<redirect>[^,{}]{1,120}),` +
-    `headers:(?<headers>${JS_IDENT}),useSessionCookies:(?<cookies>${JS_IDENT})\\}\\),` +
+    `headers:(?<headers>${JS_IDENT}),useSessionCookies:(?<cookies>(?:${JS_IDENT}|![01]))\\}\\),` +
     `(?<last>${JS_IDENT})=-1,(?<progressHandler>${JS_IDENT})=\\((?<loaded>${JS_IDENT}),(?<total>${JS_IDENT})\\)=>` +
     `\\{\\k<loaded>!==\\k<last>&&\\(\\k<last>=\\k<loaded>,(?<callback>${JS_IDENT})` +
     `\\(\\{loaded:\\k<loaded>,total:\\k<total>\\}\\)\\)\\};` +
@@ -40,7 +46,7 @@ const REQUEST_PATTERN = new RegExp(
 );
 const PATCHED_REQUEST_PATTERN = new RegExp(
   `let (?<request>${JS_IDENT})=this\\.options\\.applicationNetwork\\.request\\(` +
-    `\\{method:${JS_IDENT},url:${JS_IDENT},redirect:[^,{}]{1,120},headers:${JS_IDENT},useSessionCookies:${JS_IDENT}\\}\\);` +
+    `\\{method:${JS_IDENT},url:${JS_IDENT},redirect:[^,{}]{1,120},headers:${JS_IDENT},useSessionCookies:(?:${JS_IDENT}|![01])\\}\\);` +
     `codexLinuxAttachProxyAuthToRequest\\(\\k<request>\\);let (?<last>${JS_IDENT})=-1,` +
     `(?<progressHandler>${JS_IDENT})=\\((?<loaded>${JS_IDENT}),(?<total>${JS_IDENT})\\)=>` +
     `\\{null!=(?<callback>${JS_IDENT})&&\\k<loaded>!==\\k<last>&&` +

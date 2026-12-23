@@ -524,7 +524,7 @@ test("UI font size discovery finds the signed official main and rspack webview r
   const relative = discovery.candidates.map(({ filePath }) => path.relative(root, filePath));
   assert.equal(relative.filter((name) => name.startsWith(path.join(".vite", "build"))).length,
     EXPECTED_BUILD_FONT_SIZE_BUNDLE_COUNT);
-  assert.equal(relative.filter((name) => name.startsWith(path.join("webview", "assets", "async"))).length,
+  assert.equal(relative.filter((name) => name.startsWith(path.join("webview", "assets"))).length,
     EXPECTED_WEBVIEW_FONT_SIZE_BUNDLE_COUNT);
   for (const { source, state } of discovery.candidates) {
     assert.equal(state, "current");

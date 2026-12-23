@@ -44,7 +44,7 @@ const SPAN_END = "/*codex-linux-selected-text-more-details:-*/";
 const IDENT = "[A-Za-z_$][\\w$]*";
 const MEMBER = `${IDENT}\\.${IDENT}`;
 const PARENT_CACHE_SIZE = 20;
-const LEAF_CACHE_SIZE = 9;
+const LEAF_CACHE_SIZE = 10;
 const KEYWORDS = new Set(("break case catch class const continue debugger default delete do else export extends false " +
   "finally for function if import in instanceof let new null of return super switch this throw true try typeof var " +
   "void while with yield async await undefined").split(" "));
@@ -378,12 +378,14 @@ function quickChatContract(source, modules) {
     `if\\(!${scope}\\.get\\((${MEMBER}),\\{name:"chatgpt\\.quick-chat"\\}\\)\\.isCapable\\)return;`,
     "Quick Chat capability")[1];
   const constructor = uniqueMatch(factory.source,
-    `\\(function\\((${IDENT}),\\{conversationId:${IDENT}=${MEMBER}\\(\\),contextSourceThread:${IDENT}=null,` +
-      `projectId:${IDENT}=null,projectName:${IDENT}=null,preservePreviousSession:${IDENT}=!1,pageOwnerKey:${IDENT},previewSession:${IDENT}\\}=\\{\\}\\)\\{`,
+    `\\(function\\((${IDENT}),\\{(?:conversationId:${IDENT}=${MEMBER}\\(\\),contextSourceThread:${IDENT}=null,)?` +
+      `projectId:${IDENT}(?:=null)?,projectName:${IDENT}(?:=null)?,preservePreviousSession:${IDENT}(?:=!1)?,pageOwnerKey:${IDENT},previewSession:${IDENT}\\}(?:=\\{\\})?\\)\\{`,
     "Quick Chat session constructor");
   const constructorStart = factory.start + constructor.index + constructor[0].indexOf("function");
   const create = functionAt(source, constructorStart);
-  if (!source.slice(create.end).startsWith(`)(${factoryHeader[2]},{contextSourceThread:`)) {
+  const constructorCall = source.slice(create.end);
+  if (!constructorCall.startsWith(`)(${factoryHeader[2]},{contextSourceThread:`) &&
+      !constructorCall.startsWith(`)(${factoryHeader[2]},{projectId:`)) {
     throw new Error("Quick Chat session constructor call drifted");
   }
   // The constructor reads the previous session atom, then writes the new
@@ -437,9 +439,11 @@ function quickChatContract(source, modules) {
 }
 
 function nativeSubmissionContract(source, modules) {
-  const lockPattern = `(${IDENT})=(${IDENT})\\.get\\((${MEMBER}),(${IDENT})\\),(${IDENT})=(${MEMBER})\\(\\1\\);` +
-    `if\\(\\2\\.get\\((${MEMBER}),\\4\\)\\|\\|\\2\\.get\\((${MEMBER}),\\4\\)\\|\\|\\5&&null==${IDENT}\\)return!1;` +
-    `let (${IDENT})=\\2\\.get\\((${MEMBER}),\\4\\),${IDENT}=[^;]{1,400};\\2\\.set\\(\\7,\\4,!0\\)`;
+  const lockPattern = `(${IDENT})=(${IDENT})\\.get\\((${MEMBER}),(${IDENT})\\),` +
+    `(${IDENT})=\\2\\.get\\((${MEMBER}),\\4\\),(${IDENT})=(${MEMBER})\\(\\5\\);` +
+    `if\\(\\2\\.get\\((${MEMBER}),\\4\\)\\|\\|\\2\\.get\\((${MEMBER}),\\4\\)\\|\\|\\7&&null==\\1\\)return!1;` +
+    `let (${IDENT})=(${MEMBER})\\(\\2\\.get,\\4\\);if\\(null==\\11\\)return!1;` +
+    `[\\s\\S]{0,800}?\\2\\.set\\(\\9,\\4,!0\\)`;
   const followers = modulesContaining(source, modules, [".submitChatGPTCompletion("])
     .filter((module) => new RegExp(lockPattern, "u").test(moduleSource(source, module)));
   if (followers.length !== 1) throw new Error(`Expected one native ChatGPT follow-up module, found ${followers.length}`);
@@ -448,8 +452,8 @@ function nativeSubmissionContract(source, modules) {
   const lock = uniqueMatch(followText, lockPattern, "ChatGPT native submission locks");
   const sendCall = uniqueMatch(followText,
     `await (${IDENT})\\.submitChatGPTCompletion\\(${escapeRegExp(lock[2])},\\{` +
-      `[\\s\\S]{0,1600}?model:${escapeRegExp(lock[9])}\\.slug,` +
-      `[\\s\\S]{0,1600}?thinkingEffort:${escapeRegExp(lock[9])}\\.thinkingEffort,`,
+      `[\\s\\S]{0,1600}?model:${escapeRegExp(lock[11])}\\.slug,` +
+      `[\\s\\S]{0,1600}?thinkingEffort:${escapeRegExp(lock[11])}\\.thinkingEffort,`,
     "ChatGPT native submission call");
   const sendId = requiredModuleId(source, follow, sendCall[1]);
   const sendModule = modules.find((module) => module.id === sendId);
@@ -476,11 +480,10 @@ function nativeSubmissionContract(source, modules) {
   }
   const blocked = uniqueMatch(send.source, `!${IDENT}&&${IDENT}\\.get\\((${MEMBER})\\)\\)throw new `,
     "ChatGPT submission guard")[1];
-  // The native sender no longer normalizes gizmoEditor with `??`. Locate the
-  // nested dispatch owner through the unique response-acceptance resolution,
-  // not the same property in the outer sender's argument destructure.
+  // Locate the nested dispatch owner through the unique event-stream response
+  // acceptance resolution, not the same property in an argument destructure.
   const acceptancePattern =
-    /\.isEventStream&&null==[A-Za-z_$][\w$]*&&\([A-Za-z_$][\w$]*\.requireResponseAcceptance[^;]{0,100}\?\.resolve\(null\)/u;
+    /\.isEventStream&&null==[A-Za-z_$][\w$]*&&\([A-Za-z_$][\w$]*\.requireResponseAcceptance&&![A-Za-z_$][\w$]*&&[A-Za-z_$][\w$]*\?\.resolve\(null\),[A-Za-z_$][\w$]*\(\)\)/u;
   const dispatches = functionsContainingMarker(source, "requireResponseAcceptance", dispatchModule.start, dispatchModule.end)
     .filter((owner) => acceptancePattern.test(owner.source));
   if (dispatches.length !== 1) {
@@ -489,8 +492,9 @@ function nativeSubmissionContract(source, modules) {
   const [dispatch] = dispatches;
   const reference = (member) => memberReference(source, follow, member, modules);
   return { dispatchModule, dispatch, send: `${RUNTIME_REQUIRE}(${JSON.stringify(sendId)}).submitChatGPTCompletion`,
-    blocked: memberReference(source, sendModule, blocked, modules), status: reference(lock[3]), busy: reference(lock[6]),
-    submitting: reference(lock[7]), stopping: reference(lock[8]), model: reference(lock[10]) };
+    blocked: memberReference(source, sendModule, blocked, modules), status: reference(lock[6]), busy: reference(lock[8]),
+    submitting: reference(lock[9]), stopping: reference(lock[10]),
+    model: `(scope,conversationId)=>${reference(lock[12])}(scope.get,conversationId)` };
 }
 
 function runtimeContract(source) {
@@ -594,7 +598,8 @@ function ${OPEN_EXPORT}(scope, input) {
       scope.set(bindings.session, {...scope.get(bindings.session), selectedTextSourceConversationId:input.sourceConversationId});
     }
     bindings.show(scope, true);
-    const model = scope.get(bindings.model, conversationId);
+    const model = bindings.model(scope, conversationId);
+    if (model == null) return;
     report("waiting-for-response");
     const releaseTrace=codexLinuxQuickChatAttachTrace(scope,conversationId,trace);
     scope.set(bindings.submitting, conversationId, true);
@@ -682,7 +687,7 @@ function overlayContract(source, modules, toolbarCopies) {
     `let\\{rect:${IDENT},selectedText:(${IDENT}),selectionRange:(${IDENT}),target:(${IDENT})\\}=`,
     "Codex selection text and source target");
   const toolbar = uniqueMatch(leaf.source,
-    `\\(0,${MEMBER}\\)\\((${IDENT})\\.(${IDENT}),\\{selectedText:${escapeRegExp(selection[1])},` +
+    `\\(0,${MEMBER}\\)\\((${IDENT})\\.(${IDENT}),\\{shortcutSurface:${IDENT},selectedText:${escapeRegExp(selection[1])},` +
       `selectionRange:${escapeRegExp(selection[2])},readReplyAction:`,
     "selected-text toolbar render");
 
@@ -764,8 +769,7 @@ function overlayEdits(source, contract) {
   insert(at(contract.leaf, dependencies.index + dependencies[0].length - 1), `||${leafCache}[${LEAF_CACHE_SIZE}]!==codexLinuxMoreDetails`);
   insert(at(contract.leaf, contract.leafAssignments.index), `${leafCache}[${LEAF_CACHE_SIZE}]=codexLinuxMoreDetails,`);
   const toolbar = contract.leaf.source.indexOf(
-    `{selectedText:${contract.selectedText},selectionRange:${contract.selectionRange},readReplyAction:`) +
-    `{selectedText:${contract.selectedText},`.length;
+    `selectedText:${contract.selectedText},selectionRange:${contract.selectionRange},readReplyAction:`);
   insert(at(contract.leaf, toolbar), `onMoreDetails:null!=codexLinuxMoreDetails&&codexLinuxMoreDetails.available()?` +
     `codexLinuxSelection=>codexLinuxMoreDetails.open(codexLinuxSelection,${contract.target}.innerText):void 0,`);
 
