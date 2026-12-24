@@ -483,8 +483,14 @@ async fn check(
         && state.installed_upstream_sha256.as_deref() == Some(metadata.sha256.as_str())
         && state.candidate_version.is_none();
     if !already_installed && matches_manual_install(config, state, &metadata) {
-        // The upstream input is known, but no cached rebuild can be attributed
-        // to this external install. Keep the independent rollback reference.
+        // The package manager already reports the external install. Keep the
+        // previous artifact and read its own version, not the new native one.
+        rollback::record_current_package_as_known_good(state);
+        if let Some(previous) = &state.artifact_paths.package_path {
+            if state.artifact_paths.rollback_package_path.as_ref() == Some(previous) {
+                state.last_known_good_version = install::package_version(previous).ok();
+            }
+        }
         state.installed_upstream_version = Some(metadata.version);
         state.installed_upstream_sha256 = Some(metadata.sha256.clone());
         state.upstream_package_sha256 = Some(metadata.sha256);
@@ -1479,9 +1485,9 @@ mod replacement_tests {
         state
     }
 
-    #[tokio::test]
-    async fn manual_upgrade_supersedes_failed_download() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+    fn manual_upgrade_fixture(
+        dir: &tempfile::TempDir,
+    ) -> Result<(RuntimePaths, RuntimeConfig, install::TestProgramPathGuard)> {
         let paths = fixture_paths(dir.path());
         paths.ensure_dirs()?;
         let mut config = RuntimeConfig::default_with_paths(&paths);
@@ -1491,7 +1497,7 @@ mod replacement_tests {
         let query = dir.path().join("dpkg-query");
         fs::write(
             &query,
-            "#!/bin/sh\ncase $2 in *Status*) printf 'install ok installed\\t';; esac\necho 2.0\n",
+            "#!/bin/sh\nif [ \"$1\" != -W ]; then echo 1.0; exit; fi\ncase $2 in *Status*) printf 'install ok installed\\t';; esac\necho 2.0\n",
         )?;
         fs::set_permissions(&query, fs::Permissions::from_mode(0o755))?;
         let _query = install::test_dpkg_query(&query);
@@ -1512,6 +1518,62 @@ mod replacement_tests {
         let build = serde_json::json!({
             "appIdentity": {"id": "codex-desktop"}, "upstreamLinuxPackage": metadata
         });
+        fs::write(info, serde_json::to_vec(&build)?)?;
+        Ok((paths, config, _query))
+    }
+
+    #[tokio::test]
+    async fn manual_upgrade_retains_previous_package_across_cleanup() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (paths, config, _query) = manual_upgrade_fixture(&dir)?;
+        let previous = config.workspace_root.join("workspaces/previous/dist/a.deb");
+        let older = config
+            .workspace_root
+            .join("workspaces/older/dist/older.deb");
+        for path in [&previous, &older] {
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, b"package")?;
+        }
+        let mut state = PersistedState::new(true);
+        state.status = UpdateStatus::Installed;
+        state.installed_version = "1.0".into();
+        state.installed_upstream_version = Some("previous".into());
+        state.installed_upstream_sha256 = Some("previous-sha".into());
+        state.artifact_paths.package_path = Some(previous.clone());
+        state.artifact_paths.rollback_package_path = Some(older.clone());
+        state.save_updater(&paths.state_file)?;
+        for _ in 0..2 {
+            assert!(prepare_mutation_state(&config, &mut state, &paths)?);
+            check(&config, &mut state, &paths, false, false).await?;
+            state = PersistedState::load_or_default(&paths.state_file, true)?;
+            assert_eq!(state.status, UpdateStatus::Idle);
+            assert_eq!(
+                state.artifact_paths.rollback_package_path.as_ref(),
+                Some(&previous)
+            );
+            assert!(previous.is_file());
+            assert!(state.artifact_paths.package_path.is_none());
+            assert_eq!(state.installed_version, "2.0");
+            assert_eq!(state.last_known_good_version.as_deref(), Some("1.0"));
+            assert_eq!(
+                state.last_known_good_upstream_version.as_deref(),
+                Some("previous")
+            );
+            assert_eq!(
+                state.last_known_good_upstream_sha256.as_deref(),
+                Some("previous-sha")
+            );
+        }
+        assert!(!older.exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn manual_upgrade_supersedes_failed_download() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (paths, config, _query) = manual_upgrade_fixture(&dir)?;
+        let info = dir.path().join(".codex-linux/build-info.json");
+        let build: serde_json::Value = serde_json::from_slice(&fs::read(&info)?)?;
         let mut state = PersistedState::new(true);
         state.status = UpdateStatus::Failed;
         state.installed_upstream_version = Some("old".into());

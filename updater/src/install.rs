@@ -1072,7 +1072,7 @@ fn test_program_path_override(fallback: &str) -> Option<PathBuf> {
     TEST_PROGRAM_PATH_OVERRIDES.with(|overrides| {
         let overrides = overrides.borrow();
         match fallback {
-            "dpkg-query" => overrides.dpkg_query.clone(),
+            "dpkg-query" | "dpkg-deb" => overrides.dpkg_query.clone(),
             "rpm" => overrides.rpm.clone(),
             "pacman" => overrides.pacman.clone(),
             _ => None,
