@@ -37,6 +37,11 @@ struct ProcessInfo {
 }
 
 pub fn enrich_terminal_windows(windows: &mut [WindowInfo]) {
+    // Reading every process takes most of a window query, and each targeted
+    // input makes several, so read them only for a terminal.
+    if !windows.iter().any(looks_like_terminal_window) {
+        return;
+    }
     let processes = read_process_table();
     if processes.is_empty() {
         return;

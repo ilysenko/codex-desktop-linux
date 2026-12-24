@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync Computer Use 0.7.75. Input with a window target checks the focus again
+  right before it is sent, so a dialog that opens in between is not clicked or
+  typed into: `click`, `scroll`, `press_key` and `type_text` refuse and name
+  the window that has the focus. Portal, xdotool and ydotool text is checked
+  again every 32 characters. Reading the accessibility tree no longer crashes
+  the web process of WebKitGTK apps on a page with HTML table headers.
+
 - Sync Computer Use 0.7.74. `get_app_state` reports `typing`: the focused text
   field, a browser's address bar, the page's own fields, and the `target` that
   text belongs in when the request names none. The target is never the address

@@ -841,7 +841,7 @@ mod tests {
 
     #[test]
     fn unreadable_roles_are_secret() {
-        // `role_name` reports this when both AT-SPI role reads fail.
+        // `role_name` reports this when the AT-SPI role cannot be read.
         assert!(is_secret_role(crate::atspi_tree::UNKNOWN_ROLE));
         assert!(is_secret_role("Unknown"));
         assert!(is_secret_role("Invalid"));

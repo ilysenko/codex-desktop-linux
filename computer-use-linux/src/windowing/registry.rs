@@ -307,6 +307,16 @@ pub async fn activate_window(window: &WindowInfo) -> Result<()> {
     }
 }
 
+/// The windows of a backend whose window ids include the title, so that a
+/// renamed window gets another id. None for every other backend.
+pub(crate) async fn list_windows_with_title_ids(backend: &str) -> Result<Option<Vec<WindowInfo>>> {
+    match backend {
+        LABWC_BACKEND => labwc::list_windows().await.map(Some),
+        WLR_FOREIGN_TOPLEVEL_BACKEND => wlr_foreign_toplevel::list_windows().await.map(Some),
+        _ => Ok(None),
+    }
+}
+
 pub async fn focused_window_for_backend(backend: &str) -> Result<Option<WindowInfo>> {
     let windows = match backend {
         GNOME_SHELL_EXTENSION_BACKEND => gnome::list_extension_windows().await?,

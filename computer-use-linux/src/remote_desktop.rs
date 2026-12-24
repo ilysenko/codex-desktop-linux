@@ -1137,16 +1137,30 @@ pub(crate) async fn drag(
     Ok(())
 }
 
-pub(crate) async fn type_text_with_keysyms(
+/// Type `keysyms`, asking `may_continue` before every `check_every` of them,
+/// with the number already sent. Its refusal is the inner error: typing stops
+/// between two keys and the session stays usable.
+pub(crate) async fn type_text_with_keysyms<F, Fut>(
     session: &PortalKeyboardSession,
     keysyms: &[i32],
+    check_every: usize,
+    mut may_continue: F,
     operation_guard: InputOperationGuard,
-) -> Result<()> {
+) -> Result<std::result::Result<(), String>>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = std::result::Result<(), String>>,
+{
     let input_guard = Arc::clone(&session.input_lock).lock_owned().await;
     session.ensure_valid()?;
     let proxy = input_proxy(&session.connection, session.ei.clone(), Vec::new()).await?;
     let mut release_guard = KeyboardReleaseGuard::new(session, input_guard, operation_guard);
-    for keysym in keysyms {
+    for (sent, keysym) in keysyms.iter().enumerate() {
+        if sent % check_every == 0 {
+            if let Err(refusal) = may_continue(sent).await {
+                return Ok(Err(refusal));
+            }
+        }
         release_guard.push(PortalKey::Keysym(*keysym));
         notify_keyboard_keysym(&proxy, &session.session_handle, *keysym, KEY_PRESSED).await?;
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -1154,7 +1168,7 @@ pub(crate) async fn type_text_with_keysyms(
         release_guard.pop();
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    Ok(())
+    Ok(Ok(()))
 }
 
 pub(crate) async fn press_keycode_chord(

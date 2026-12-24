@@ -29,6 +29,7 @@ use crate::windowing::backends::kwin::{
     KwinElementClickPoint, KwinElementClickTarget, KwinElementFrame,
 };
 use crate::windowing::registry;
+use crate::windowing::target::check_focus_kept;
 use crate::windows::{
     focus_window_target, focused_window, focused_window_with_backend, list_windows,
     resolve_window_target, window_permission_hint, WindowFocusResult, WindowInfo, WindowTarget,
@@ -2496,6 +2497,7 @@ impl ComputerUseLinux {
                 element_bounds.as_ref(),
                 params.button.as_deref(),
                 params.click_count.unwrap_or(1),
+                input_focus.as_ref(),
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -2512,6 +2514,9 @@ impl ComputerUseLinux {
                 params.click_count.unwrap_or(1).clamp(1, 10),
                 params.button.as_deref(),
             ) {
+                if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                    return Json(action_result("click", Err(message), received));
+                }
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                     run_xdotool_pointer_or_fallback(Path::new("xdotool"), &xdotool_args, || async {
                         Err("Native X11 pointer input requires xdotool; no system-wide input fallback was used.".to_string())
@@ -2576,6 +2581,9 @@ impl ComputerUseLinux {
                 }
             };
             if abs_pointer_ready {
+                if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                    return Json(action_result("click", Err(message), received));
+                }
                 let pointer = Arc::clone(&self.abs_pointer);
                 let count = params.click_count.unwrap_or(1).clamp(1, 10);
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
@@ -2620,6 +2628,9 @@ impl ComputerUseLinux {
                     portal_off_screen_note.clone(),
                 ));
             };
+            if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                return Json(action_result("click", Err(message), received));
+            }
             match portal_click(
                 &session,
                 portal_x,
@@ -2658,9 +2669,12 @@ impl ComputerUseLinux {
             match self.ensure_portal_pointer_session().await {
                 Ok(Some(session)) => {
                     if let Some(target) = window_target.as_ref() {
-                        if let Err(message) = self.focus_target_for_input(target).await {
-                            return Json(action_result("click", Err(message), received));
-                        }
+                        input_focus = match self.focus_target_for_input(target).await {
+                            Ok(focus) => focus,
+                            Err(message) => {
+                                return Json(action_result("click", Err(message), received));
+                            }
+                        };
                     }
                     let portal_off_screen_note = self
                         .portal_off_screen_note(kwin_click.is_none().then_some((x, y)))
@@ -2680,6 +2694,9 @@ impl ComputerUseLinux {
                             portal_off_screen_note.clone(),
                         ));
                     };
+                    if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                        return Json(action_result("click", Err(message), received));
+                    }
                     match portal_click(
                         &session,
                         portal_x,
@@ -2723,6 +2740,9 @@ impl ComputerUseLinux {
         }
         if self.is_wayland_session() {
             return Json(unsafe_pointer_fallback("click", received));
+        }
+        if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+            return Json(action_result("click", Err(message), received));
         }
         let commands = vec![
             absolute_mousemove_args(x, y),
@@ -3298,6 +3318,7 @@ impl ComputerUseLinux {
                     direction,
                     amount: u32::try_from(units.max(1)).unwrap_or(1),
                 },
+                input_focus.as_ref(),
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -3312,6 +3333,9 @@ impl ComputerUseLinux {
             let repeat = u32::try_from(units.max(1)).unwrap_or(1);
             let xdotool_args = xdotool_pointer_scroll_args(target_point, repeat, direction);
             let command_timeout = xdotool_scroll_timeout(repeat, XDOTOOL_SCROLL_CLICK_DELAY_MS);
+            if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                return Json(action_result("scroll", Err(message), received));
+            }
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 run_xdotool_pointer_or_fallback_with_timeout(
                     Path::new("xdotool"),
@@ -3363,6 +3387,9 @@ impl ComputerUseLinux {
                 false
             };
             if abs_pointer_ready {
+                if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                    return Json(action_result("scroll", Err(message), received));
+                }
                 let pointer = Arc::clone(&self.abs_pointer);
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                     // Move and wheel must come from the same device: a wheel
@@ -3407,6 +3434,9 @@ impl ComputerUseLinux {
                     portal_off_screen_note.clone(),
                 ));
             };
+            if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                return Json(action_result("scroll", Err(message), received));
+            }
             let session_for_input = session.clone();
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 portal_scroll(&session_for_input, portal_target_point, direction, units)
@@ -3444,9 +3474,12 @@ impl ComputerUseLinux {
             match self.ensure_portal_pointer_session().await {
                 Ok(Some(session)) => {
                     if let Some(target) = window_target.as_ref() {
-                        if let Err(message) = self.focus_target_for_input(target).await {
-                            return Json(action_result("scroll", Err(message), received));
-                        }
+                        input_focus = match self.focus_target_for_input(target).await {
+                            Ok(focus) => focus,
+                            Err(message) => {
+                                return Json(action_result("scroll", Err(message), received));
+                            }
+                        };
                     }
                     let portal_off_screen_note = self.portal_off_screen_note(target_point).await;
                     let mapped_target = self.portal_scroll_target(
@@ -3464,6 +3497,9 @@ impl ComputerUseLinux {
                             portal_off_screen_note.clone(),
                         ));
                     };
+                    if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                        return Json(action_result("scroll", Err(message), received));
+                    }
                     let session_for_input = session.clone();
                     let (input_guard, result) =
                         run_cancellation_safe_input(input_guard, async move {
@@ -3526,6 +3562,9 @@ impl ComputerUseLinux {
         // enter, and the one wheel event only re-baselines them (delta 0).
         // The call reported success while the window did not move (#184).
         // XTEST wheel buttons have no valuators, so GTK takes the button path.
+        if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+            return Json(action_result("scroll", Err(message), received));
+        }
         let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
             run_ydotool_sequence(&sequence).await
         })
@@ -3649,6 +3688,7 @@ impl ComputerUseLinux {
                     from: (params.start_x, params.start_y),
                     to: (params.end_x, params.end_y),
                 },
+                None,
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -3975,6 +4015,9 @@ impl ComputerUseLinux {
                 received,
             });
         };
+        if let Err(message) = recheck_focus(focus.as_ref()).await {
+            return Json(action_result("press_key", Err(message), received));
+        }
         let (input_guard, result) =
             run_cancellation_safe_input(input_guard, async move { run_wtype_key(&args).await })
                 .await;
@@ -4058,6 +4101,7 @@ impl ComputerUseLinux {
                 .pixelflux_send(
                     "press_key",
                     crate::pixelflux::PixelfluxAction::Key { chord },
+                    focus.as_ref(),
                     received.clone(),
                     Arc::clone(&input_guard),
                 )
@@ -4090,9 +4134,13 @@ impl ComputerUseLinux {
                     ))
                 }
             };
+            let session_was_open = self.cached_portal_keyboard_session().is_some();
             match self.ensure_portal_keyboard_session().await {
                 Ok(Some(session)) => {
-                    let focus = match self.focus_target_for_input(&portal_target).await {
+                    let focus = match self
+                        .focus_for_portal_keyboard(&portal_target, focus, session_was_open)
+                        .await
+                    {
                         Ok(focus) => focus,
                         Err(message) => {
                             return Json(action_result("press_key", Err(message), received))
@@ -4196,6 +4244,9 @@ impl ComputerUseLinux {
                 let xdotool_args = vec!["key".to_string(), "--clearmodifiers".to_string(), spec];
                 let ydotool_args =
                     ydotool_key_args(key_events.clone(), !chord_modifiers.is_empty());
+                if let Err(message) = recheck_focus(focus.as_ref()).await {
+                    return Json(action_result("press_key", Err(message), received));
+                }
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                     run_xdotool_or_fallback(Path::new("xdotool"), &xdotool_args, || {
                         run_ydotool(&ydotool_args)
@@ -4224,6 +4275,9 @@ impl ComputerUseLinux {
             }
         }
         let args = ydotool_key_args(key_events, !chord_modifiers.is_empty());
+        if let Err(message) = recheck_focus(focus.as_ref()).await {
+            return Json(action_result("press_key", Err(message), received));
+        }
         let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
             run_ydotool(&args).await.map(|output| vec![output])
         })
@@ -4525,6 +4579,7 @@ impl ComputerUseLinux {
                 crate::pixelflux::PixelfluxAction::Type {
                     text: params.text.clone(),
                 },
+                focus.as_ref(),
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -4550,9 +4605,13 @@ impl ComputerUseLinux {
                     ))
                 }
             };
+            let session_was_open = self.cached_portal_keyboard_session().is_some();
             match self.ensure_portal_keyboard_session().await {
                 Ok(Some(session)) => {
-                    let kde_focus = match self.focus_target_for_input(&portal_target).await {
+                    let kde_focus = match self
+                        .focus_for_portal_keyboard(&portal_target, focus.clone(), session_was_open)
+                        .await
+                    {
                         Ok(focus) => focus,
                         Err(message) => {
                             return Json(action_result("type_text", Err(message), received))
@@ -4563,6 +4622,7 @@ impl ComputerUseLinux {
                     let clipboard_guard = Arc::clone(&self.kde_clipboard_lock).lock_owned().await;
                     let session_for_input = session.clone();
                     let text = params.text.clone();
+                    let paste_focus = kde_focus.clone();
                     let portal_operation_guard = input_guard.clone();
                     // The paste puts the user's clipboard back after the
                     // shortcut. Run it to the end even if this call is
@@ -4573,6 +4633,7 @@ impl ComputerUseLinux {
                                 &session_for_input,
                                 &text,
                                 paste_shortcut,
+                                paste_focus.as_ref(),
                                 portal_operation_guard,
                             )
                             .await
@@ -4677,6 +4738,7 @@ impl ComputerUseLinux {
                         return Err(message);
                     }
                 }
+                let session_was_open = self.cached_portal_keyboard_session().is_some();
                 let session = self
                     .ensure_portal_keyboard_session()
                     .await
@@ -4684,13 +4746,21 @@ impl ComputerUseLinux {
                     .ok_or_else(|| {
                         "Portal keyboard input is unavailable; no text was sent.".to_string()
                     })?;
-                focus = self.focus_target_for_input(&portal_target).await?;
-                type_text_with_keysyms(&session, &keysyms, input_guard.clone())
-                    .await
-                    .map_err(|error| {
-                        self.clear_portal_keyboard_session(&session);
-                        format!("{error:#}")
-                    })
+                focus = self
+                    .focus_for_portal_keyboard(&portal_target, focus.clone(), session_was_open)
+                    .await?;
+                type_text_with_keysyms(
+                    &session,
+                    &keysyms,
+                    FOCUS_CHECK_CHARS,
+                    |sent| recheck_focus_while_typing(focus.as_ref(), sent, keysyms.len()),
+                    input_guard.clone(),
+                )
+                .await
+                .map_err(|error| {
+                    self.clear_portal_keyboard_session(&session);
+                    format!("{error:#}")
+                })?
             }
             .await;
             if let Some((portal_target, missing, refusal)) = layout_refusal {
@@ -4728,15 +4798,15 @@ impl ComputerUseLinux {
         // digits (`_` → `%`, `1` → `+`) even on a plain US layout (issue #58).
         if self.should_prefer_xdotool_keyboard() {
             let delay_ms = xdotool_type_delay_ms();
-            let args = xdotool_type_args_with_delay(&params.text, delay_ms);
-            let command_timeout = xdotool_type_timeout(&params.text, delay_ms);
             let text = params.text.clone();
+            let typing_focus = focus.clone();
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 run_xdotool_type_with_input_check(
                     Path::new("xdotool"),
-                    &args,
-                    command_timeout,
-                    || run_ydotool_type_text(&text),
+                    &text,
+                    delay_ms,
+                    typing_focus.as_ref(),
+                    || run_ydotool_type_text(&text, typing_focus.as_ref()),
                 )
                 .await
             })
@@ -4768,10 +4838,14 @@ impl ComputerUseLinux {
             return Json(output);
         }
         if let Some(mode) = wtype_mode {
+            if let Err(message) = recheck_focus(focus.as_ref()).await {
+                return Json(action_result("type_text", Err(message), received));
+            }
             let text = params.text.clone();
+            let typing_focus = focus.clone();
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 run_wtype_type_text_or_fallback(Path::new("wtype"), &text, mode, secret, || {
-                    run_ydotool_type_text(&text)
+                    run_ydotool_type_text(&text, typing_focus.as_ref())
                 })
                 .await
             })
@@ -4800,8 +4874,9 @@ impl ComputerUseLinux {
             return Json(output);
         }
         let text = params.text.clone();
+        let typing_focus = focus.clone();
         let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
-            run_ydotool_type_text(&text)
+            run_ydotool_type_text(&text, typing_focus.as_ref())
                 .await
                 .map(|output| vec![output])
         })
@@ -7785,6 +7860,23 @@ impl ComputerUseLinux {
         Ok(target)
     }
 
+    /// The focus portal keyboard input goes to. A session opened by this call
+    /// may have shown a consent dialog, so the target is focused again. With a
+    /// session that was already open nothing of ours took the focus, and a
+    /// target that lost it is refused instead of raised.
+    async fn focus_for_portal_keyboard(
+        &self,
+        target: &WindowTarget,
+        focus: Option<WindowFocusResult>,
+        session_was_open: bool,
+    ) -> std::result::Result<Option<WindowFocusResult>, String> {
+        if session_was_open && focus.is_some() {
+            recheck_focus(focus.as_ref()).await?;
+            return Ok(focus);
+        }
+        self.focus_target_for_input(target).await
+    }
+
     async fn ensure_portal_keyboard_session(&self) -> Result<Option<PortalKeyboardSession>> {
         if env_flag_enabled_any(&[
             "COMPUTER_USE_LINUX_FORCE_YDOTOOL_KEYBOARD",
@@ -9119,6 +9211,7 @@ impl ComputerUseLinux {
         element_bounds: Option<&crate::atspi_tree::Bounds>,
         button: Option<&str>,
         count: u32,
+        focus: Option<&WindowFocusResult>,
         received: Option<serde_json::Value>,
         input_guard: Arc<tokio::sync::OwnedMutexGuard<()>>,
     ) -> Option<ActionOutput> {
@@ -9145,6 +9238,7 @@ impl ComputerUseLinux {
                 button,
                 count: count.clamp(1, 3) as u8,
             },
+            focus,
             received,
             input_guard,
         )
@@ -9175,6 +9269,7 @@ impl ComputerUseLinux {
         &self,
         action: &str,
         request: crate::pixelflux::PixelfluxAction,
+        focus: Option<&WindowFocusResult>,
         received: Option<serde_json::Value>,
         input_guard: G,
     ) -> Option<ActionOutput> {
@@ -9184,6 +9279,9 @@ impl ComputerUseLinux {
                 return None;
             }
             return Some(pixelflux_action_output(action, Err(error), received));
+        }
+        if let Err(message) = recheck_focus(focus).await {
+            return Some(action_result(action, Err(message), received));
         }
         let (_retained, dispatched) = run_cancellation_safe_input(input_guard, async move {
             Ok::<_, String>(crate::pixelflux::send(&config, &request).await.map(|_| ()))
@@ -15036,6 +15134,87 @@ fn focus_satisfies_target(focus: &WindowFocusResult, target: &WindowTarget) -> b
     }
 }
 
+/// Ask again whether the target still has the focus, as the last step before
+/// input is sent: settling, consent dialogs and device setup come after the
+/// first check. Input without a window target has nothing to check.
+async fn recheck_focus(focus: Option<&WindowFocusResult>) -> std::result::Result<(), String> {
+    let Some(focus) = focus else {
+        return Ok(());
+    };
+    check_focus_kept(focus).await.map_err(|error| {
+        format!(
+            "Nothing was sent: the target window's focus did not hold until the input ({error:#})"
+        )
+    })
+}
+
+/// Characters typed between two focus checks. Long text takes seconds, so the
+/// target can lose the focus in the middle. At 12 ms a character this checks
+/// about every 0.4 s, and short text is sent after a single check.
+const FOCUS_CHECK_CHARS: usize = 32;
+
+/// `recheck_focus` for text of which `sent` characters are already typed.
+async fn recheck_focus_while_typing(
+    focus: Option<&WindowFocusResult>,
+    sent: usize,
+    total: usize,
+) -> std::result::Result<(), String> {
+    match focus {
+        Some(focus) if sent > 0 => check_focus_kept(focus).await.map_err(|error| {
+            format!("Typing stopped after {sent} of {total} characters and the rest was not sent: the target window's focus did not hold ({error:#})")
+        }),
+        focus => recheck_focus(focus).await,
+    }
+}
+
+/// Type `text` with one command per chunk, and stop between chunks when the
+/// target lost the focus. Text without a window target goes out in one piece.
+/// `type_chunk` returns None when its command could not start, and so does
+/// this function when that was the first one.
+async fn type_in_chunks<F, Fut>(
+    text: &str,
+    focus: Option<&WindowFocusResult>,
+    mut type_chunk: F,
+) -> std::result::Result<Option<Output>, String>
+where
+    F: FnMut(String) -> Fut,
+    Fut: Future<Output = std::result::Result<Option<Output>, String>>,
+{
+    let chars: Vec<char> = text.chars().collect();
+    let size = if focus.is_some() {
+        FOCUS_CHECK_CHARS
+    } else {
+        chars.len()
+    };
+    let mut sent = 0;
+    loop {
+        recheck_focus_while_typing(focus, sent, chars.len()).await?;
+        let end = chars.len().min(sent + size);
+        let typed = type_chunk(chars[sent..end].iter().collect()).await;
+        let output = match typed {
+            Ok(Some(output)) => output,
+            typed if sent == 0 => return typed,
+            Ok(None) => {
+                return Err(format!(
+                    "Typing stopped after {sent} of {} characters: the input command could not start again.",
+                    chars.len()
+                ))
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Typing failed after at least {sent} of {} characters; part of the next {} may have been typed too: {error}",
+                    chars.len(),
+                    end - sent
+                ))
+            }
+        };
+        sent = end;
+        if sent == chars.len() {
+            return Ok(Some(output));
+        }
+    }
+}
+
 async fn window_list_output() -> ListWindowsOutput {
     match list_windows().await {
         Ok(windows) => {
@@ -15438,8 +15617,19 @@ async fn run_ydotool(args: &[String]) -> std::result::Result<Output, String> {
     }
 }
 
-async fn run_ydotool_type_text(text: &str) -> std::result::Result<Output, String> {
+async fn run_ydotool_type_text(
+    text: &str,
+    focus: Option<&WindowFocusResult>,
+) -> std::result::Result<Output, String> {
     validate_ydotool_text(text)?;
+    type_in_chunks(text, focus, |chunk| async move {
+        run_ydotool_type_chunk(chunk).await.map(Some)
+    })
+    .await?
+    .ok_or_else(|| "ydotool did not start; no text was sent.".to_string())
+}
+
+async fn run_ydotool_type_chunk(text: String) -> std::result::Result<Output, String> {
     let support = ydotool::ensure_supported_async().await?;
     let socket = ydotool::socket_path_for_command()?;
     let mut command = TokioCommand::new(&support.executable);
@@ -15448,8 +15638,8 @@ async fn run_ydotool_type_text(text: &str) -> std::result::Result<Output, String
     let output = crate::command_runner::output_with_stdin(
         command,
         "run ydotool type",
-        ydotool_type_timeout(text),
-        text.as_bytes().to_vec(),
+        ydotool_type_timeout(&text),
+        text.into_bytes(),
     )
     .await
     .map_err(|error| format!("{error:#}"))?;
@@ -15524,10 +15714,10 @@ impl KdeClipboardPasteError {
         }
     }
 
-    /// The clipboard write failed, but it may have taken effect (a timed out
-    /// call can still land). No paste was sent, yet the outcome is unknown,
-    /// so the text is not retyped through another backend.
-    fn ambiguous_clipboard_set(message: String) -> Self {
+    /// No paste was sent, and the text must not be retyped through another
+    /// backend: the target lost the focus, or a clipboard write failed that
+    /// may still have taken effect (a timed out call can land later).
+    fn not_retyped(message: String) -> Self {
         Self {
             message,
             can_fallback_to_ydotool: false,
@@ -15558,13 +15748,14 @@ where
             "KDE clipboard replacement failed ambiguously; restoring the previous contents also failed, and text was not replayed through another backend: {set_error}; restore failed: {restore_error}"
         ),
     };
-    Err(KdeClipboardPasteError::ambiguous_clipboard_set(message))
+    Err(KdeClipboardPasteError::not_retyped(message))
 }
 
 async fn run_kde_clipboard_paste_text(
     session: &PortalKeyboardSession,
     text: &str,
     paste_shortcut: KdeClipboardPasteShortcut,
+    focus: Option<&WindowFocusResult>,
     operation_guard: InputOperationGuard,
 ) -> std::result::Result<String, KdeClipboardPasteError> {
     let previous = kde_clipboard_contents()
@@ -15574,6 +15765,16 @@ async fn run_kde_clipboard_paste_text(
         kde_set_clipboard_contents(&value).await
     })
     .await?;
+
+    if let Err(message) = recheck_focus(focus).await {
+        let message = match kde_set_clipboard_contents(&previous).await {
+            Ok(()) => message,
+            Err(error) => {
+                format!("{message}; previous KDE clipboard contents could not be restored: {error}")
+            }
+        };
+        return Err(KdeClipboardPasteError::not_retyped(message));
+    }
 
     let (modifiers, keycode) = kde_clipboard_paste_chord(paste_shortcut);
     let paste_result = press_keycode_chord(session, modifiers, keycode, operation_guard)
@@ -15850,8 +16051,9 @@ where
 
 async fn run_xdotool_type_with_input_check<F, Fut>(
     program: &Path,
-    args: &[String],
-    command_timeout: Duration,
+    text: &str,
+    delay_ms: u64,
+    focus: Option<&WindowFocusResult>,
     fallback: F,
 ) -> std::result::Result<(KeyboardCommandResult, Option<String>), String>
 where
@@ -15862,8 +16064,26 @@ where
         .await
         .map_err(|error| format!("{error}"))
         .and_then(|result| result.map_err(|error| format!("{error:#}")));
-    let result =
-        run_xdotool_or_fallback_with_timeout(program, args, command_timeout, fallback).await?;
+    // Fold CRLF before the text is split, so no chunk ends inside one.
+    let output = type_in_chunks(&fold_crlf(text), focus, |chunk| async move {
+        let args = xdotool_type_args_with_delay(&chunk, delay_ms);
+        match run_xdotool_with_timeout(program, &args, xdotool_type_timeout(&chunk, delay_ms)).await
+        {
+            XdotoolAttempt::Unavailable => Ok(None),
+            XdotoolAttempt::Finished(result) => result.map(Some),
+        }
+    })
+    .await?;
+    let result = match output {
+        Some(output) => KeyboardCommandResult {
+            output,
+            backend: KeyboardCommandBackend::Xdotool,
+        },
+        None => KeyboardCommandResult {
+            output: fallback().await?,
+            backend: KeyboardCommandBackend::Ydotool,
+        },
+    };
     if result.backend == KeyboardCommandBackend::Xdotool {
         let guard = match guard {
             Ok(guard) => guard,
@@ -17065,6 +17285,154 @@ printf '%s %s\n' "${0##*/}" "$*" >> "$CUL_POINTER_TEST_LOG"
         );
         assert!(!run.captured);
         assert!(run.commands.is_empty(), "{}", run.commands);
+    }
+
+    /// Run `tool` against window 1 of the wmctrl and xprop stubs. Window 1 has
+    /// the focus for the first `focus_holds` queries, then window 2, a dialog
+    /// of the same app, takes it.
+    fn run_focus_race(harness: &PointerChildHarness, tool: &str, focus_holds: u32) -> String {
+        let count = harness.dir.join("focus-queries");
+        let _ = std::fs::remove_file(&count);
+        for (program, script) in [
+            (
+                "wmctrl",
+                r#"#!/bin/sh
+[ "$1" = -l ] || exit 0
+echo '0x00000001  0 4242 0 0 500 400 race.Race host Target'
+echo '0x00000002  0 4242 0 0 500 400 race.Race host Changed on disk'
+"#,
+            ),
+            (
+                "xprop",
+                r#"#!/bin/sh
+queries=0
+[ -f "$CUL_FOCUS_QUERIES" ] && read -r queries < "$CUL_FOCUS_QUERIES"
+queries=$((queries + 1))
+echo "$queries" > "$CUL_FOCUS_QUERIES"
+if [ "$queries" -le "$CUL_FOCUS_HOLDS" ]; then echo '_NET_ACTIVE_WINDOW: window id # 0x1'
+else echo '_NET_ACTIVE_WINDOW: window id # 0x2'; fi
+"#,
+            ),
+        ] {
+            let path = harness.dir.join(program);
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let mode = format!("focus-{tool}-{focus_holds}");
+        harness
+            .run("server::tests::focus_race_child", &mode, |command| {
+                command
+                    .env("WAYLAND_DISPLAY", "")
+                    .env("XDG_SESSION_TYPE", "x11")
+                    .env("COMPUTER_USE_LINUX_INDICATOR", "0")
+                    .env("CUL_FOCUS_TOOL", tool)
+                    .env("CUL_FOCUS_QUERIES", &count)
+                    .env("CUL_FOCUS_HOLDS", focus_holds.to_string());
+            })
+            .commands
+    }
+
+    /// Two queries belong to the first focus check: the window list and the
+    /// check after activation. The next one comes right before the input.
+    const FIRST_FOCUS_CHECK: u32 = 2;
+
+    /// Focus that moves after the first check stops the input (#592).
+    #[test]
+    fn input_is_refused_when_the_target_loses_focus_before_it() {
+        let harness = PointerChildHarness::new("cul-focus-race");
+        for tool in ["click", "click-app", "scroll", "press_key", "type_text"] {
+            let commands = run_focus_race(&harness, tool, FIRST_FOCUS_CHECK);
+            assert!(commands.is_empty(), "{tool}: {commands}");
+            let commands = run_focus_race(&harness, tool, 99);
+            assert!(commands.contains("xdotool"), "{tool}: {commands}");
+        }
+    }
+
+    /// Long text stops at the chunk where the focus moved.
+    #[test]
+    fn typing_stops_when_the_target_loses_focus_in_the_middle() {
+        let harness = PointerChildHarness::new("cul-focus-typing");
+        let (first, rest) = FOCUS_RACE_TEXT.split_at(FOCUS_CHECK_CHARS);
+        let typed = run_focus_race(&harness, "type_text", FIRST_FOCUS_CHECK + 1);
+        assert_eq!(typed.lines().count(), 1, "{typed}");
+        assert!(typed.ends_with(&format!(" -- {first}\n")), "{typed}");
+
+        let typed = run_focus_race(&harness, "type_text", 99);
+        let pieces: String = typed
+            .lines()
+            .map(|line| line.split_once(" -- ").unwrap().1)
+            .collect();
+        assert_eq!(pieces, format!("{first}{rest}"));
+    }
+
+    const FOCUS_RACE_TEXT: &str =
+        "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+0123456789/+0123456789";
+
+    /// Dispatches one tool for `run_focus_race`.
+    #[tokio::test]
+    async fn focus_race_child() {
+        let Ok(tool) = std::env::var("CUL_FOCUS_TOOL") else {
+            return;
+        };
+        let holds: u32 = std::env::var("CUL_FOCUS_HOLDS").unwrap().parse().unwrap();
+        let backend = ComputerUseLinux::default();
+        let output = match tool.as_str() {
+            "click" | "click-app" => {
+                let mut value = serde_json::json!({"x": 10, "y": 10});
+                if tool == "click" {
+                    value["window_id"] = 1.into();
+                } else {
+                    // Both windows are of this app, but only one was checked.
+                    value["wm_class"] = "Race".into();
+                }
+                backend
+                    .dispatch_click(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+                     .0
+            }
+            "scroll" => {
+                let value = serde_json::json!({
+                    "x": 10, "y": 10, "direction": "down", "window_id": 1
+                });
+                backend
+                    .dispatch_scroll(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+                     .0
+            }
+            "press_key" => {
+                let value = serde_json::json!({"key": "Enter", "window_id": 1});
+                backend
+                    .dispatch_press_key(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+            }
+            _ => {
+                let value = serde_json::json!({"text": FOCUS_RACE_TEXT, "window_id": 1});
+                backend
+                    .dispatch_type_text(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+            }
+        };
+        assert_eq!(output.ok, holds == 99, "{}", output.message);
+        if holds == FIRST_FOCUS_CHECK {
+            assert!(
+                output.message.starts_with("Nothing was sent: ")
+                    && output
+                        .message
+                        .contains("\"Changed on disk\" has the focus now"),
+                "{}",
+                output.message
+            );
+        } else if !output.ok {
+            assert!(
+                output.message.starts_with("Typing stopped after 32 of 85"),
+                "{}",
+                output.message
+            );
+        }
     }
 
     /// An element call naming a replaced snapshot is refused before any
@@ -19181,7 +19549,7 @@ esac
         ] {
             // This exits before CLI probing, socket discovery or input, even
             // though a supported prefix appears before the invalid character.
-            let error = run_ydotool_type_text(text).await.unwrap_err();
+            let error = run_ydotool_type_text(text, None).await.unwrap_err();
             assert!(error.contains("no text was sent"), "{error}");
         }
     }
@@ -20474,6 +20842,7 @@ esac
             focused_window: Some(window),
             exact_window_focused: true,
             app_focused: true,
+            only_window_of_app: false,
             backend: KWIN_BACKEND.to_string(),
             note: "test".to_string(),
         };
@@ -20936,6 +21305,7 @@ esac
             focused_window: Some(focused),
             exact_window_focused: false,
             app_focused: true,
+            only_window_of_app: false,
             backend: KWIN_BACKEND.to_string(),
             note: String::new(),
         };
@@ -23778,6 +24148,10 @@ mod app_state_pid_scope_tests {
         #[zbus(property)]
         fn name(&self) -> &str {
             &self.name
+        }
+
+        fn get_role(&self) -> atspi::Role {
+            atspi::Role::Unknown
         }
 
         fn get_role_name(&self) -> &str {
@@ -27349,6 +27723,7 @@ echo "0x00000007 0 0 0 0 $size fixture.Fixture host Fixture"
                             focused_window: Some(window),
                             exact_window_focused: true,
                             app_focused: true,
+                            only_window_of_app: false,
                             backend: crate::windowing::NIRI_BACKEND.to_string(),
                             note: String::new(),
                         }),
@@ -27541,6 +27916,7 @@ echo "0x00000007 0 0 0 0 $size fixture.Fixture host Fixture"
                         focused_window: Some(window),
                         exact_window_focused: true,
                         app_focused: true,
+                        only_window_of_app: false,
                         backend: "test".to_string(),
                         note: String::new(),
                     }),
@@ -29178,7 +29554,7 @@ mod pixelflux_routing_tests {
                     .await,
             );
             assert!(super::ComputerUseLinux::default()
-                .try_pixelflux_click(10, 20, false, None, Some(button), count, None, guard)
+                .try_pixelflux_click(10, 20, false, None, Some(button), count, None, None, guard)
                 .await
                 .is_none());
         }

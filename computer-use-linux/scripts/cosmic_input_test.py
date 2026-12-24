@@ -95,6 +95,7 @@ def run_private(directory):
     log = []
     introspect = False
     overview = False
+    lose_focus_after = None  # Notify calls until another window takes the focus.
     connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     connection.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus',
                          'org.freedesktop.DBus', 'RequestName',
@@ -105,6 +106,8 @@ def run_private(directory):
         args = parameters.unpack()
         if name.startswith('Notify'):
             log.append((name, state.read_text(), args[2:]))
+            if len(log) == lose_focus_after:
+                state.write_text('2')
             invocation.return_value(None)
             return
         options = args[-1]
@@ -191,6 +194,8 @@ def run_private(directory):
                      ('type_text', {'text': 'implicit'}, False),
                      ('type_text', {'text': 'app selector', 'app_id': 'fixture.editor'}, False),
                      ('type_text', {'text': 'must not leak', 'window_id': 1}, True),
+                     # Another window takes the focus while the text is typed.
+                     ('type_text', {'text': '0123456789' * 4, 'window_id': 1, '_lose_focus_after': 20}, 'lost'),
                      # COSMIC taps a portal keysym (press and release at once), so a
                      # chord goes out as physical keycodes, held and released in reverse.
                      ('press_key', {'key': 'Ctrl+A', 'window_id': 1,
@@ -227,6 +232,7 @@ def run_private(directory):
             introspect = arguments.pop('_introspect', False)
             notes = arguments.pop('_notes', [])
             keys = arguments.pop('_keys', None)
+            lose_focus_after = arguments.pop('_lose_focus_after', None)
             overview = False
             os.environ['CUL_TEST_KEEP_FOCUS'] = '1' if arguments.pop('_keep_focus', False) else '0'
             env['CUL_TEST_INTROSPECT'] = '1' if introspect else '0'
@@ -246,7 +252,11 @@ def run_private(directory):
                     output = payload(result)
                     if denied:
                         assert result.get('isError') and not output['ok'], output
-                        assert not log, log
+                        if denied == 'lost':
+                            assert 'Typing stopped after 32 of 40 characters' in output['message'], output
+                            assert len(log) == 64, log  # A press and a release each.
+                        else:
+                            assert not log, log
                         if denied == 'cancel':
                             assert 'RemoteDesktop Start (response code 1): was cancelled' in output['message'], output
                         if notes:

@@ -753,10 +753,11 @@ async fn focused_element_search_from(
             }
         }
         if state.contains(atspi::State::Focused) {
-            let proxies = proxy.proxies().await.ok();
-            let is_terminal = matches!(proxy.get_role().await, Ok(atspi::Role::Terminal));
+            let (proxies, role) = tokio::join!(proxy.proxies(), role_number(&proxy));
+            let proxies = proxies.ok();
+            let is_terminal = role == Some(atspi::Role::Terminal as u32);
             let summary = FocusedElementSummary {
-                role: role_name(&proxy).await,
+                role: role_name_for(&proxy, role).await,
                 name: optional_string(proxy.name().await.ok()),
                 editable: supports_editable_text(proxies.as_ref()).await,
                 states: state_labels(state),
@@ -1287,7 +1288,7 @@ pub(crate) async fn insert_text_into_element(
     let role = read_before_edit(deadline, proxy.get_role(), "role").await?;
     let state = read_before_edit(deadline, proxy.get_state(), "states").await?;
     let summary = FocusedElementSummary {
-        role: role_name(&proxy).await,
+        role: role_name_for(&proxy, Some(role as u32)).await,
         name: optional_string(proxy.name().await.ok()),
         editable: supports_editable_text(Some(&proxies)).await,
         states: state_labels(state),
@@ -2157,7 +2158,7 @@ async fn proxy_matches(
     needle: &str,
 ) -> bool {
     let name = proxy.name().await.unwrap_or_default();
-    let role = proxy.get_role_name().await.unwrap_or_default();
+    let role = role_name(proxy).await;
     format!("{} {} {}", object_ref_id(object_ref), name, role)
         .to_ascii_lowercase()
         .contains(needle)
@@ -2185,14 +2186,17 @@ async fn read_node(
     parent_index: Option<u32>,
     depth: u32,
 ) -> AccessibilityNode {
-    let proxies = proxy.proxies().await.ok();
+    // Both reads are safe on any role. Sent together, the numeric role costs
+    // no extra wait.
+    let (proxies, role) = tokio::join!(proxy.proxies(), role_number(proxy));
+    let proxies = proxies.ok();
 
     AccessibilityNode {
         index,
         parent_index,
         depth,
         object_ref: object_ref_id(object_ref),
-        role: role_name(proxy).await,
+        role: role_name_for(proxy, role).await,
         name: optional_string(proxy.name().await.ok()),
         description: optional_string(proxy.description().await.ok()),
         child_count: proxy.child_count().await.unwrap_or_default(),
@@ -2205,20 +2209,42 @@ async fn read_node(
     }
 }
 
-/// Role reported when neither AT-SPI role read succeeds.
+/// Role reported when the AT-SPI role cannot be read.
 pub(crate) const UNKNOWN_ROLE: &str = "unknown";
 
+/// The numeric role as sent, so that a role newer than `atspi::Role` still
+/// counts as read. None when the app did not answer.
+async fn role_number(proxy: &AccessibleProxy<'_>) -> Option<u32> {
+    proxy.inner().call("GetRole", &()).await.ok()
+}
+
 async fn role_name(proxy: &AccessibleProxy<'_>) -> String {
-    if let Ok(role) = proxy.get_role_name().await {
-        if !role.trim().is_empty() {
-            return role;
-        }
+    role_name_for(proxy, role_number(proxy).await).await
+}
+
+/// The role name of an element whose numeric role is `number`. GetRoleName
+/// aborts WebKitGTK's web process on a table header
+/// (<https://bugs.webkit.org/show_bug.cgi?id=327543>), so headers are named
+/// here, and an element whose numeric role is unread stays unknown.
+async fn role_name_for(proxy: &AccessibleProxy<'_>, number: Option<u32>) -> String {
+    use atspi::Role;
+    let Some(number) = number else {
+        return UNKNOWN_ROLE.to_string();
+    };
+    let role = Role::try_from(number).ok();
+    if let Some(
+        header @ (Role::ColumnHeader
+        | Role::RowHeader
+        | Role::TableColumnHeader
+        | Role::TableRowHeader),
+    ) = role
+    {
+        return header.name().to_string();
     }
-    proxy
-        .get_role()
-        .await
-        .map(|role| format!("{role:?}"))
-        .unwrap_or_else(|_| UNKNOWN_ROLE.to_string())
+    match proxy.get_role_name().await {
+        Ok(name) if !name.trim().is_empty() => name,
+        _ => role.map_or_else(|| UNKNOWN_ROLE.to_string(), |role| format!("{role:?}")),
+    }
 }
 
 async fn bounds(proxy: &AccessibleProxy<'_>) -> Option<Bounds> {
@@ -4148,6 +4174,36 @@ mod tests {
             "the budget spent before narrowing still counts"
         );
         assert!(traversal.truncated());
+    }
+
+    /// GetRoleName on a table header aborts WebKitGTK's web process (#591).
+    #[tokio::test]
+    async fn table_headers_are_named_without_get_role_name() {
+        const CALLED: &str = "GetRoleName was called";
+        for (role, expected) in [
+            (atspi::Role::ColumnHeader, "column header"),
+            (atspi::Role::RowHeader, "row header"),
+            (atspi::Role::TableColumnHeader, "table column header"),
+            (atspi::Role::TableRowHeader, "table row header"),
+            // Any other role keeps the name the app gives it.
+            (atspi::Role::TableCell, CALLED),
+        ] {
+            let running = start_field_fixture(FieldFixture {
+                role,
+                role_name: CALLED,
+                ..Default::default()
+            })
+            .await;
+            let field = &running.fields[0].0;
+            let proxy = open_accessible(&running.conn, field).await.unwrap();
+            let node = read_node(&proxy, field, 0, None, 0).await;
+            assert_eq!(node.role, expected);
+            assert_eq!(role_name(&proxy).await, expected);
+            assert_eq!(
+                proxy_matches(&proxy, field, &CALLED.to_ascii_lowercase()).await,
+                expected == CALLED
+            );
+        }
     }
 
     #[tokio::test]
