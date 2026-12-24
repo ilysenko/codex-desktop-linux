@@ -490,8 +490,13 @@ pub(crate) fn stable_validated_package(path: &Path) -> Result<StablePackage> {
     );
     ensure_codex_package(&source_path)?;
 
-    let dir = create_private_temp_dir()?;
-    let stable_path = dir.join(stable_file_name(kind, &source_path)?);
+    // Own the staging directory before any fallible step so `Drop` removes it
+    // when a later copy or validation fails.
+    let mut staged = StablePackage {
+        dir: create_private_temp_dir()?,
+        path: PathBuf::new(),
+    };
+    let stable_path = staged.dir.join(stable_file_name(kind, &source_path)?);
     fs::copy(&source_path, &stable_path).with_context(|| {
         format!(
             "Failed to copy package {} into private staging area",
@@ -507,10 +512,8 @@ pub(crate) fn stable_validated_package(path: &Path) -> Result<StablePackage> {
     );
     ensure_codex_package(&stable_path)?;
 
-    Ok(StablePackage {
-        dir,
-        path: stable_path,
-    })
+    staged.path = stable_path;
+    Ok(staged)
 }
 
 fn package_identity_path(path: &Path) -> Result<PathBuf> {
