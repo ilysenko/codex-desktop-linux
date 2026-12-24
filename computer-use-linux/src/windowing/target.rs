@@ -1,8 +1,9 @@
+use crate::windowing::backends::x11;
 use crate::windowing::registry::{self, WINDOW_PERMISSION_HINT};
 use crate::windowing::types::{WindowFocusResult, WindowInfo, WindowTarget};
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::future::Future;
-use tokio::time::{sleep_until, timeout_at, Duration, Instant};
+use tokio::time::{sleep_until, timeout, timeout_at, Duration, Instant};
 
 /// How long focus may take to land, for example across a workspace switch.
 const FOCUS_VERIFY_TRANSITION_TIMEOUT: Duration = Duration::from_secs(1);
@@ -46,6 +47,7 @@ pub async fn focus_window_target(target: &WindowTarget) -> Result<WindowFocusRes
     let windows = list_windows().await?;
     let requested_window = resolve_window_target(&windows, target)?.clone();
     ensure_backend_can_focus_target(target, &requested_window)?;
+    let only_window_of_app = windows_of_same_app(&requested_window, &windows).count() == 1;
 
     // GNOME Shell's FocusApp selects an icon in the overview, not a window.
     // Introspect can safely verify an already focused app, but cannot raise it.
@@ -69,12 +71,77 @@ pub async fn focus_window_target(target: &WindowTarget) -> Result<WindowFocusRes
         focused_window,
         exact_window_focused,
         app_focused,
+        only_window_of_app,
         note: if passive {
             "GNOME Introspect only verifies current app focus. Focus the target manually or install the GNOME Shell extension to activate windows."
         } else {
             "Computer Use activated the requested window through the available window backend, then verified focus through a fresh window query."
         }.to_string(),
     })
+}
+
+/// Check, right before input goes out, that the window `focus` verified still
+/// has the focus. This only asks: focusing the target again would raise it over
+/// whatever took the focus. An open popup or menu is not a focused window of
+/// its own, so its window still passes.
+pub(crate) async fn check_focus_kept(focus: &WindowFocusResult) -> Result<()> {
+    let verified = focus.focused_window.as_ref().map(|window| window.window_id);
+    // Listing X11 windows takes several commands, the active one takes one.
+    if focus.backend == registry::X11_BACKEND
+        && verified.is_some()
+        && x11::active_window_id().await? == verified
+    {
+        return Ok(());
+    }
+    let focused = timeout(
+        FOCUS_VERIFY_QUERY_TIMEOUT,
+        registry::focused_window_for_backend(&focus.backend),
+    )
+    .await
+    .context("the focused-window query timed out")??;
+    if let (Some(now), Some(before)) = (&focused, &focus.focused_window) {
+        if now.window_id != before.window_id && focus.only_window_of_app {
+            let windows = timeout(
+                FOCUS_VERIFY_QUERY_TIMEOUT,
+                registry::list_windows_with_title_ids(&focus.backend),
+            )
+            .await
+            .context("the window query timed out")??;
+            if windows.is_some_and(|windows| only_renamed(before, &windows)) {
+                return Ok(());
+            }
+        }
+    }
+    match focused {
+        Some(window) if Some(window.window_id) == verified => Ok(()),
+        Some(window) => bail!(
+            "window_id {} {:?} has the focus now",
+            window.window_id,
+            window.title.as_deref().unwrap_or_default()
+        ),
+        None => bail!("no window has the focus now"),
+    }
+}
+
+fn windows_of_same_app<'a>(
+    window: &'a WindowInfo,
+    windows: &'a [WindowInfo],
+) -> impl Iterator<Item = &'a WindowInfo> {
+    windows
+        .iter()
+        .filter(|other| other.app_id == window.app_id && other.pid == window.pid)
+}
+
+/// Whether the focused window is `before` under a new title, on a backend whose
+/// window ids include the title. The caller knows that the app had one window
+/// then. It must have one now too: with more, the focused one may be a dialog
+/// that opened, or the parent of one that closed. A window that replaced the
+/// app's only one cannot be told from a rename here.
+fn only_renamed(before: &WindowInfo, windows: &[WindowInfo]) -> bool {
+    let mut same_app = windows_of_same_app(before, windows);
+    before.app_id.is_some()
+        && same_app.next().is_some_and(|window| window.focused)
+        && same_app.next().is_none()
 }
 
 pub(crate) fn ensure_backend_can_focus_target(
@@ -440,6 +507,30 @@ mod tests {
             backend: "test".to_string(),
             terminal: None,
         }
+    }
+
+    #[test]
+    fn a_new_title_is_told_from_a_dialog() {
+        let window = |window_id, app_id: &str, focused| WindowInfo {
+            app_id: Some(app_id.to_string()),
+            focused,
+            ..focused_test_window(window_id)
+        };
+        let before = window(1, "editor", true);
+        let other = window(9, "browser", false);
+        // The editor's only window has a new id: its title changed.
+        assert!(only_renamed(
+            &before,
+            &[window(2, "editor", true), other.clone()]
+        ));
+        // A dialog of the editor took the focus, also when the title changed.
+        for parent in [1, 2] {
+            let windows = [window(parent, "editor", false), window(3, "editor", true)];
+            assert!(!only_renamed(&before, &windows));
+        }
+        // Another app took the focus.
+        let windows = [window(2, "editor", false), window(9, "browser", true)];
+        assert!(!only_renamed(&before, &windows));
     }
 
     #[tokio::test]

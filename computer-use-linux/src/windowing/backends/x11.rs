@@ -119,6 +119,11 @@ async fn list_windows_with_focus_query(require_focus_query: bool) -> Result<Vec<
     Ok(windows)
 }
 
+/// The active window alone, without listing the windows.
+pub(crate) async fn active_window_id() -> Result<Option<u64>> {
+    resolve_active_window_query(active_window_query_async().await, true)
+}
+
 /// Replace wmctrl's double-counted x/y with the absolute client origin. When the
 /// X server cannot be asked, or a window vanished, the origin becomes unknown:
 /// a wrong origin would shift crops and relative clicks, while an unknown one

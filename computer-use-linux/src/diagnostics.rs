@@ -1134,11 +1134,11 @@ fn screenshot_backends(
     {
         backends.push("grim".to_string());
     }
-    if platform.gnome_shell_version.ok {
-        backends.push("gnome_shell".to_string());
-    }
     if windowing.codex_gnome_shell_extension_screenshot.ok {
         backends.push("codex_gnome_shell_extension".to_string());
+    }
+    if platform.gnome_shell_version.ok {
+        backends.push("gnome_shell".to_string());
     }
     if portals.screenshot.ok {
         backends.push("portal".to_string());

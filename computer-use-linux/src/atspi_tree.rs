@@ -753,10 +753,11 @@ async fn focused_element_search_from(
             }
         }
         if state.contains(atspi::State::Focused) {
-            let proxies = proxy.proxies().await.ok();
-            let is_terminal = matches!(proxy.get_role().await, Ok(atspi::Role::Terminal));
+            let (proxies, role) = tokio::join!(proxy.proxies(), role_number(&proxy));
+            let proxies = proxies.ok();
+            let is_terminal = role == Some(atspi::Role::Terminal as u32);
             let summary = FocusedElementSummary {
-                role: role_name(&proxy).await,
+                role: role_name_for(&proxy, role).await,
                 name: optional_string(proxy.name().await.ok()),
                 editable: supports_editable_text(proxies.as_ref()).await,
                 states: state_labels(state),
@@ -1287,7 +1288,7 @@ pub(crate) async fn insert_text_into_element(
     let role = read_before_edit(deadline, proxy.get_role(), "role").await?;
     let state = read_before_edit(deadline, proxy.get_state(), "states").await?;
     let summary = FocusedElementSummary {
-        role: role_name(&proxy).await,
+        role: role_name_for(&proxy, Some(role as u32)).await,
         name: optional_string(proxy.name().await.ok()),
         editable: supports_editable_text(Some(&proxies)).await,
         states: state_labels(state),
@@ -2157,7 +2158,7 @@ async fn proxy_matches(
     needle: &str,
 ) -> bool {
     let name = proxy.name().await.unwrap_or_default();
-    let role = proxy.get_role_name().await.unwrap_or_default();
+    let role = role_name(proxy).await;
     format!("{} {} {}", object_ref_id(object_ref), name, role)
         .to_ascii_lowercase()
         .contains(needle)
@@ -2185,14 +2186,17 @@ async fn read_node(
     parent_index: Option<u32>,
     depth: u32,
 ) -> AccessibilityNode {
-    let proxies = proxy.proxies().await.ok();
+    // Both reads are safe on any role. Sent together, the numeric role costs
+    // no extra wait.
+    let (proxies, role) = tokio::join!(proxy.proxies(), role_number(proxy));
+    let proxies = proxies.ok();
 
     AccessibilityNode {
         index,
         parent_index,
         depth,
         object_ref: object_ref_id(object_ref),
-        role: role_name(proxy).await,
+        role: role_name_for(proxy, role).await,
         name: optional_string(proxy.name().await.ok()),
         description: optional_string(proxy.description().await.ok()),
         child_count: proxy.child_count().await.unwrap_or_default(),
@@ -2205,20 +2209,42 @@ async fn read_node(
     }
 }
 
-/// Role reported when neither AT-SPI role read succeeds.
+/// Role reported when the AT-SPI role cannot be read.
 pub(crate) const UNKNOWN_ROLE: &str = "unknown";
 
+/// The numeric role as sent, so that a role newer than `atspi::Role` still
+/// counts as read. None when the app did not answer.
+async fn role_number(proxy: &AccessibleProxy<'_>) -> Option<u32> {
+    proxy.inner().call("GetRole", &()).await.ok()
+}
+
 async fn role_name(proxy: &AccessibleProxy<'_>) -> String {
-    if let Ok(role) = proxy.get_role_name().await {
-        if !role.trim().is_empty() {
-            return role;
-        }
+    role_name_for(proxy, role_number(proxy).await).await
+}
+
+/// The role name of an element whose numeric role is `number`. GetRoleName
+/// aborts WebKitGTK's web process on a table header
+/// (<https://bugs.webkit.org/show_bug.cgi?id=327543>), so headers are named
+/// here, and an element whose numeric role is unread stays unknown.
+async fn role_name_for(proxy: &AccessibleProxy<'_>, number: Option<u32>) -> String {
+    use atspi::Role;
+    let Some(number) = number else {
+        return UNKNOWN_ROLE.to_string();
+    };
+    let role = Role::try_from(number).ok();
+    if let Some(
+        header @ (Role::ColumnHeader
+        | Role::RowHeader
+        | Role::TableColumnHeader
+        | Role::TableRowHeader),
+    ) = role
+    {
+        return header.name().to_string();
     }
-    proxy
-        .get_role()
-        .await
-        .map(|role| format!("{role:?}"))
-        .unwrap_or_else(|_| UNKNOWN_ROLE.to_string())
+    match proxy.get_role_name().await {
+        Ok(name) if !name.trim().is_empty() => name,
+        _ => role.map_or_else(|| UNKNOWN_ROLE.to_string(), |role| format!("{role:?}")),
+    }
 }
 
 async fn bounds(proxy: &AccessibleProxy<'_>) -> Option<Bounds> {
@@ -2232,6 +2258,144 @@ pub(crate) async fn object_ref_owner_pid(object_ref_id: &str) -> Result<Option<u
     let conn = connect().await?;
     let dbus = DBusProxy::new(conn.connection()).await.ok();
     Ok(object_ref_pid(dbus.as_ref(), &object_ref).await)
+}
+
+pub(crate) async fn current_frame_title(id: &str) -> Result<Option<String>> {
+    let object = object_ref_from_id(id)?;
+    let conn = connect().await?;
+    timeout(ACTION_QUERY_TIMEOUT, async {
+        let proxy = open_accessible(&conn, &object).await?;
+        anyhow::Ok(optional_string(Some(proxy.name().await?)))
+    })
+    .await
+    .context("window title query timed out")?
+}
+
+/// Current extents of an AT-SPI object in its own window's coordinates.
+pub(crate) async fn object_ref_window_extents(object_ref_id: &str) -> Result<Bounds> {
+    let object_ref = object_ref_from_id(object_ref_id)?;
+    let conn = connect().await?;
+    timeout(ACTION_QUERY_TIMEOUT, async {
+        let proxy = open_accessible(&conn, &object_ref).await?;
+        let component = proxy.proxies().await?.component().await?;
+        let (x, y, width, height) = component.get_extents(CoordType::Window).await?;
+        normalize_bounds(Bounds {
+            x,
+            y,
+            width,
+            height,
+        })
+        .context("the element has no usable extents")
+    })
+    .await
+    .context("the application did not answer in time")?
+}
+
+/// Whether a scroll bar is among the first or last two children, or, down
+/// to `depth` levels, among theirs. Qt puts the scroll bars of a scroll area
+/// in a container of their own.
+async fn has_scroll_bar(
+    conn: &AccessibilityConnection,
+    proxy: &AccessibleProxy<'_>,
+    depth: u8,
+) -> bool {
+    let Ok(count) = proxy.child_count().await else {
+        return false;
+    };
+    let mut indices = vec![0, 1, count - 2, count - 1];
+    indices.retain(|index| (0..count).contains(index));
+    indices.dedup();
+    for index in indices {
+        let Ok(child) = child_at_index(proxy, index).await else {
+            continue;
+        };
+        let Ok(child) = open_accessible(conn, &child).await else {
+            continue;
+        };
+        match child.get_role().await {
+            Ok(atspi::Role::ScrollBar) => return true,
+            Ok(atspi::Role::Filler | atspi::Role::Panel)
+                if depth > 1 && Box::pin(has_scroll_bar(conn, &child, depth - 1)).await =>
+            {
+                return true
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Window extents of the element's ancestors that scroll it, up to its
+/// window or popup. A scrolled view has a scroll bar among its first or last
+/// children. Trees given to clients leave out many of these ancestors, so
+/// they are read from the application. None when the element is in a GTK 3
+/// popover, whose content reports extents relative to the popover.
+pub(crate) async fn object_ref_scrolled_view_extents(
+    object_ref_id: &str,
+) -> Result<Option<Vec<Bounds>>> {
+    let mut current = object_ref_from_id(object_ref_id)?;
+    let conn = connect().await?;
+    timeout(ACTION_QUERY_TIMEOUT, async {
+        let mut views = Vec::new();
+        for _ in 0..64 {
+            let parent = open_accessible(&conn, &current).await?.parent().await?;
+            if parent.is_null() {
+                break;
+            }
+            let proxy = open_accessible(&conn, &parent).await?;
+            let role = proxy.get_role().await?;
+            // A GTK 3 popover is a panel whose parent is the widget it
+            // points at, such as a label or a button.
+            if role == atspi::Role::Panel {
+                let anchor = proxy.parent().await?;
+                if !anchor.is_null()
+                    && matches!(
+                        open_accessible(&conn, &anchor).await?.get_role().await?,
+                        atspi::Role::Label
+                            | atspi::Role::Button
+                            | atspi::Role::ToggleButton
+                            | atspi::Role::Entry
+                            | atspi::Role::Text
+                            | atspi::Role::Image
+                            | atspi::Role::ComboBox
+                    )
+                {
+                    return anyhow::Ok(None);
+                }
+            }
+            if matches!(
+                role,
+                atspi::Role::Application
+                    | atspi::Role::Frame
+                    | atspi::Role::Window
+                    | atspi::Role::Dialog
+                    | atspi::Role::Menu
+                    | atspi::Role::PopupMenu
+                    | atspi::Role::ToolTip
+            ) {
+                break;
+            }
+            if has_scroll_bar(&conn, &proxy, 2).await {
+                let (x, y, width, height) = proxy
+                    .proxies()
+                    .await?
+                    .component()
+                    .await?
+                    .get_extents(CoordType::Window)
+                    .await?;
+                views.push(Bounds {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+            }
+            current = parent;
+        }
+        anyhow::Ok(Some(views))
+    })
+    .await
+    .context("the application did not answer in time")?
 }
 
 /// PID of the application root, which may differ from an embedded element's process.
@@ -4010,6 +4174,36 @@ mod tests {
             "the budget spent before narrowing still counts"
         );
         assert!(traversal.truncated());
+    }
+
+    /// GetRoleName on a table header aborts WebKitGTK's web process (#591).
+    #[tokio::test]
+    async fn table_headers_are_named_without_get_role_name() {
+        const CALLED: &str = "GetRoleName was called";
+        for (role, expected) in [
+            (atspi::Role::ColumnHeader, "column header"),
+            (atspi::Role::RowHeader, "row header"),
+            (atspi::Role::TableColumnHeader, "table column header"),
+            (atspi::Role::TableRowHeader, "table row header"),
+            // Any other role keeps the name the app gives it.
+            (atspi::Role::TableCell, CALLED),
+        ] {
+            let running = start_field_fixture(FieldFixture {
+                role,
+                role_name: CALLED,
+                ..Default::default()
+            })
+            .await;
+            let field = &running.fields[0].0;
+            let proxy = open_accessible(&running.conn, field).await.unwrap();
+            let node = read_node(&proxy, field, 0, None, 0).await;
+            assert_eq!(node.role, expected);
+            assert_eq!(role_name(&proxy).await, expected);
+            assert_eq!(
+                proxy_matches(&proxy, field, &CALLED.to_ascii_lowercase()).await,
+                expected == CALLED
+            );
+        }
     }
 
     #[tokio::test]

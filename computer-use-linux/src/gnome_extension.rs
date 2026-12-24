@@ -798,7 +798,10 @@ mod tests {
         let rendered = render_extension_asset(EXTENSION_JS);
 
         assert!(rendered.contains("GLib.canonicalize_filename(path, null)"));
-        assert!(rendered.contains("GLib.path_get_dirname(canonicalPath) !== tmpDir"));
+        assert!(rendered.contains("const parent = GLib.path_get_dirname(canonicalPath)"));
+        assert!(rendered.contains("parent !== tmpDir"));
+        assert!(rendered.contains("base === GLib.get_user_runtime_dir() || base === tmpDir"));
+        assert!(rendered.contains("file.create(Gio.FileCreateFlags.PRIVATE"));
         assert!(rendered.contains("basename.startsWith('computer-use-linux-gnome-extension-')"));
     }
 }

@@ -1,10 +1,10 @@
 use crate::atspi_tree::{
     accessibility_chrome_context, focused_element_summary_in_app, list_accessible_apps,
-    object_ref_application_pid, object_ref_owner_pid,
-    perform_action as invoke_accessibility_action, perform_named_action, probe_focused_element,
-    set_element_value, snapshot_accessibility_tree, AccessibilityAction, AccessibilityNode,
-    AccessibleAppSummary, Bounds, EditableTextSetOutcome, FocusProbe, FocusedElementSummary,
-    FocusedTextInsert, ValueSetInvocation,
+    object_ref_application_pid, object_ref_owner_pid, object_ref_scrolled_view_extents,
+    object_ref_window_extents, perform_action as invoke_accessibility_action, perform_named_action,
+    probe_focused_element, set_element_value, snapshot_accessibility_tree, AccessibilityAction,
+    AccessibilityNode, AccessibleAppSummary, Bounds, EditableTextSetOutcome, FocusProbe,
+    FocusedElementSummary, FocusedTextInsert, ValueSetInvocation,
 };
 use crate::diagnostics::{
     doctor_report, setup_accessibility_report, DoctorReport, ReadinessReport, SetupReport,
@@ -29,6 +29,7 @@ use crate::windowing::backends::kwin::{
     KwinElementClickPoint, KwinElementClickTarget, KwinElementFrame,
 };
 use crate::windowing::registry;
+use crate::windowing::target::check_focus_kept;
 use crate::windows::{
     focus_window_target, focused_window, focused_window_with_backend, list_windows,
     resolve_window_target, window_permission_hint, WindowFocusResult, WindowInfo, WindowTarget,
@@ -1294,6 +1295,11 @@ impl ComputerUseLinux {
             diagnostics.readiness.record_screenshot_skipped();
         }
         diagnostics.readiness.last_screenshot_capture = crate::screenshot::last_capture_attempt();
+        // The interactive view leaves out containers, so read the whole tree.
+        let typing = crate::typing_target::typing_fields(
+            search_tree.as_deref().unwrap_or(&accessibility_tree),
+            accessibility_tree_truncated,
+        );
         let snapshot_id = if accessibility_error.is_none() {
             // Record a pid only when the tree's roots were matched by it. An
             // explicit app-name filter can match another process when this pid
@@ -1416,6 +1422,7 @@ impl ComputerUseLinux {
             }),
             screenshot_error,
             snapshot_id,
+            typing,
             accessibility_tree: TreeNodes::new(Vec::new(), detail),
             accessibility_tree_raw_count,
             accessibility_tree_spill: None,
@@ -2093,7 +2100,7 @@ impl ComputerUseLinux {
     #[tool(
         name = "click",
         output_schema = rmcp::handler::server::tool::schema_for_output::<ActionToolOutput>(),
-        description = "Click an element by index, semantic selector, or desktop coordinate pixels from screenshot metadata. A plain left click on an element whose first AT-SPI action is click, press, or toggle invokes that action, avoiding toolkit coordinate scaling. Entry activate and slider jump actions are not substituted for pointer clicks. Explicit coordinates, right clicks, and multi-clicks retain pointer semantics. Explicit x/y default to raw screenshot capture pixels; coordinate_space=\"atspi\" with element_index or a semantic selector maps a global AT-SPI screen point through the element's KWin window and output geometry on KDE Wayland. A window target is raised and focused first (on GNOME Wayland, raising needs the Shell extension); nothing is sent when focus cannot be verified. With delivery=\"background\", the point goes to the target window, in screenshot capture pixels or window-relative with relative=true, through a pointer of the server's own where the desktop has one, and the user's pointer stays where it is. Pass screenshot_after (true, \"screen\", or \"window\") or include_tree=true to return post-action observation in the same result.",
+        description = "Click an element by index, semantic selector, or desktop coordinate pixels from screenshot metadata. A plain left click on an element whose first AT-SPI action is click, press, or toggle invokes that action, avoiding toolkit coordinate scaling (on GNOME Wayland, list, tree and table items with toggle require a verified pointer location). Entry activate and slider jump actions are not substituted for pointer clicks. Explicit coordinates, right clicks, and multi-clicks retain pointer semantics. Explicit x/y default to raw screenshot capture pixels; coordinate_space=\"atspi\" with element_index or a semantic selector maps a global AT-SPI screen point through the element's KWin window and output geometry on KDE Wayland. A window target is raised and focused first (on GNOME Wayland, raising needs the Shell extension); nothing is sent when focus cannot be verified. With delivery=\"background\", the point goes to the target window, in screenshot capture pixels or window-relative with relative=true, through a pointer of the server's own where the desktop has one, and the user's pointer stays where it is. Pass screenshot_after (true, \"screen\", or \"window\") or include_tree=true to return post-action observation in the same result.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -2415,6 +2422,7 @@ impl ComputerUseLinux {
         };
         let element_click = element_bounds.is_some();
         let global_point = matches!(&target, ClickTarget::ElementPoint { .. });
+        let mut element_mapped = false;
         let (x, y, kwin_click) = match target {
             ClickTarget::Coordinates(x, y) => (x, y, None),
             ClickTarget::ElementBounds { node, center }
@@ -2441,6 +2449,20 @@ impl ComputerUseLinux {
                             return self.kwin_element_click_failure(node.index, &message, received);
                         }
                     }
+                } else if !global_point && self.should_map_gnome_element(input_focus.as_ref()) {
+                    match self.map_gnome_element(&node, input_focus.as_ref()).await {
+                        Ok(None) => (center.0, center.1, None),
+                        Ok(Some(mapped)) => {
+                            portal_target_point = mapped.portal;
+                            element_mapped = true;
+                            (mapped.capture.0, mapped.capture.1, None)
+                        }
+                        Err(message) => {
+                            return Json(gnome_element_not_mapped(
+                                "click", node.index, &message, received,
+                            ));
+                        }
+                    }
                 } else if global_point {
                     return self.kwin_element_click_failure(
                         node.index,
@@ -2453,8 +2475,9 @@ impl ComputerUseLinux {
             }
             ClickTarget::PrimaryAction { .. } => unreachable!(),
         };
-        // An element centre that KWin did not map is in AT-SPI space, not capture pixels.
-        let click_point_source = if element_click && kwin_click.is_none() {
+        let element_mapped = element_mapped || kwin_click.is_some();
+        // An element centre that was not mapped is in AT-SPI space, not capture pixels.
+        let click_point_source = if element_click && !element_mapped {
             PortalPointSource::Element
         } else {
             PortalPointSource::Capture
@@ -2469,11 +2492,12 @@ impl ComputerUseLinux {
             .try_pixelflux_click(
                 x,
                 y,
-                // KWin already mapped the element into capture pixels.
-                element_click && kwin_click.is_none(),
+                // A mapped element is already in capture pixels.
+                element_click && !element_mapped,
                 element_bounds.as_ref(),
                 params.button.as_deref(),
                 params.click_count.unwrap_or(1),
+                input_focus.as_ref(),
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -2490,6 +2514,9 @@ impl ComputerUseLinux {
                 params.click_count.unwrap_or(1).clamp(1, 10),
                 params.button.as_deref(),
             ) {
+                if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                    return Json(action_result("click", Err(message), received));
+                }
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                     run_xdotool_pointer_or_fallback(Path::new("xdotool"), &xdotool_args, || async {
                         Err("Native X11 pointer input requires xdotool; no system-wide input fallback was used.".to_string())
@@ -2554,6 +2581,9 @@ impl ComputerUseLinux {
                 }
             };
             if abs_pointer_ready {
+                if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                    return Json(action_result("click", Err(message), received));
+                }
                 let pointer = Arc::clone(&self.abs_pointer);
                 let count = params.click_count.unwrap_or(1).clamp(1, 10);
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
@@ -2598,6 +2628,9 @@ impl ComputerUseLinux {
                     portal_off_screen_note.clone(),
                 ));
             };
+            if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                return Json(action_result("click", Err(message), received));
+            }
             match portal_click(
                 &session,
                 portal_x,
@@ -2636,9 +2669,12 @@ impl ComputerUseLinux {
             match self.ensure_portal_pointer_session().await {
                 Ok(Some(session)) => {
                     if let Some(target) = window_target.as_ref() {
-                        if let Err(message) = self.focus_target_for_input(target).await {
-                            return Json(action_result("click", Err(message), received));
-                        }
+                        input_focus = match self.focus_target_for_input(target).await {
+                            Ok(focus) => focus,
+                            Err(message) => {
+                                return Json(action_result("click", Err(message), received));
+                            }
+                        };
                     }
                     let portal_off_screen_note = self
                         .portal_off_screen_note(kwin_click.is_none().then_some((x, y)))
@@ -2658,6 +2694,9 @@ impl ComputerUseLinux {
                             portal_off_screen_note.clone(),
                         ));
                     };
+                    if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                        return Json(action_result("click", Err(message), received));
+                    }
                     match portal_click(
                         &session,
                         portal_x,
@@ -2701,6 +2740,9 @@ impl ComputerUseLinux {
         }
         if self.is_wayland_session() {
             return Json(unsafe_pointer_fallback("click", received));
+        }
+        if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+            return Json(action_result("click", Err(message), received));
         }
         let commands = vec![
             absolute_mousemove_args(x, y),
@@ -3044,6 +3086,7 @@ impl ComputerUseLinux {
         let mut owner_target = ElementOwnerTarget::pid(params.pid);
         // Raise/focus the target window first (parity with click) so wheel
         // events land on the intended app.
+        let mut input_focus = None;
         let mut window_target = params.window_target();
         if params.relative == Some(true) && window_target.is_none() {
             return Json(ActionOutput {
@@ -3155,6 +3198,7 @@ impl ComputerUseLinux {
             if let Some(focus) = focus.as_ref() {
                 window_target = Some(portal_focus_target(target, &focus.requested_window));
             }
+            input_focus = focus;
         }
         if scroll_resolves_cached_element(&params) {
             if let Err(message) = self
@@ -3175,7 +3219,7 @@ impl ComputerUseLinux {
                 });
             }
         }
-        let target_point =
+        let mut target_point =
             match self.resolve_optional_target_point(params.x, params.y, params.element_index) {
                 Ok(point) => point,
                 Err(message) => {
@@ -3188,6 +3232,30 @@ impl ComputerUseLinux {
                     });
                 }
             };
+        let mut element_mapped = false;
+        if let Some(index) = params
+            .element_index
+            .filter(|_| scroll_resolves_cached_element(&params))
+        {
+            if let Some(node) = self
+                .cached_node(index)
+                .filter(|_| self.should_map_gnome_element(input_focus.as_ref()))
+            {
+                match self.map_gnome_element(&node, input_focus.as_ref()).await {
+                    Ok(None) => {}
+                    Ok(Some(mapped)) => {
+                        target_point = Some(mapped.capture);
+                        portal_target_point = mapped.portal;
+                        element_mapped = true;
+                    }
+                    Err(message) => {
+                        return Json(gnome_element_not_mapped(
+                            "scroll", index, &message, received,
+                        ));
+                    }
+                }
+            }
+        }
         let direction = match params.direction.to_ascii_lowercase().as_str() {
             "up" => ScrollDirection::Up,
             "down" => ScrollDirection::Down,
@@ -3213,15 +3281,19 @@ impl ComputerUseLinux {
             None => self.indicator.action("scroll").await,
         }
         let (dx, dy) = wheel_deltas(direction, units);
-        let scroll_point_source =
-            if params.x.zip(params.y).is_none() && params.element_index.is_some() {
-                PortalPointSource::Element
-            } else {
-                PortalPointSource::Capture
-            };
+        let scroll_point_source = if params.x.zip(params.y).is_none()
+            && params.element_index.is_some()
+            && !element_mapped
+        {
+            PortalPointSource::Element
+        } else {
+            PortalPointSource::Capture
+        };
         // Element centres are AT-SPI logical points; pixelflux wants capture pixels.
         let pixelflux_point = match (params.x.zip(params.y), params.element_index) {
-            (None, Some(index)) if crate::pixelflux::PixelfluxConfig::from_env().is_some() => {
+            (None, Some(index))
+                if !element_mapped && crate::pixelflux::PixelfluxConfig::from_env().is_some() =>
+            {
                 let bounds = self.cached_node_bounds(index);
                 match self.pixelflux_element_point(bounds.as_ref()).await {
                     Some(point) => Some(point),
@@ -3246,6 +3318,7 @@ impl ComputerUseLinux {
                     direction,
                     amount: u32::try_from(units.max(1)).unwrap_or(1),
                 },
+                input_focus.as_ref(),
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -3260,6 +3333,9 @@ impl ComputerUseLinux {
             let repeat = u32::try_from(units.max(1)).unwrap_or(1);
             let xdotool_args = xdotool_pointer_scroll_args(target_point, repeat, direction);
             let command_timeout = xdotool_scroll_timeout(repeat, XDOTOOL_SCROLL_CLICK_DELAY_MS);
+            if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                return Json(action_result("scroll", Err(message), received));
+            }
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 run_xdotool_pointer_or_fallback_with_timeout(
                     Path::new("xdotool"),
@@ -3311,6 +3387,9 @@ impl ComputerUseLinux {
                 false
             };
             if abs_pointer_ready {
+                if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                    return Json(action_result("scroll", Err(message), received));
+                }
                 let pointer = Arc::clone(&self.abs_pointer);
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                     // Move and wheel must come from the same device: a wheel
@@ -3355,6 +3434,9 @@ impl ComputerUseLinux {
                     portal_off_screen_note.clone(),
                 ));
             };
+            if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                return Json(action_result("scroll", Err(message), received));
+            }
             let session_for_input = session.clone();
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 portal_scroll(&session_for_input, portal_target_point, direction, units)
@@ -3392,9 +3474,12 @@ impl ComputerUseLinux {
             match self.ensure_portal_pointer_session().await {
                 Ok(Some(session)) => {
                     if let Some(target) = window_target.as_ref() {
-                        if let Err(message) = self.focus_target_for_input(target).await {
-                            return Json(action_result("scroll", Err(message), received));
-                        }
+                        input_focus = match self.focus_target_for_input(target).await {
+                            Ok(focus) => focus,
+                            Err(message) => {
+                                return Json(action_result("scroll", Err(message), received));
+                            }
+                        };
                     }
                     let portal_off_screen_note = self.portal_off_screen_note(target_point).await;
                     let mapped_target = self.portal_scroll_target(
@@ -3412,6 +3497,9 @@ impl ComputerUseLinux {
                             portal_off_screen_note.clone(),
                         ));
                     };
+                    if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+                        return Json(action_result("scroll", Err(message), received));
+                    }
                     let session_for_input = session.clone();
                     let (input_guard, result) =
                         run_cancellation_safe_input(input_guard, async move {
@@ -3474,6 +3562,9 @@ impl ComputerUseLinux {
         // enter, and the one wheel event only re-baselines them (delta 0).
         // The call reported success while the window did not move (#184).
         // XTEST wheel buttons have no valuators, so GTK takes the button path.
+        if let Err(message) = recheck_focus(input_focus.as_ref()).await {
+            return Json(action_result("scroll", Err(message), received));
+        }
         let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
             run_ydotool_sequence(&sequence).await
         })
@@ -3597,6 +3688,7 @@ impl ComputerUseLinux {
                     from: (params.start_x, params.start_y),
                     to: (params.end_x, params.end_y),
                 },
+                None,
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -3923,6 +4015,9 @@ impl ComputerUseLinux {
                 received,
             });
         };
+        if let Err(message) = recheck_focus(focus.as_ref()).await {
+            return Json(action_result("press_key", Err(message), received));
+        }
         let (input_guard, result) =
             run_cancellation_safe_input(input_guard, async move { run_wtype_key(&args).await })
                 .await;
@@ -4006,6 +4101,7 @@ impl ComputerUseLinux {
                 .pixelflux_send(
                     "press_key",
                     crate::pixelflux::PixelfluxAction::Key { chord },
+                    focus.as_ref(),
                     received.clone(),
                     Arc::clone(&input_guard),
                 )
@@ -4038,9 +4134,13 @@ impl ComputerUseLinux {
                     ))
                 }
             };
+            let session_was_open = self.cached_portal_keyboard_session().is_some();
             match self.ensure_portal_keyboard_session().await {
                 Ok(Some(session)) => {
-                    let focus = match self.focus_target_for_input(&portal_target).await {
+                    let focus = match self
+                        .focus_for_portal_keyboard(&portal_target, focus, session_was_open)
+                        .await
+                    {
                         Ok(focus) => focus,
                         Err(message) => {
                             return Json(action_result("press_key", Err(message), received))
@@ -4144,6 +4244,9 @@ impl ComputerUseLinux {
                 let xdotool_args = vec!["key".to_string(), "--clearmodifiers".to_string(), spec];
                 let ydotool_args =
                     ydotool_key_args(key_events.clone(), !chord_modifiers.is_empty());
+                if let Err(message) = recheck_focus(focus.as_ref()).await {
+                    return Json(action_result("press_key", Err(message), received));
+                }
                 let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                     run_xdotool_or_fallback(Path::new("xdotool"), &xdotool_args, || {
                         run_ydotool(&ydotool_args)
@@ -4172,6 +4275,9 @@ impl ComputerUseLinux {
             }
         }
         let args = ydotool_key_args(key_events, !chord_modifiers.is_empty());
+        if let Err(message) = recheck_focus(focus.as_ref()).await {
+            return Json(action_result("press_key", Err(message), received));
+        }
         let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
             run_ydotool(&args).await.map(|output| vec![output])
         })
@@ -4473,6 +4579,7 @@ impl ComputerUseLinux {
                 crate::pixelflux::PixelfluxAction::Type {
                     text: params.text.clone(),
                 },
+                focus.as_ref(),
                 received.clone(),
                 Arc::clone(&input_guard),
             )
@@ -4498,9 +4605,13 @@ impl ComputerUseLinux {
                     ))
                 }
             };
+            let session_was_open = self.cached_portal_keyboard_session().is_some();
             match self.ensure_portal_keyboard_session().await {
                 Ok(Some(session)) => {
-                    let kde_focus = match self.focus_target_for_input(&portal_target).await {
+                    let kde_focus = match self
+                        .focus_for_portal_keyboard(&portal_target, focus.clone(), session_was_open)
+                        .await
+                    {
                         Ok(focus) => focus,
                         Err(message) => {
                             return Json(action_result("type_text", Err(message), received))
@@ -4511,6 +4622,7 @@ impl ComputerUseLinux {
                     let clipboard_guard = Arc::clone(&self.kde_clipboard_lock).lock_owned().await;
                     let session_for_input = session.clone();
                     let text = params.text.clone();
+                    let paste_focus = kde_focus.clone();
                     let portal_operation_guard = input_guard.clone();
                     // The paste puts the user's clipboard back after the
                     // shortcut. Run it to the end even if this call is
@@ -4521,6 +4633,7 @@ impl ComputerUseLinux {
                                 &session_for_input,
                                 &text,
                                 paste_shortcut,
+                                paste_focus.as_ref(),
                                 portal_operation_guard,
                             )
                             .await
@@ -4625,6 +4738,7 @@ impl ComputerUseLinux {
                         return Err(message);
                     }
                 }
+                let session_was_open = self.cached_portal_keyboard_session().is_some();
                 let session = self
                     .ensure_portal_keyboard_session()
                     .await
@@ -4632,13 +4746,21 @@ impl ComputerUseLinux {
                     .ok_or_else(|| {
                         "Portal keyboard input is unavailable; no text was sent.".to_string()
                     })?;
-                focus = self.focus_target_for_input(&portal_target).await?;
-                type_text_with_keysyms(&session, &keysyms, input_guard.clone())
-                    .await
-                    .map_err(|error| {
-                        self.clear_portal_keyboard_session(&session);
-                        format!("{error:#}")
-                    })
+                focus = self
+                    .focus_for_portal_keyboard(&portal_target, focus.clone(), session_was_open)
+                    .await?;
+                type_text_with_keysyms(
+                    &session,
+                    &keysyms,
+                    FOCUS_CHECK_CHARS,
+                    |sent| recheck_focus_while_typing(focus.as_ref(), sent, keysyms.len()),
+                    input_guard.clone(),
+                )
+                .await
+                .map_err(|error| {
+                    self.clear_portal_keyboard_session(&session);
+                    format!("{error:#}")
+                })?
             }
             .await;
             if let Some((portal_target, missing, refusal)) = layout_refusal {
@@ -4676,15 +4798,15 @@ impl ComputerUseLinux {
         // digits (`_` → `%`, `1` → `+`) even on a plain US layout (issue #58).
         if self.should_prefer_xdotool_keyboard() {
             let delay_ms = xdotool_type_delay_ms();
-            let args = xdotool_type_args_with_delay(&params.text, delay_ms);
-            let command_timeout = xdotool_type_timeout(&params.text, delay_ms);
             let text = params.text.clone();
+            let typing_focus = focus.clone();
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 run_xdotool_type_with_input_check(
                     Path::new("xdotool"),
-                    &args,
-                    command_timeout,
-                    || run_ydotool_type_text(&text),
+                    &text,
+                    delay_ms,
+                    typing_focus.as_ref(),
+                    || run_ydotool_type_text(&text, typing_focus.as_ref()),
                 )
                 .await
             })
@@ -4716,10 +4838,14 @@ impl ComputerUseLinux {
             return Json(output);
         }
         if let Some(mode) = wtype_mode {
+            if let Err(message) = recheck_focus(focus.as_ref()).await {
+                return Json(action_result("type_text", Err(message), received));
+            }
             let text = params.text.clone();
+            let typing_focus = focus.clone();
             let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
                 run_wtype_type_text_or_fallback(Path::new("wtype"), &text, mode, secret, || {
-                    run_ydotool_type_text(&text)
+                    run_ydotool_type_text(&text, typing_focus.as_ref())
                 })
                 .await
             })
@@ -4748,8 +4874,9 @@ impl ComputerUseLinux {
             return Json(output);
         }
         let text = params.text.clone();
+        let typing_focus = focus.clone();
         let (input_guard, result) = run_cancellation_safe_input(input_guard, async move {
-            run_ydotool_type_text(&text)
+            run_ydotool_type_text(&text, typing_focus.as_ref())
                 .await
                 .map(|output| vec![output])
         })
@@ -6433,6 +6560,10 @@ struct GetAppStateOutput {
     /// replaced is refused. Absent when the tree read failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshot_id: Option<String>,
+    /// Which field typed text belongs in: on a web page its own field, not the
+    /// address bar a new page leaves focused. Absent when no field takes text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    typing: Option<crate::typing_target::TypingFields>,
     /// Compacted tree, or its leading nodes when the whole tree is in
     /// `accessibility_tree_spill`. Nodes use the compact encoding (empty and
     /// default fields left out, actions by name) unless verbose=true.
@@ -7727,6 +7858,23 @@ impl ComputerUseLinux {
             );
         }
         Ok(target)
+    }
+
+    /// The focus portal keyboard input goes to. A session opened by this call
+    /// may have shown a consent dialog, so the target is focused again. With a
+    /// session that was already open nothing of ours took the focus, and a
+    /// target that lost it is refused instead of raised.
+    async fn focus_for_portal_keyboard(
+        &self,
+        target: &WindowTarget,
+        focus: Option<WindowFocusResult>,
+        session_was_open: bool,
+    ) -> std::result::Result<Option<WindowFocusResult>, String> {
+        if session_was_open && focus.is_some() {
+            recheck_focus(focus.as_ref()).await?;
+            return Ok(focus);
+        }
+        self.focus_target_for_input(target).await
     }
 
     async fn ensure_portal_keyboard_session(&self) -> Result<Option<PortalKeyboardSession>> {
@@ -9063,6 +9211,7 @@ impl ComputerUseLinux {
         element_bounds: Option<&crate::atspi_tree::Bounds>,
         button: Option<&str>,
         count: u32,
+        focus: Option<&WindowFocusResult>,
         received: Option<serde_json::Value>,
         input_guard: Arc<tokio::sync::OwnedMutexGuard<()>>,
     ) -> Option<ActionOutput> {
@@ -9089,6 +9238,7 @@ impl ComputerUseLinux {
                 button,
                 count: count.clamp(1, 3) as u8,
             },
+            focus,
             received,
             input_guard,
         )
@@ -9119,6 +9269,7 @@ impl ComputerUseLinux {
         &self,
         action: &str,
         request: crate::pixelflux::PixelfluxAction,
+        focus: Option<&WindowFocusResult>,
         received: Option<serde_json::Value>,
         input_guard: G,
     ) -> Option<ActionOutput> {
@@ -9128,6 +9279,9 @@ impl ComputerUseLinux {
                 return None;
             }
             return Some(pixelflux_action_output(action, Err(error), received));
+        }
+        if let Err(message) = recheck_focus(focus).await {
+            return Some(action_result(action, Err(message), received));
         }
         let (_retained, dispatched) = run_cancellation_safe_input(input_guard, async move {
             Ok::<_, String>(crate::pixelflux::send(&config, &request).await.map(|_| ()))
@@ -10136,6 +10290,120 @@ impl ComputerUseLinux {
         )
     }
 
+    fn cached_node(&self, element_index: u32) -> Option<AccessibilityNode> {
+        let cached = self.last_snapshot.lock().ok()?;
+        cached
+            .nodes
+            .iter()
+            .find(|node| node.index == element_index)
+            .cloned()
+    }
+
+    /// Whether an element's extents have to be mapped from its window to the
+    /// desktop through the GNOME Shell extension.
+    fn should_map_gnome_element(&self, focus: Option<&WindowFocusResult>) -> bool {
+        let cached_backend = self
+            .last_snapshot
+            .lock()
+            .ok()
+            .and_then(|snapshot| snapshot.window_backend.clone());
+        gnome_element_mapping_required(
+            self.is_wayland_session(),
+            self.is_gnome_wayland_session(),
+            cached_backend.as_deref(),
+            focus.map(|focus| focus.requested_window.backend.as_str()),
+        )
+    }
+
+    /// Where an element is on a GNOME Wayland desktop. Wayland applications
+    /// only know positions inside their own window, so the window's place
+    /// comes from GNOME Shell. None for an X11 application, whose AT-SPI
+    /// screen coordinates hold.
+    async fn map_gnome_element(
+        &self,
+        node: &AccessibilityNode,
+        focus: Option<&WindowFocusResult>,
+    ) -> std::result::Result<Option<MappedElementPoint>, String> {
+        use crate::windowing::backends::gnome;
+
+        let (frame_node, snapshot_window) = {
+            let cached = self
+                .last_snapshot
+                .lock()
+                .map_err(|_| "cached accessibility snapshot is unavailable".to_string())?;
+            (
+                depth_one_ancestor(&cached.nodes, node)?.clone(),
+                cached.window_id,
+            )
+        };
+        let windows = match gnome::extension_window_geometry().await {
+            Ok(Some(windows)) => windows,
+            Ok(None) => return Err("the GNOME Shell extension is not running".to_string()),
+            Err(error) => return Err(format!("could not read the GNOME Shell windows: {error:#}")),
+        };
+        let mut element_frame = gnome::ElementFrame {
+            size: (0, 0),
+            title: frame_node.name.clone(),
+            pid: object_ref_application_pid(&node.object_ref)
+                .await
+                .map_err(|error| format!("could not read the element's application: {error:#}"))?,
+            snapshot_window,
+        };
+        if gnome::is_x11_application(&windows, &element_frame) {
+            return Ok(None);
+        }
+        let live_title = crate::atspi_tree::current_frame_title(&frame_node.object_ref)
+            .await
+            .map_err(|err| format!("cannot verify window title: {err:#}"))?;
+        if live_title != element_frame.title {
+            return Err("the window title changed; refresh get_app_state".into());
+        }
+        let frame = object_ref_window_extents(&frame_node.object_ref)
+            .await
+            .map_err(|error| format!("could not read the window's AT-SPI extents: {error:#}"))?;
+        element_frame.size = (frame.width, frame.height);
+        let placement =
+            gnome::place_frame(&windows, &element_frame).map_err(|error| format!("{error:#}"))?;
+        let gnome::FramePlacement::At { window_id, origin } = placement else {
+            return Ok(None);
+        };
+        if let Some(focused) = focus.map(|focus| focus.requested_window.window_id) {
+            if focused != window_id {
+                return Err(format!(
+                    "the element is in window_id {window_id}, not in the targeted window_id {focused}"
+                ));
+            }
+        }
+        let element = object_ref_window_extents(&node.object_ref)
+            .await
+            .map_err(|error| format!("could not read the element's AT-SPI extents: {error:#}"))?;
+        // Toolkits that do not show an element scrolled out of view say so.
+        let (_, states, _) = crate::atspi_tree::element_role_states_actions(&node.object_ref)
+            .await
+            .map_err(|error| format!("could not read the element's states: {error:#}"))?;
+        require_showing(&states)?;
+        let clips = object_ref_scrolled_view_extents(&node.object_ref)
+            .await
+            .map_err(|error| {
+                format!("could not read the extents of the element's scrolled views: {error:#}")
+            })?;
+        let clips = clips.ok_or_else(|| {
+            "the element is in a GTK 3 popover, which does not report where its content is in the window".to_string()
+        })?;
+        let point = point_in_frame_clipped(&frame, &element, &clips)?;
+        let (_, _, width, height) = self
+            .capture_space_rect()
+            .await
+            .ok_or("cannot determine capture dimensions")?;
+        let monitors = gnome::extension_monitor_layout()
+            .await
+            .map_err(|err| format!("cannot read monitor layout: {err:#}"))?
+            .into_iter()
+            .map(|m| (m.x, m.y, m.width, m.height))
+            .collect::<Vec<_>>();
+        map_visible_point(origin, point, &monitors, (width as u32, height as u32)).map(Some)
+    }
+
     async fn prepare_kwin_element_click(
         &self,
         node: &AccessibilityNode,
@@ -10284,9 +10552,9 @@ impl ComputerUseLinux {
         // (GTK3 X11 HiDPI, GTK4 zero-origin bounds). Ordinary activation does
         // not need a guessed scale when the target exposes its native action.
         if is_plain_left_click(params.button.as_deref(), params.click_count) {
-            if let Some(action) =
-                primary_action(&node.actions).filter(|action| click_equivalent_action(action))
-            {
+            if let Some(action) = primary_action(&node.actions).filter(|action| {
+                click_equivalent_action(&node, action, self.should_map_gnome_element(None))
+            }) {
                 return Ok(ClickTarget::PrimaryAction {
                     object_ref: node.object_ref.clone(),
                     action_name: Some(action.name.clone()),
@@ -10939,6 +11207,156 @@ impl PreparedKwinElementClick {
     }
 }
 
+fn map_visible_point(
+    origin: (i32, i32),
+    point: (i32, i32),
+    monitors: &[(i32, i32, i32, i32)],
+    size: (u32, u32),
+) -> std::result::Result<MappedElementPoint, String> {
+    let logical = (
+        origin.0.saturating_add(point.0),
+        origin.1.saturating_add(point.1),
+    );
+    let rectangles = monitor_rects_in_capture(monitors, size).ok_or("invalid monitor geometry")?;
+    if !monitors.iter().any(|&(x, y, w, h)| {
+        logical.0 >= x
+            && logical.0 < x.saturating_add(w)
+            && logical.1 >= y
+            && logical.1 < y.saturating_add(h)
+    }) {
+        return Err("element is outside the visible monitors".into());
+    }
+    let bounds = crate::windowing::WindowBounds {
+        x: Some(logical.0),
+        y: Some(logical.1),
+        width: 1,
+        height: 1,
+    };
+    let (x, y, _, _) = logical_window_crop_rect(&bounds, monitors, size.0, size.1)
+        .map_err(|err| err.to_string())?;
+    if x < 0
+        || y < 0
+        || x as u32 >= size.0
+        || y as u32 >= size.1
+        || !point_on_capture_monitor(&rectangles, x, y)
+    {
+        return Err("element is outside the captured monitors".into());
+    }
+    Ok(MappedElementPoint {
+        capture: (x, y),
+        portal: Some(logical),
+    })
+}
+
+fn gnome_element_mapping_required(
+    is_wayland: bool,
+    is_gnome_wayland: bool,
+    cached_backend: Option<&str>,
+    explicit_backend: Option<&str>,
+) -> bool {
+    // Without the extension nothing reports where windows are.
+    is_wayland
+        && explicit_backend
+            .or(cached_backend)
+            .map_or(is_gnome_wayland, |backend| {
+                matches!(
+                    backend,
+                    GNOME_SHELL_EXTENSION_BACKEND | GNOME_SHELL_INTROSPECT_BACKEND
+                )
+            })
+}
+
+/// An element's centre in screenshot pixels and in the portal's logical space.
+#[derive(Debug, Clone, Copy)]
+struct MappedElementPoint {
+    capture: (i32, i32),
+    portal: Option<(i32, i32)>,
+}
+
+fn gnome_element_not_mapped(
+    action: &str,
+    element_index: u32,
+    detail: &str,
+    received: Option<serde_json::Value>,
+) -> ActionOutput {
+    ActionOutput {
+        ok: false,
+        implemented: true,
+        action: action.to_string(),
+        message: format!(
+            "{action} was not sent: could not place element_index {element_index} on the GNOME desktop: {detail}. No pointer event was emitted. Call get_app_state with the window_id and retry with the refreshed element_index, or pass screenshot x/y coordinates."
+        ),
+        received,
+    }
+}
+
+/// The top-level window node an element is in.
+fn depth_one_ancestor<'a>(
+    nodes: &'a [AccessibilityNode],
+    node: &'a AccessibilityNode,
+) -> std::result::Result<&'a AccessibilityNode, String> {
+    let mut current = node;
+    // A parent comes before its children, so the index has to go down.
+    while current.depth > 1 {
+        current = current
+            .parent_index
+            .filter(|index| *index < current.index)
+            .and_then(|index| nodes.iter().find(|candidate| candidate.index == index))
+            .ok_or_else(|| "cached element has no top-level window ancestor".to_string())?;
+    }
+    if current.depth == 1 {
+        Ok(current)
+    } else {
+        Err("cached element is not inside a top-level window".to_string())
+    }
+}
+
+fn require_showing(states: &[String]) -> std::result::Result<(), String> {
+    if states.iter().any(|state| state == "showing") {
+        Ok(())
+    } else {
+        Err("the application does not show the element; scroll it into view first".to_string())
+    }
+}
+
+/// The centre of the part of an element that is inside its window, measured
+/// from the window's corner.
+#[cfg(test)]
+fn point_in_frame(
+    frame: &crate::atspi_tree::Bounds,
+    element: &crate::atspi_tree::Bounds,
+) -> std::result::Result<(i32, i32), String> {
+    point_in_frame_clipped(frame, element, &[])
+}
+
+/// The centre of the part of an element that is inside its window and the
+/// views that scroll it, measured from the window's corner. All extents are
+/// in AT-SPI window coordinates.
+fn point_in_frame_clipped(
+    frame: &crate::atspi_tree::Bounds,
+    element: &crate::atspi_tree::Bounds,
+    clips: &[crate::atspi_tree::Bounds],
+) -> std::result::Result<(i32, i32), String> {
+    let span = |position: i32, size: i32| (position, position.saturating_add(size));
+    let mut x = span(element.x, element.width);
+    let mut y = span(element.y, element.height);
+    for clip in clips.iter().chain(std::iter::once(frame)) {
+        let (cx, cy) = (span(clip.x, clip.width), span(clip.y, clip.height));
+        x = (x.0.max(cx.0), x.1.min(cx.1));
+        y = (y.0.max(cy.0), y.1.min(cy.1));
+    }
+    if x.0 >= x.1 || y.0 >= y.1 {
+        return Err(
+            "the element is outside its window or its scrolled view; scroll it into view first"
+                .to_string(),
+        );
+    }
+    Ok((
+        x.0 + (x.1 - x.0) / 2 - frame.x,
+        y.0 + (y.1 - y.0) / 2 - frame.y,
+    ))
+}
+
 fn kwin_element_adapter_required(
     is_wayland: bool,
     is_kde_wayland: bool,
@@ -11302,11 +11720,25 @@ fn is_plain_left_click(button: Option<&str>, click_count: Option<u32>) -> bool {
     matches!(button.to_ascii_lowercase().as_str(), "left" | "primary") && click_count == 1
 }
 
-fn click_equivalent_action(action: &AccessibilityAction) -> bool {
-    matches!(
-        action.name.to_ascii_lowercase().as_str(),
-        "click" | "press" | "toggle"
-    )
+fn click_equivalent_action(
+    node: &AccessibilityNode,
+    action: &AccessibilityAction,
+    gnome: bool,
+) -> bool {
+    match action.name.to_ascii_lowercase().as_str() {
+        "click" | "press" => true,
+        // On the items of a list, tree or table, Qt flips the selection and
+        // GTK 3 activates the row, also on checkable items: the application
+        // sees no click, and a check box is not checked.
+        "toggle" => {
+            !gnome
+                || !matches!(
+                    node.role.as_str(),
+                    "list item" | "tree item" | "table cell" | "cell"
+                )
+        }
+        _ => false,
+    }
 }
 
 fn requested_or_primary_action(action: Option<&str>) -> &str {
@@ -11756,6 +12188,11 @@ fn should_keep_accessibility_node(node: &AccessibilityNode) -> bool {
     // interactive_only runs on this tree, so keep what it keeps: controls
     // whatever their actions, and a live region whose text sits in its children.
     if is_control_role(&node.role) || (is_live_region_role(&node.role) && node.child_count > 0) {
+        return true;
+    }
+
+    // Marks where a page begins, also when it has no title: typing_target needs it.
+    if crate::typing_target::is_page(node) {
         return true;
     }
 
@@ -14697,6 +15134,87 @@ fn focus_satisfies_target(focus: &WindowFocusResult, target: &WindowTarget) -> b
     }
 }
 
+/// Ask again whether the target still has the focus, as the last step before
+/// input is sent: settling, consent dialogs and device setup come after the
+/// first check. Input without a window target has nothing to check.
+async fn recheck_focus(focus: Option<&WindowFocusResult>) -> std::result::Result<(), String> {
+    let Some(focus) = focus else {
+        return Ok(());
+    };
+    check_focus_kept(focus).await.map_err(|error| {
+        format!(
+            "Nothing was sent: the target window's focus did not hold until the input ({error:#})"
+        )
+    })
+}
+
+/// Characters typed between two focus checks. Long text takes seconds, so the
+/// target can lose the focus in the middle. At 12 ms a character this checks
+/// about every 0.4 s, and short text is sent after a single check.
+const FOCUS_CHECK_CHARS: usize = 32;
+
+/// `recheck_focus` for text of which `sent` characters are already typed.
+async fn recheck_focus_while_typing(
+    focus: Option<&WindowFocusResult>,
+    sent: usize,
+    total: usize,
+) -> std::result::Result<(), String> {
+    match focus {
+        Some(focus) if sent > 0 => check_focus_kept(focus).await.map_err(|error| {
+            format!("Typing stopped after {sent} of {total} characters and the rest was not sent: the target window's focus did not hold ({error:#})")
+        }),
+        focus => recheck_focus(focus).await,
+    }
+}
+
+/// Type `text` with one command per chunk, and stop between chunks when the
+/// target lost the focus. Text without a window target goes out in one piece.
+/// `type_chunk` returns None when its command could not start, and so does
+/// this function when that was the first one.
+async fn type_in_chunks<F, Fut>(
+    text: &str,
+    focus: Option<&WindowFocusResult>,
+    mut type_chunk: F,
+) -> std::result::Result<Option<Output>, String>
+where
+    F: FnMut(String) -> Fut,
+    Fut: Future<Output = std::result::Result<Option<Output>, String>>,
+{
+    let chars: Vec<char> = text.chars().collect();
+    let size = if focus.is_some() {
+        FOCUS_CHECK_CHARS
+    } else {
+        chars.len()
+    };
+    let mut sent = 0;
+    loop {
+        recheck_focus_while_typing(focus, sent, chars.len()).await?;
+        let end = chars.len().min(sent + size);
+        let typed = type_chunk(chars[sent..end].iter().collect()).await;
+        let output = match typed {
+            Ok(Some(output)) => output,
+            typed if sent == 0 => return typed,
+            Ok(None) => {
+                return Err(format!(
+                    "Typing stopped after {sent} of {} characters: the input command could not start again.",
+                    chars.len()
+                ))
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Typing failed after at least {sent} of {} characters; part of the next {} may have been typed too: {error}",
+                    chars.len(),
+                    end - sent
+                ))
+            }
+        };
+        sent = end;
+        if sent == chars.len() {
+            return Ok(Some(output));
+        }
+    }
+}
+
 async fn window_list_output() -> ListWindowsOutput {
     match list_windows().await {
         Ok(windows) => {
@@ -15099,8 +15617,19 @@ async fn run_ydotool(args: &[String]) -> std::result::Result<Output, String> {
     }
 }
 
-async fn run_ydotool_type_text(text: &str) -> std::result::Result<Output, String> {
+async fn run_ydotool_type_text(
+    text: &str,
+    focus: Option<&WindowFocusResult>,
+) -> std::result::Result<Output, String> {
     validate_ydotool_text(text)?;
+    type_in_chunks(text, focus, |chunk| async move {
+        run_ydotool_type_chunk(chunk).await.map(Some)
+    })
+    .await?
+    .ok_or_else(|| "ydotool did not start; no text was sent.".to_string())
+}
+
+async fn run_ydotool_type_chunk(text: String) -> std::result::Result<Output, String> {
     let support = ydotool::ensure_supported_async().await?;
     let socket = ydotool::socket_path_for_command()?;
     let mut command = TokioCommand::new(&support.executable);
@@ -15109,8 +15638,8 @@ async fn run_ydotool_type_text(text: &str) -> std::result::Result<Output, String
     let output = crate::command_runner::output_with_stdin(
         command,
         "run ydotool type",
-        ydotool_type_timeout(text),
-        text.as_bytes().to_vec(),
+        ydotool_type_timeout(&text),
+        text.into_bytes(),
     )
     .await
     .map_err(|error| format!("{error:#}"))?;
@@ -15185,10 +15714,10 @@ impl KdeClipboardPasteError {
         }
     }
 
-    /// The clipboard write failed, but it may have taken effect (a timed out
-    /// call can still land). No paste was sent, yet the outcome is unknown,
-    /// so the text is not retyped through another backend.
-    fn ambiguous_clipboard_set(message: String) -> Self {
+    /// No paste was sent, and the text must not be retyped through another
+    /// backend: the target lost the focus, or a clipboard write failed that
+    /// may still have taken effect (a timed out call can land later).
+    fn not_retyped(message: String) -> Self {
         Self {
             message,
             can_fallback_to_ydotool: false,
@@ -15219,13 +15748,14 @@ where
             "KDE clipboard replacement failed ambiguously; restoring the previous contents also failed, and text was not replayed through another backend: {set_error}; restore failed: {restore_error}"
         ),
     };
-    Err(KdeClipboardPasteError::ambiguous_clipboard_set(message))
+    Err(KdeClipboardPasteError::not_retyped(message))
 }
 
 async fn run_kde_clipboard_paste_text(
     session: &PortalKeyboardSession,
     text: &str,
     paste_shortcut: KdeClipboardPasteShortcut,
+    focus: Option<&WindowFocusResult>,
     operation_guard: InputOperationGuard,
 ) -> std::result::Result<String, KdeClipboardPasteError> {
     let previous = kde_clipboard_contents()
@@ -15235,6 +15765,16 @@ async fn run_kde_clipboard_paste_text(
         kde_set_clipboard_contents(&value).await
     })
     .await?;
+
+    if let Err(message) = recheck_focus(focus).await {
+        let message = match kde_set_clipboard_contents(&previous).await {
+            Ok(()) => message,
+            Err(error) => {
+                format!("{message}; previous KDE clipboard contents could not be restored: {error}")
+            }
+        };
+        return Err(KdeClipboardPasteError::not_retyped(message));
+    }
 
     let (modifiers, keycode) = kde_clipboard_paste_chord(paste_shortcut);
     let paste_result = press_keycode_chord(session, modifiers, keycode, operation_guard)
@@ -15511,8 +16051,9 @@ where
 
 async fn run_xdotool_type_with_input_check<F, Fut>(
     program: &Path,
-    args: &[String],
-    command_timeout: Duration,
+    text: &str,
+    delay_ms: u64,
+    focus: Option<&WindowFocusResult>,
     fallback: F,
 ) -> std::result::Result<(KeyboardCommandResult, Option<String>), String>
 where
@@ -15523,8 +16064,26 @@ where
         .await
         .map_err(|error| format!("{error}"))
         .and_then(|result| result.map_err(|error| format!("{error:#}")));
-    let result =
-        run_xdotool_or_fallback_with_timeout(program, args, command_timeout, fallback).await?;
+    // Fold CRLF before the text is split, so no chunk ends inside one.
+    let output = type_in_chunks(&fold_crlf(text), focus, |chunk| async move {
+        let args = xdotool_type_args_with_delay(&chunk, delay_ms);
+        match run_xdotool_with_timeout(program, &args, xdotool_type_timeout(&chunk, delay_ms)).await
+        {
+            XdotoolAttempt::Unavailable => Ok(None),
+            XdotoolAttempt::Finished(result) => result.map(Some),
+        }
+    })
+    .await?;
+    let result = match output {
+        Some(output) => KeyboardCommandResult {
+            output,
+            backend: KeyboardCommandBackend::Xdotool,
+        },
+        None => KeyboardCommandResult {
+            output: fallback().await?,
+            backend: KeyboardCommandBackend::Ydotool,
+        },
+    };
     if result.backend == KeyboardCommandBackend::Xdotool {
         let guard = match guard {
             Ok(guard) => guard,
@@ -16726,6 +17285,154 @@ printf '%s %s\n' "${0##*/}" "$*" >> "$CUL_POINTER_TEST_LOG"
         );
         assert!(!run.captured);
         assert!(run.commands.is_empty(), "{}", run.commands);
+    }
+
+    /// Run `tool` against window 1 of the wmctrl and xprop stubs. Window 1 has
+    /// the focus for the first `focus_holds` queries, then window 2, a dialog
+    /// of the same app, takes it.
+    fn run_focus_race(harness: &PointerChildHarness, tool: &str, focus_holds: u32) -> String {
+        let count = harness.dir.join("focus-queries");
+        let _ = std::fs::remove_file(&count);
+        for (program, script) in [
+            (
+                "wmctrl",
+                r#"#!/bin/sh
+[ "$1" = -l ] || exit 0
+echo '0x00000001  0 4242 0 0 500 400 race.Race host Target'
+echo '0x00000002  0 4242 0 0 500 400 race.Race host Changed on disk'
+"#,
+            ),
+            (
+                "xprop",
+                r#"#!/bin/sh
+queries=0
+[ -f "$CUL_FOCUS_QUERIES" ] && read -r queries < "$CUL_FOCUS_QUERIES"
+queries=$((queries + 1))
+echo "$queries" > "$CUL_FOCUS_QUERIES"
+if [ "$queries" -le "$CUL_FOCUS_HOLDS" ]; then echo '_NET_ACTIVE_WINDOW: window id # 0x1'
+else echo '_NET_ACTIVE_WINDOW: window id # 0x2'; fi
+"#,
+            ),
+        ] {
+            let path = harness.dir.join(program);
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let mode = format!("focus-{tool}-{focus_holds}");
+        harness
+            .run("server::tests::focus_race_child", &mode, |command| {
+                command
+                    .env("WAYLAND_DISPLAY", "")
+                    .env("XDG_SESSION_TYPE", "x11")
+                    .env("COMPUTER_USE_LINUX_INDICATOR", "0")
+                    .env("CUL_FOCUS_TOOL", tool)
+                    .env("CUL_FOCUS_QUERIES", &count)
+                    .env("CUL_FOCUS_HOLDS", focus_holds.to_string());
+            })
+            .commands
+    }
+
+    /// Two queries belong to the first focus check: the window list and the
+    /// check after activation. The next one comes right before the input.
+    const FIRST_FOCUS_CHECK: u32 = 2;
+
+    /// Focus that moves after the first check stops the input (#592).
+    #[test]
+    fn input_is_refused_when_the_target_loses_focus_before_it() {
+        let harness = PointerChildHarness::new("cul-focus-race");
+        for tool in ["click", "click-app", "scroll", "press_key", "type_text"] {
+            let commands = run_focus_race(&harness, tool, FIRST_FOCUS_CHECK);
+            assert!(commands.is_empty(), "{tool}: {commands}");
+            let commands = run_focus_race(&harness, tool, 99);
+            assert!(commands.contains("xdotool"), "{tool}: {commands}");
+        }
+    }
+
+    /// Long text stops at the chunk where the focus moved.
+    #[test]
+    fn typing_stops_when_the_target_loses_focus_in_the_middle() {
+        let harness = PointerChildHarness::new("cul-focus-typing");
+        let (first, rest) = FOCUS_RACE_TEXT.split_at(FOCUS_CHECK_CHARS);
+        let typed = run_focus_race(&harness, "type_text", FIRST_FOCUS_CHECK + 1);
+        assert_eq!(typed.lines().count(), 1, "{typed}");
+        assert!(typed.ends_with(&format!(" -- {first}\n")), "{typed}");
+
+        let typed = run_focus_race(&harness, "type_text", 99);
+        let pieces: String = typed
+            .lines()
+            .map(|line| line.split_once(" -- ").unwrap().1)
+            .collect();
+        assert_eq!(pieces, format!("{first}{rest}"));
+    }
+
+    const FOCUS_RACE_TEXT: &str =
+        "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+0123456789/+0123456789";
+
+    /// Dispatches one tool for `run_focus_race`.
+    #[tokio::test]
+    async fn focus_race_child() {
+        let Ok(tool) = std::env::var("CUL_FOCUS_TOOL") else {
+            return;
+        };
+        let holds: u32 = std::env::var("CUL_FOCUS_HOLDS").unwrap().parse().unwrap();
+        let backend = ComputerUseLinux::default();
+        let output = match tool.as_str() {
+            "click" | "click-app" => {
+                let mut value = serde_json::json!({"x": 10, "y": 10});
+                if tool == "click" {
+                    value["window_id"] = 1.into();
+                } else {
+                    // Both windows are of this app, but only one was checked.
+                    value["wm_class"] = "Race".into();
+                }
+                backend
+                    .dispatch_click(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+                     .0
+            }
+            "scroll" => {
+                let value = serde_json::json!({
+                    "x": 10, "y": 10, "direction": "down", "window_id": 1
+                });
+                backend
+                    .dispatch_scroll(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+                     .0
+            }
+            "press_key" => {
+                let value = serde_json::json!({"key": "Enter", "window_id": 1});
+                backend
+                    .dispatch_press_key(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+            }
+            _ => {
+                let value = serde_json::json!({"text": FOCUS_RACE_TEXT, "window_id": 1});
+                backend
+                    .dispatch_type_text(serde_json::from_value(value).unwrap())
+                    .await
+                    .0
+            }
+        };
+        assert_eq!(output.ok, holds == 99, "{}", output.message);
+        if holds == FIRST_FOCUS_CHECK {
+            assert!(
+                output.message.starts_with("Nothing was sent: ")
+                    && output
+                        .message
+                        .contains("\"Changed on disk\" has the focus now"),
+                "{}",
+                output.message
+            );
+        } else if !output.ok {
+            assert!(
+                output.message.starts_with("Typing stopped after 32 of 85"),
+                "{}",
+                output.message
+            );
+        }
     }
 
     /// An element call naming a replaced snapshot is refused before any
@@ -18018,6 +18725,7 @@ case "$*" in *"-- 5001 1301"*) echo "xdotool: test failure" >&2; exit 1 ;; esac
             screenshot: screenshot.map(ScreenshotSummary::from),
             screenshot_error: None,
             snapshot_id: None,
+            typing: None,
             accessibility_tree: TreeNodes::default(),
             accessibility_tree_spill: None,
             accessibility_tree_partial: false,
@@ -18841,7 +19549,7 @@ esac
         ] {
             // This exits before CLI probing, socket discovery or input, even
             // though a supported prefix appears before the invalid character.
-            let error = run_ydotool_type_text(text).await.unwrap_err();
+            let error = run_ydotool_type_text(text, None).await.unwrap_err();
             assert!(error.contains("no text was sent"), "{error}");
         }
     }
@@ -19688,6 +20396,27 @@ esac
     }
 
     #[test]
+    fn compaction_keeps_a_page_without_a_title() {
+        let page = AccessibilityNode {
+            index: 7,
+            parent_index: None,
+            depth: 9,
+            object_ref: ":1.1/7".to_string(),
+            role: "document web".to_string(),
+            name: None,
+            description: None,
+            child_count: 1,
+            bounds: None,
+            states: Vec::new(),
+            actions: Vec::new(),
+            value: None,
+            text: None,
+            supports_editable_text: false,
+        };
+        assert_eq!(compact_accessibility_tree(vec![page]).len(), 1);
+    }
+
+    #[test]
     fn compaction_drops_chromium_containers_with_only_generic_actions() {
         // Chromium lists doDefault and showContextMenu on every element.
         let mut panel = tree_node(2, Some(1), 2, "panel");
@@ -20113,6 +20842,7 @@ esac
             focused_window: Some(window),
             exact_window_focused: true,
             app_focused: true,
+            only_window_of_app: false,
             backend: KWIN_BACKEND.to_string(),
             note: "test".to_string(),
         };
@@ -20403,6 +21133,53 @@ esac
     }
 
     #[test]
+    fn item_view_toggle_selects_and_does_not_replace_the_pointer() {
+        for (role, states, pointer) in [
+            ("list item", vec![], true),
+            ("tree item", vec![], true),
+            ("table cell", vec![], true),
+            ("cell", vec![], true),
+            // Qt and GTK 3 check boxes in a list do not toggle either.
+            ("table cell", vec!["checkable".to_string()], true),
+            ("check box", vec![], false),
+            ("toggle button", vec![], false),
+        ] {
+            let mut node = node_with_actions(
+                7,
+                Some(Bounds {
+                    x: 10,
+                    y: 20,
+                    width: 20,
+                    height: 20,
+                }),
+                vec![AccessibilityAction {
+                    index: 0,
+                    name: "Toggle".into(),
+                    description: String::new(),
+                    keybinding: String::new(),
+                }],
+            );
+            node.role = role.to_string();
+            node.states = states;
+            assert_eq!(
+                !click_equivalent_action(&node, &node.actions[0], true),
+                pointer,
+                "{role}"
+            );
+            assert!(click_equivalent_action(&node, &node.actions[0], false));
+        }
+    }
+
+    #[test]
+    fn gnome_refuses_offscreen_and_monitor_gaps() {
+        let monitors = [(0, 0, 500, 700), (700, 0, 500, 700)];
+        let check = |x| map_visible_point((x, 0), (70, 20), &monitors, (2400, 1400));
+        assert!(check(-400).is_err());
+        assert!(check(500).is_err());
+        assert_eq!(check(700).unwrap().capture, (1540, 40));
+    }
+
+    #[test]
     fn element_click_does_not_replace_pointer_with_non_activation_action() {
         let backend = ComputerUseLinux::default();
         backend.cache_nodes(&[node_with_actions(
@@ -20528,6 +21305,7 @@ esac
             focused_window: Some(focused),
             exact_window_focused: false,
             app_focused: true,
+            only_window_of_app: false,
             backend: KWIN_BACKEND.to_string(),
             note: String::new(),
         };
@@ -20535,6 +21313,102 @@ esac
             .cached_kwin_element_target(&nodes[2], (32, 16), false, Some(&app_only_focus))
             .unwrap_err();
         assert!(error.contains("not app-only focus"), "{error}");
+    }
+
+    #[test]
+    fn gnome_elements_are_mapped_in_the_window_they_belong_to() {
+        let backend = ComputerUseLinux::default();
+        let nodes = kwin_cached_element_nodes();
+        assert_eq!(depth_one_ancestor(&nodes, &nodes[2]).unwrap().index, 1);
+        assert_eq!(depth_one_ancestor(&nodes, &nodes[1]).unwrap().index, 1);
+        assert!(depth_one_ancestor(&nodes, &nodes[0]).is_err());
+        let mut orphan = nodes[2].clone();
+        orphan.parent_index = None;
+        assert!(depth_one_ancestor(&nodes, &orphan).is_err());
+        orphan.parent_index = Some(orphan.index);
+        assert!(depth_one_ancestor(&nodes, &orphan).is_err());
+        assert!(backend.cached_node(2).is_none());
+        backend.cache_snapshot_with_window(&nodes, Some(4242), None, Some(&kwin_window(42)));
+        assert_eq!(backend.cached_node(2).unwrap().index, 2);
+    }
+
+    #[test]
+    fn gnome_elements_are_mapped_when_the_extension_lists_the_windows() {
+        let extension = Some(GNOME_SHELL_EXTENSION_BACKEND);
+        let introspect = Some(GNOME_SHELL_INTROSPECT_BACKEND);
+        let kwin = Some(KWIN_BACKEND);
+        assert!(gnome_element_mapping_required(true, true, extension, None));
+        assert!(gnome_element_mapping_required(true, true, None, extension));
+        // A tree read without a window target names no backend.
+        assert!(gnome_element_mapping_required(true, true, None, None));
+        assert!(!gnome_element_mapping_required(true, false, None, None));
+        assert!(!gnome_element_mapping_required(
+            false, false, extension, None
+        ));
+        assert!(!gnome_element_mapping_required(true, true, extension, kwin));
+        assert!(!gnome_element_mapping_required(true, false, kwin, None));
+        assert!(gnome_element_mapping_required(true, true, introspect, None));
+    }
+
+    #[test]
+    fn gnome_elements_the_application_does_not_show_are_refused() {
+        let states = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(require_showing(&states(&["visible", "showing"])).is_ok());
+        let error = require_showing(&states(&["visible", "focusable"])).unwrap_err();
+        assert!(error.contains("scroll it into view"), "{error}");
+    }
+
+    #[test]
+    fn gnome_element_point_has_to_be_inside_the_window() {
+        let rect = |x, y, width, height| Bounds {
+            x,
+            y,
+            width,
+            height,
+        };
+        let frame = rect(0, 0, 500, 700);
+        assert_eq!(
+            point_in_frame(&frame, &rect(0, 317, 500, 120)),
+            Ok((250, 377))
+        );
+        assert_eq!(
+            point_in_frame(&rect(10, 10, 500, 700), &rect(20, 30, 20, 20)),
+            Ok((20, 30))
+        );
+        // Larger than the window, or partly out of it: the visible part.
+        assert_eq!(
+            point_in_frame(&frame, &rect(0, 600, 500, 2000)),
+            Ok((250, 650))
+        );
+        assert_eq!(
+            point_in_frame(&frame, &rect(-100, 0, 120, 40)),
+            Ok((10, 20))
+        );
+        // A scrolled view hides what is out of it, inside the window too.
+        assert!(
+            point_in_frame_clipped(&frame, &rect(10, 400, 50, 30), &[rect(0, 100, 500, 0)])
+                .is_err()
+        );
+        let view = [rect(0, 100, 500, 200)];
+        assert_eq!(
+            point_in_frame_clipped(&frame, &rect(0, 250, 500, 100), &view),
+            Ok((250, 275))
+        );
+        let error = point_in_frame_clipped(&frame, &rect(0, 400, 500, 40), &view).unwrap_err();
+        assert!(error.contains("scroll it into view"), "{error}");
+        for outside in [
+            rect(0, 900, 500, 40),
+            rect(-80, 0, 40, 40),
+            rect(500, 0, 2, 2),
+        ] {
+            let error = point_in_frame(&frame, &outside).unwrap_err();
+            assert!(error.contains("outside its window"), "{error}");
+        }
     }
 
     #[test]
@@ -23274,6 +24148,10 @@ mod app_state_pid_scope_tests {
         #[zbus(property)]
         fn name(&self) -> &str {
             &self.name
+        }
+
+        fn get_role(&self) -> atspi::Role {
+            atspi::Role::Unknown
         }
 
         fn get_role_name(&self) -> &str {
@@ -26845,6 +27723,7 @@ echo "0x00000007 0 0 0 0 $size fixture.Fixture host Fixture"
                             focused_window: Some(window),
                             exact_window_focused: true,
                             app_focused: true,
+                            only_window_of_app: false,
                             backend: crate::windowing::NIRI_BACKEND.to_string(),
                             note: String::new(),
                         }),
@@ -27037,6 +27916,7 @@ echo "0x00000007 0 0 0 0 $size fixture.Fixture host Fixture"
                         focused_window: Some(window),
                         exact_window_focused: true,
                         app_focused: true,
+                        only_window_of_app: false,
                         backend: "test".to_string(),
                         note: String::new(),
                     }),
@@ -28674,7 +29554,7 @@ mod pixelflux_routing_tests {
                     .await,
             );
             assert!(super::ComputerUseLinux::default()
-                .try_pixelflux_click(10, 20, false, None, Some(button), count, None, guard)
+                .try_pixelflux_click(10, 20, false, None, Some(button), count, None, None, guard)
                 .await
                 .is_none());
         }
