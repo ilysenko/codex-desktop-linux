@@ -489,9 +489,11 @@ extension loaded its doctor reports the extension as not working; run
 update.
 
 Since the v0.7.73 sync, screenshots go to a private directory that only version
-5 of the extension accepts. An extension that is still loaded from before gets
-the file name it knows, in the temporary directory, so its silent capture keeps
-working until the next login.
+5 of the extension accepts. While an older extension is still loaded, captures
+fall back to the other routes, and `doctor` reports the extension's screenshot
+route as unavailable with the fix: run `setup_window_targeting`, then log out and
+back in. The older file name is not used again, because those versions leave
+the capture readable by other users until it is deleted.
 
 Since the v0.7.47 sync, setup writes the user copy of the extension to
 `$XDG_DATA_HOME/gnome-shell/extensions`, where GNOME Shell loads user
