@@ -20,16 +20,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::Value;
 use std::path::PathBuf;
 
-#[cfg(test)]
-pub(crate) mod test_support {
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    pub(crate) fn env_guard() -> MutexGuard<'static, ()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
-    }
-}
-
 pub use audio::{available_audio_recorders, AudioCaptureReport};
 pub use backends::{
     available_recorders, recording_backend_catalog, recording_backend_catalog_from_signals,
@@ -587,5 +577,15 @@ fn read_trace_json(trace_json: Option<String>, trace_file: Option<PathBuf>) -> R
         }
         (Some(_), Some(_)) => anyhow::bail!("pass either --trace-json or --trace-file, not both"),
         (None, None) => anyhow::bail!("pass --trace-json or --trace-file"),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    pub(crate) fn env_guard() -> MutexGuard<'static, ()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
     }
 }

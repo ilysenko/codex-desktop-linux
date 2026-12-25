@@ -1002,6 +1002,14 @@ fn windowing_report(platform: &PlatformReport) -> WindowingReport {
         crate::identity::DBUS_OBJECT_PATH,
         "CaptureScreenshot",
     );
+    let codex_gnome_shell_extension_screenshot = if codex_gnome_shell_extension_screenshot.ok
+        && codex_gnome_shell_extension.ok
+        && crate::windowing::backends::gnome::extension_refuses_captures()
+    {
+        Check::fail(crate::windowing::backends::gnome::OLD_EXTENSION)
+    } else {
+        codex_gnome_shell_extension_screenshot
+    };
     let cosmic_helper = backend_check(COSMIC_WAYLAND_BACKEND);
     let kwin = backend_check(KWIN_BACKEND);
     let hyprland = backend_check(HYPRLAND_BACKEND);
