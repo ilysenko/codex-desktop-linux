@@ -877,10 +877,20 @@ mod tests {
         )
         .await;
         assert!(timed_out.is_err(), "stalled pipe read should time out");
-        // Dropping the timed-out future must have closed the read end immediately.
-        let write_err = writer
-            .write(b"late bytes")
-            .expect_err("peer write must fail once timed-out read FD is closed");
+        // Dropping the timed-out future must have closed the read end. A child
+        // that another test forks at this moment holds a copy until it execs,
+        // so the write may still succeed for an instant.
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let write_err = loop {
+            match writer.write(b"late bytes") {
+                Err(error) => break error,
+                Ok(_) => assert!(
+                    std::time::Instant::now() < deadline,
+                    "peer write must fail once timed-out read FD is closed"
+                ),
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
         assert!(
             matches!(
                 write_err.kind(),
