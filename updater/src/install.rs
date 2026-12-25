@@ -57,6 +57,10 @@ const RPM_IDENTITY_QUERY: &str = "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}";
 
 impl PackageKind {
     pub fn detect() -> Self {
+        #[cfg(test)]
+        if test_program_path_override("dpkg-query").is_some() {
+            return Self::Deb;
+        }
         detect_package_kind(
             program_exists(PACMAN_CANDIDATES, "pacman"),
             program_exists(DPKG_CANDIDATES, "dpkg"),
@@ -205,6 +209,15 @@ pub(crate) fn installed_package_version_for_recovery(path: &Path) -> Option<Stri
     }
 }
 
+/// Confirm that the native package is committed, not just unpacked.
+pub(crate) fn configured_package_version() -> Option<String> {
+    match PackageKind::detect() {
+        PackageKind::Deb => installed_deb_version_if_configured(),
+        PackageKind::Rpm => verified_rpm_version(rpm_installed_package_identity().ok()?),
+        PackageKind::Pacman => verified_pacman_version(pacman_installed_package_identity().ok()?),
+    }
+}
+
 fn installed_deb_version_if_configured() -> Option<String> {
     let output = Command::new(program_path(DPKG_QUERY_CANDIDATES, "dpkg-query"))
         .args(["-W", "-f=${Status}\t${Version}", PACKAGE_NAME])
@@ -228,7 +241,14 @@ fn parse_configured_deb_version(stdout: &[u8]) -> Option<String> {
 fn installed_rpm_version_for_recovery(path: &Path) -> Option<String> {
     let candidate = rpm_package_identity(path).ok()?;
     let installed = rpm_installed_package_identity().ok()?;
-    if candidate != installed || installed.name != PACKAGE_NAME {
+    if candidate != installed {
+        return None;
+    }
+    verified_rpm_version(installed)
+}
+
+fn verified_rpm_version(installed: PackageIdentity) -> Option<String> {
+    if installed.name != PACKAGE_NAME {
         return None;
     }
 
@@ -293,7 +313,14 @@ fn parse_rpm_package_identity(stdout: &[u8]) -> Result<PackageIdentity> {
 fn installed_pacman_version_for_recovery(path: &Path) -> Option<String> {
     let candidate = pacman_package_identity(path).ok()?;
     let installed = pacman_installed_package_identity().ok()?;
-    if candidate != installed || installed.name != PACKAGE_NAME {
+    if candidate != installed {
+        return None;
+    }
+    verified_pacman_version(installed)
+}
+
+fn verified_pacman_version(installed: PackageIdentity) -> Option<String> {
+    if installed.name != PACKAGE_NAME {
         return None;
     }
 
@@ -1045,6 +1072,7 @@ fn test_program_path_override(fallback: &str) -> Option<PathBuf> {
     TEST_PROGRAM_PATH_OVERRIDES.with(|overrides| {
         let overrides = overrides.borrow();
         match fallback {
+            "dpkg-query" | "dpkg-deb" => overrides.dpkg_query.clone(),
             "rpm" => overrides.rpm.clone(),
             "pacman" => overrides.pacman.clone(),
             _ => None,
@@ -1055,6 +1083,7 @@ fn test_program_path_override(fallback: &str) -> Option<PathBuf> {
 #[cfg(test)]
 #[derive(Clone, Default)]
 struct TestProgramPathOverrides {
+    dpkg_query: Option<PathBuf>,
     rpm: Option<PathBuf>,
     pacman: Option<PathBuf>,
 }
@@ -1081,11 +1110,19 @@ impl Drop for TestProgramPathGuard {
 }
 
 #[cfg(test)]
+pub(crate) fn test_dpkg_query(path: &Path) -> TestProgramPathGuard {
+    let guard = test_program_path_overrides(None, None);
+    TEST_PROGRAM_PATH_OVERRIDES.with(|o| o.borrow_mut().dpkg_query = Some(path.to_owned()));
+    guard
+}
+
+#[cfg(test)]
 pub(crate) fn test_program_path_overrides(
     rpm: Option<&Path>,
     pacman: Option<&Path>,
 ) -> TestProgramPathGuard {
     let next = TestProgramPathOverrides {
+        dpkg_query: None,
         rpm: rpm.map(Path::to_path_buf),
         pacman: pacman.map(Path::to_path_buf),
     };
