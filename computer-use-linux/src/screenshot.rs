@@ -896,6 +896,12 @@ async fn capture_with_gnome_extension() -> Result<RawScreenshotCapture> {
              (an extension that predates this method needs setup_window_targeting, then a new login)",
         )?;
     if !ok {
+        if message.contains(gnome::CAPTURE_PATH_REFUSED) {
+            bail!(
+                "GNOME Shell extension screenshot failed: {}",
+                gnome::OLD_EXTENSION
+            );
+        }
         bail!("GNOME Shell extension screenshot failed: {message}");
     }
     let capture = read_png_as_capture(

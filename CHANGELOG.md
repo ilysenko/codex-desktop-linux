@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync Computer Use 0.7.76. `get_app_state` takes `visible_only` to read only
+  the controls and headings of a web page that are on screen and its text
+  fields, and `wake_page` to ask a Chromium or Electron window for its page.
+  `typing.target` is absent when a browser window shows no page, where it could
+  be the address bar. The GNOME extension answers a call also when its caller
+  check throws. The macro copied from cosmic-protocols carries its MIT notice.
+- Computer Use says when the loaded GNOME extension is from before version 5.
+  Since the 0.7.73 sync such an extension refuses the private directory that
+  captures go to, so screenshots fall back to the other routes, which can flash
+  and play the shutter sound. `doctor` no longer lists that route as available,
+  and both the check and the error name the fix: run `setup_window_targeting`,
+  then log out and back in.
+
 - Sync Computer Use 0.7.75. Input with a window target checks the focus again
   right before it is sent, so a dialog that opens in between is not clicked or
   typed into: `click`, `scroll`, `press_key` and `type_text` refuse and name

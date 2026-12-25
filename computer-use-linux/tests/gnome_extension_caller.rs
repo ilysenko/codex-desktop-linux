@@ -95,6 +95,40 @@ async fn wait_for_names(bus: &str) {
 }
 
 #[tokio::test]
+async fn a_failed_caller_check_is_answered() {
+    if IDENTITY_OVERRIDES.iter().any(Option::is_some) {
+        eprintln!("skipped: the fixture serves the default extension identity only");
+        return;
+    }
+    let (Some(gjs), Some(gdbus)) = (program("gjs"), program("gdbus")) else {
+        eprintln!("skipped: needs gjs and gdbus");
+        return;
+    };
+    let bus = test_sockets::PrivateBus::start("cul-check-bus");
+    let address = bus.address().to_string();
+    let mut fixture = tokio::process::Command::new(gjs)
+        .arg("-m")
+        .args([FIXTURE, EXTENSION_JS, "failing-check"])
+        .env("DBUS_SESSION_BUS_ADDRESS", &address)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    wait_for_names(&address).await;
+    let asked = Instant::now();
+    let output = gdbus_call(&gdbus, &address, "ListWindows", &[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success()
+            && stderr.contains("org.freedesktop.DBus.Error.Failed")
+            && stderr.contains("could not check the caller"),
+        "{stderr}"
+    );
+    assert!(asked.elapsed() < Duration::from_secs(10));
+    fixture.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn window_control_serves_only_codex_computer_use_callers() {
     if IDENTITY_OVERRIDES.iter().any(Option::is_some) {
         eprintln!("skipped: the fixture serves the default extension identity only");

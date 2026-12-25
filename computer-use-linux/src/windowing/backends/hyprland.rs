@@ -763,6 +763,84 @@ struct HyprlandInstanceCandidate {
     modified: SystemTime,
 }
 
+#[derive(Debug, Deserialize)]
+struct HyprlandMonitor {
+    id: i32,
+    x: i32,
+    y: i32,
+    scale: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct HyprlandClient {
+    address: String,
+    mapped: Option<bool>,
+    hidden: Option<bool>,
+    at: Option<[i32; 2]>,
+    size: Option<[u32; 2]>,
+    monitor: Option<i32>,
+    workspace: Option<HyprlandWorkspace>,
+    #[serde(rename = "class")]
+    class_name: Option<String>,
+    title: Option<String>,
+    pid: Option<i64>,
+    xwayland: Option<bool>,
+    #[serde(rename = "focusHistoryID")]
+    focus_history_id: Option<i32>,
+    #[serde(rename = "stableId")]
+    stable_id: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HyprlandWorkspace {
+    id: Option<i32>,
+}
+
+impl TryFrom<HyprlandClient> for WindowInfo {
+    type Error = anyhow::Error;
+
+    fn try_from(client: HyprlandClient) -> Result<Self> {
+        let window_id = parse_hyprland_address(&client.address)?;
+        let bounds = client.size.map(|[width, height]| WindowBounds {
+            x: client.at.map(|[x, _]| x),
+            y: client.at.map(|[_, y]| y),
+            width,
+            height,
+        });
+        let client_type = client.xwayland.map(|xwayland| {
+            if xwayland {
+                "x11".to_string()
+            } else {
+                "wayland".to_string()
+            }
+        });
+
+        Ok(WindowInfo {
+            window_id,
+            title: client.title,
+            app_id: client.class_name.clone(),
+            wm_class: client.class_name,
+            pid: client.pid.and_then(|pid| u32::try_from(pid).ok()),
+            bounds,
+            workspace: client.workspace.and_then(|workspace| workspace.id),
+            focused: client.focus_history_id == Some(0),
+            hidden: client.hidden.unwrap_or(false),
+            client_type,
+            backend: HYPRLAND_BACKEND.to_string(),
+            terminal: None,
+        })
+    }
+}
+
+fn parse_hyprland_address(address: &str) -> Result<u64> {
+    let hex = address
+        .trim()
+        .strip_prefix("0x")
+        .context("Hyprland window address did not start with 0x")?;
+    u64::from_str_radix(hex, 16)
+        .with_context(|| format!("failed to parse Hyprland window address {address}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1030,82 +1108,4 @@ mod tests {
         requests.recv().unwrap();
         assert!(requests.recv_timeout(Duration::from_millis(200)).is_err());
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct HyprlandMonitor {
-    id: i32,
-    x: i32,
-    y: i32,
-    scale: f64,
-}
-
-#[derive(Debug, Deserialize)]
-struct HyprlandClient {
-    address: String,
-    mapped: Option<bool>,
-    hidden: Option<bool>,
-    at: Option<[i32; 2]>,
-    size: Option<[u32; 2]>,
-    monitor: Option<i32>,
-    workspace: Option<HyprlandWorkspace>,
-    #[serde(rename = "class")]
-    class_name: Option<String>,
-    title: Option<String>,
-    pid: Option<i64>,
-    xwayland: Option<bool>,
-    #[serde(rename = "focusHistoryID")]
-    focus_history_id: Option<i32>,
-    #[serde(rename = "stableId")]
-    stable_id: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Deserialize)]
-struct HyprlandWorkspace {
-    id: Option<i32>,
-}
-
-impl TryFrom<HyprlandClient> for WindowInfo {
-    type Error = anyhow::Error;
-
-    fn try_from(client: HyprlandClient) -> Result<Self> {
-        let window_id = parse_hyprland_address(&client.address)?;
-        let bounds = client.size.map(|[width, height]| WindowBounds {
-            x: client.at.map(|[x, _]| x),
-            y: client.at.map(|[_, y]| y),
-            width,
-            height,
-        });
-        let client_type = client.xwayland.map(|xwayland| {
-            if xwayland {
-                "x11".to_string()
-            } else {
-                "wayland".to_string()
-            }
-        });
-
-        Ok(WindowInfo {
-            window_id,
-            title: client.title,
-            app_id: client.class_name.clone(),
-            wm_class: client.class_name,
-            pid: client.pid.and_then(|pid| u32::try_from(pid).ok()),
-            bounds,
-            workspace: client.workspace.and_then(|workspace| workspace.id),
-            focused: client.focus_history_id == Some(0),
-            hidden: client.hidden.unwrap_or(false),
-            client_type,
-            backend: HYPRLAND_BACKEND.to_string(),
-            terminal: None,
-        })
-    }
-}
-
-fn parse_hyprland_address(address: &str) -> Result<u64> {
-    let hex = address
-        .trim()
-        .strip_prefix("0x")
-        .context("Hyprland window address did not start with 0x")?;
-    u64::from_str_radix(hex, 16)
-        .with_context(|| format!("failed to parse Hyprland window address {address}"))
 }

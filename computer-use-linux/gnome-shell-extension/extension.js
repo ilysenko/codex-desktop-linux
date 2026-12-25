@@ -139,8 +139,14 @@ async function callerRefusal(invocation) {
     } catch (error) {
         return `${SERVICE_NAME} could not check the caller ${sender}: ${error.message}`;
     } finally {
-        for (const fd of fds)
-            GLib.close(fd);
+        for (const fd of fds) {
+            try {
+                GLib.close(fd);
+            } catch (error) {
+                // The check has its answer; a failed close must not lose it.
+                logError(error, `${SERVICE_NAME} could not close a caller pidfd`);
+            }
+        }
     }
 }
 
@@ -163,6 +169,12 @@ function guardedHandlers(xml, target, refusal = callerRefusal) {
                     invocation.return_dbus_error(
                         'org.freedesktop.DBus.Error.Failed', error.message);
                 }
+            }).catch(error => {
+                // Without a reply the caller waits for the D-Bus timeout.
+                logError(error, `${SERVICE_NAME}.${method.name}`);
+                invocation.return_dbus_error(
+                    'org.freedesktop.DBus.Error.Failed',
+                    `${SERVICE_NAME} could not check the caller: ${error.message}`);
             });
         };
     }
