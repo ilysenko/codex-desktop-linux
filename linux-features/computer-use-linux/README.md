@@ -21,7 +21,7 @@ desktops, dependencies, permissions, and troubleshooting.
 
 ## Supported operations
 
-The embedded backend tracks standalone computer-use-linux v0.7.76. Input
+The embedded backend tracks standalone computer-use-linux v0.7.77. Input
 with a window target is refused when another window took the focus. GNOME
 scaled pointer sessions use portal EIS regions when available and retain the
 legacy route when negotiation fails. Selkies containers can set `PIXELFLUX_CU`
@@ -30,7 +30,7 @@ input. Input with an uncertain outcome is reported without automatic replay.
 KWin window IDs fit in 53 bits, so JavaScript clients carry them exactly.
 Element actions refuse an element owned by another app or window. MCP
 `get_app_state` returns compact nodes by default, accepts `interactive_only`,
-`visible_only` and `wake_page`, and scopes multi-window Chromium apps to the targeted window. Its `typing`
+`visible_only` and `wake_page`, and scopes multi-window Chromium and GTK 4 apps to the targeted window. Its `typing`
 block names the field typed text belongs in, never the address bar. Wlroots
 compositors without a dedicated backend list windows through
 `zwlr_foreign_toplevel_manager_v1`, and `press_key` uses `wtype` where no

@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync Computer Use 0.7.77, which fixes two cases where `get_app_state` returned
+  windows the caller did not ask for (GHSA-jg8m-8268-jxh7,
+  GHSA-wq3v-frg5-rjq7). A window target of a GTK 4 app leaves out the app's
+  other windows. An app name selects the application that has it as a word of
+  its name, then one that has it inside another word. Window titles count only
+  when no application has the name, and the tree then holds just the windows
+  with that title. A window that its process does not tie to an application is
+  found by its exact title, or by its class when it has no title. Without a
+  match the tree is empty.
 - Sync Computer Use 0.7.76. `get_app_state` takes `visible_only` to read only
   the controls and headings of a web page that are on screen and its text
   fields, and `wake_page` to ask a Chromium or Electron window for its page.
