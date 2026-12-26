@@ -517,8 +517,13 @@ pub(crate) fn stable_validated_package(path: &Path) -> Result<StablePackage> {
     );
     ensure_codex_package(&source_path)?;
 
-    let dir = create_private_temp_dir()?;
-    let stable_path = dir.join(stable_file_name(kind, &source_path)?);
+    // Own the staging directory before any fallible step so `Drop` removes it
+    // when a later copy or validation fails.
+    let mut staged = StablePackage {
+        dir: create_private_temp_dir()?,
+        path: PathBuf::new(),
+    };
+    let stable_path = staged.dir.join(stable_file_name(kind, &source_path)?);
     fs::copy(&source_path, &stable_path).with_context(|| {
         format!(
             "Failed to copy package {} into private staging area",
@@ -534,10 +539,8 @@ pub(crate) fn stable_validated_package(path: &Path) -> Result<StablePackage> {
     );
     ensure_codex_package(&stable_path)?;
 
-    Ok(StablePackage {
-        dir,
-        path: stable_path,
-    })
+    staged.path = stable_path;
+    Ok(staged)
 }
 
 fn package_identity_path(path: &Path) -> Result<PathBuf> {
@@ -1370,6 +1373,50 @@ mod tests {
                 Path::new("/tmp/codex-desktop-2026.03.30-1-x86_64.pkg.tar.zst")
             )?,
             "codex-desktop-2026.03.30-1-x86_64.pkg.tar.zst"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn failed_stabilization_removes_the_staging_directory() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let package = temp.path().join("codex-desktop.rpm");
+        fs::write(&package, b"rpm fixture")?;
+        let package = fs::canonicalize(&package)?;
+        let queried = temp.path().join("queried");
+
+        // The fake rpm accepts the source package but rejects the staged copy,
+        // so stabilization fails after the staging directory was created.
+        let script = temp.path().join("rpm-fixture");
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$5\" >> '{}'\n[ \"$5\" = '{}' ] || exit 1\nprintf 'codex-desktop\\n'\n",
+                queried.display(),
+                package.display()
+            ),
+        )?;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+        // Copy in a child process so this test never holds a writable
+        // descriptor for an executable that a parallel test's fork could inherit.
+        let fake_rpm = temp.path().join("rpm");
+        let copied = Command::new("cp").arg(&script).arg(&fake_rpm).status()?;
+        anyhow::ensure!(copied.success(), "cp rpm fixture failed: {copied}");
+        let _package_manager_paths = test_program_path_overrides(Some(&fake_rpm), None);
+
+        assert!(stable_validated_package(&package).is_err());
+
+        let queried = fs::read_to_string(&queried)?;
+        let staged = queried
+            .lines()
+            .map(Path::new)
+            .find(|path| *path != package)
+            .context("staged package was never validated")?;
+        let staging_dir = staged.parent().context("staged package has no parent")?;
+        assert!(
+            !staging_dir.exists(),
+            "staging directory leaked: {}",
+            staging_dir.display()
         );
         Ok(())
     }
