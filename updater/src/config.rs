@@ -139,11 +139,29 @@ pub fn effective_feature_config_path(config: &RuntimeConfig) -> Option<PathBuf> 
         .clone()
         .or_else(|| std::env::var_os("CODEX_LINUX_FEATURES_CONFIG").map(PathBuf::from))
         .filter(|path| path.is_file())
+        .and_then(|path| path.canonicalize().ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_feature_config_is_absolute_for_build_subprocesses() -> Result<()> {
+        let cwd = std::env::current_dir()?;
+        let dir = tempfile::tempdir_in(&cwd)?;
+        let path = dir.path().join("features.json");
+        fs::write(&path, "{}")?;
+        let config = RuntimeConfig {
+            feature_config_path: Some(path.strip_prefix(&cwd)?.to_path_buf()),
+            ..RuntimeConfig::default()
+        };
+        assert_eq!(
+            effective_feature_config_path(&config),
+            Some(path.canonicalize()?)
+        );
+        Ok(())
+    }
 
     #[test]
     fn defaults_target_the_official_linux_repository_and_runtime() -> Result<()> {

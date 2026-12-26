@@ -517,27 +517,34 @@ pub(crate) fn stable_validated_package(path: &Path) -> Result<StablePackage> {
     );
     ensure_codex_package(&source_path)?;
 
-    let dir = create_private_temp_dir()?;
-    let stable_path = dir.join(stable_file_name(kind, &source_path)?);
-    fs::copy(&source_path, &stable_path).with_context(|| {
+    stage_package(&source_path, kind, create_private_temp_dir()?)
+}
+
+fn stage_package(source_path: &Path, kind: PackageKind, dir: PathBuf) -> Result<StablePackage> {
+    // Own the directory before any fallible staging work so partial copies and
+    // packages rejected by validation are removed on every error path.
+    let mut stable = StablePackage {
+        dir,
+        path: PathBuf::new(),
+    };
+    stable.path = stable.dir.join(stable_file_name(kind, source_path)?);
+    let stable_path = &stable.path;
+    fs::copy(source_path, stable_path).with_context(|| {
         format!(
             "Failed to copy package {} into private staging area",
             source_path.display()
         )
     })?;
-    set_private_file_permissions(&stable_path)?;
+    set_private_file_permissions(stable_path)?;
 
     anyhow::ensure!(
-        PackageKind::from_path(&stable_path) == kind,
+        PackageKind::from_path(stable_path) == kind,
         "Package format changed while stabilizing {}",
-        path.display()
+        source_path.display()
     );
-    ensure_codex_package(&stable_path)?;
+    ensure_codex_package(stable_path)?;
 
-    Ok(StablePackage {
-        dir,
-        path: stable_path,
-    })
+    Ok(stable)
 }
 
 fn package_identity_path(path: &Path) -> Result<PathBuf> {
@@ -1145,6 +1152,37 @@ fn command_exists(name: &str) -> bool {
 mod tests {
     use super::*;
     use anyhow::Result;
+
+    #[test]
+    fn failed_staging_removes_partial_package_and_directory() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("staging");
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("codex-desktop.deb"), b"partial copy")?;
+        let result = stage_package(
+            &root.path().join("missing.deb"),
+            PackageKind::Deb,
+            dir.clone(),
+        );
+        assert!(result.is_err());
+        assert!(!dir.exists(), "failed copy must clean its staging directory");
+        Ok(())
+    }
+
+    #[test]
+    fn failed_staged_validation_removes_package_and_directory() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let source = root.path().join("invalid.deb");
+        fs::write(&source, b"not a Debian package")?;
+        let dir = root.path().join("staging");
+        fs::create_dir(&dir)?;
+        assert!(stage_package(&source, PackageKind::Deb, dir.clone()).is_err());
+        assert!(
+            !dir.exists(),
+            "rejected package must clean its staging directory"
+        );
+        Ok(())
+    }
 
     #[test]
     fn builds_pkexec_command_for_privileged_deb_install() {
