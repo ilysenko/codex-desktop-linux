@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- Sync Computer Use 0.7.78. On Hyprland, `get_app_state` returned a crop of
+  the wallpaper as a hidden window's screenshot when no window had the focus,
+  for example on an empty workspace. No window counts as focused then, and the
+  picture is refused, also of a window that is still visible. Hyprland
+  background mode captures the window itself. zbus 5.19.2 in the workspace fixes
+  RUSTSEC-2026-0724, where a D-Bus message with an unknown header field could
+  cut the server off from the bus.
 - Sync Computer Use 0.7.77, which fixes two cases where `get_app_state` returned
   windows the caller did not ask for (GHSA-jg8m-8268-jxh7,
   GHSA-wq3v-frg5-rjq7). A window target of a GTK 4 app leaves out the app's

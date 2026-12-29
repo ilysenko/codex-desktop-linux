@@ -8,7 +8,7 @@ use tokio::time::{sleep_until, timeout, timeout_at, Duration, Instant};
 /// How long focus may take to land, for example across a workspace switch.
 const FOCUS_VERIFY_TRANSITION_TIMEOUT: Duration = Duration::from_secs(1);
 /// Upper bound for one focused-window query. Some backends run several
-/// bounded commands per query (Hyprland runs two `hyprctl` calls of up to
+/// bounded commands per query (Hyprland waits twice for `hyprctl`, up to
 /// 2 s each), so a query can outlast the transition allowance.
 const FOCUS_VERIFY_QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const FOCUS_VERIFY_DELAY: Duration = Duration::from_millis(50);

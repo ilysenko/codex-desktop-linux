@@ -27708,6 +27708,7 @@ case "$1" in
     printf '[{"address":"0x1","title":"Background","pid":%s,"at":[0,0],"size":[16,12],"monitor":0,"focusHistoryID":1},{"address":"0x2","title":"Foreground","pid":%s,"at":[8,8],"size":[32,24],"monitor":0,"focusHistoryID":0}]\n' "$CUL_POST_ACTION_WINDOW_PID" "$CUL_POST_ACTION_WINDOW_PID"
     ;;
   monitors) echo '[{"id":0,"x":0,"y":0,"scale":1}]' ;;
+  activewindow) echo '{"address":"0x2"}' ;;
   *) exit 1 ;;
 esac
 "#,
