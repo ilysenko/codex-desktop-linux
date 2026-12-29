@@ -207,7 +207,8 @@ narrows to that frame.
 `visible_only=true` reads, below a web page, only the controls and headings that
 are on screen and the page's text fields, through AT-SPI Collection queries. It
 is much faster on a long page. Page text is left to the screenshot, and pages of
-apps without that query are walked as before. `wake_page=true` asks a Chrome,
+apps without that query are walked as before. Buttons with the AT-SPI role
+`push button menu` are left out: the query cannot ask for them. `wake_page=true` asks a Chrome,
 Chromium or Electron window that shows no page for it, the way a screen reader
 does. The app's accessibility then stays on until it exits and slows pages that
 change a lot, so both options are off by default.
@@ -221,8 +222,9 @@ dot-separated segment. Exact matches take precedence, ambiguous aliases are
 rejected, and an unresolved explicit `app_id` returns an empty scoped tree
 rather than falling back to the desktop. An app name selects the application
 that has it as a word of its AT-SPI name, then one that has it inside another
-word. Only when no application has it do window titles count: the tree then holds
-just the windows with that title, and `message` names the application found. A
+word. Only when no application has it do window titles count: the tree then leaves
+out the app's other windows but keeps its dialogs, popups and unnamed windows,
+and `message` names the application found. A
 window whose process owns no AT-SPI application, such as a Flatpak app behind
 xdg-dbus-proxy, or that has no pid is found by a window with exactly its title,
 or by its class when it has no title. Without a match the tree is empty.

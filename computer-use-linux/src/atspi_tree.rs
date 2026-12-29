@@ -348,8 +348,8 @@ pub(crate) struct AccessibilitySnapshot {
     /// exposed several windows and exactly one matched the window title.
     pub window_scope: Option<String>,
     /// True when no application had the requested name and the roots were
-    /// found through a window title that contains it. The tree then holds
-    /// only those windows of an application the caller did not name.
+    /// found through a window title that contains it. The tree is then of an
+    /// application the caller did not name, without its other named windows.
     pub matched_by_window_title: bool,
 }
 
@@ -474,9 +474,7 @@ async fn snapshot_tree_inner(
     let app_filter_matched = selected_roots.app_filter_matched;
     let window_needle = selected_roots.window_needle;
     if scoped && wake_page {
-        for root in &selected_roots.roots {
-            wake_chromium(&conn, root).await;
-        }
+        wake_pages(&conn, &selected_roots.roots).await;
     }
     let mut nodes = Vec::new();
     let mut truncated = false;
@@ -535,8 +533,8 @@ async fn snapshot_tree_inner(
                             }
                             None => batch.items,
                         };
-                        // A root found through a window title is read only
-                        // through the windows that carry the name.
+                        // A root found through a window title is read
+                        // without its other named windows.
                         match window_needle.as_deref() {
                             Some(needle) if depth == 0 && scope.is_none() => {
                                 windows_titled(&conn, children, needle).await
@@ -838,9 +836,36 @@ async fn editor_around(
 
 const WAKE_TIMEOUT: Duration = Duration::from_millis(1500);
 const WAKE_INTERVAL: Duration = Duration::from_millis(50);
-/// Windows that were looked at once. One that stays without a page is not
-/// waited for again.
+/// Windows that showed a page or took the request for one. One that stays
+/// without a page is not waited for again.
 static WOKEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Wakes every root within one time limit, so an app that does not answer
+/// cannot use up the time for the tree or keep another one asleep.
+async fn wake_pages(conn: &AccessibilityConnection, roots: &[ObjectRefOwned]) {
+    let wake = stream::iter(roots).for_each_concurrent(None, |root| wake_chromium(conn, root));
+    let _ = timeout(WAKE_TIMEOUT, wake).await;
+}
+
+fn remember_woken(window: &ObjectRefOwned) {
+    if let Ok(mut woken) = WOKEN.lock() {
+        woken.insert(object_ref_id(window));
+    }
+}
+
+/// Reads an object's relations, as a screen reader would. False when the call
+/// fails.
+async fn request_relations(conn: &zbus::Connection, object: &ObjectRefOwned) -> bool {
+    conn.call_method(
+        object.name().map(UniqueName::as_str),
+        object.path(),
+        Some("org.a11y.atspi.Accessible"),
+        "GetRelationSet",
+        &(),
+    )
+    .await
+    .is_ok()
+}
 
 /// Chromium and Electron show only an empty shell of a window until a client
 /// reads something a screen reader would, such as an element's relations. Do
@@ -867,40 +892,40 @@ async fn wake_chromium(conn: &AccessibilityConnection, root: &ObjectRefOwned) {
     };
     let mut asleep = Vec::new();
     for window in windows.items {
-        let first = WOKEN
+        if WOKEN
             .lock()
-            .is_ok_and(|mut woken| woken.insert(object_ref_id(&window)));
-        if first && !page_is_read(conn, &window).await {
+            .is_ok_and(|woken| woken.contains(&object_ref_id(&window)))
+        {
+            continue;
+        }
+        if page_is_read(conn, &window).await {
+            remember_woken(&window);
+        } else {
             asleep.push(window);
         }
     }
     if asleep.is_empty() {
         return;
     }
-    for object in std::iter::once(root).chain(&asleep) {
-        let _ = bus
-            .call_method(
-                object.name().map(UniqueName::as_str),
-                object.path(),
-                Some("org.a11y.atspi.Accessible"),
-                "GetRelationSet",
-                &(),
-            )
-            .await;
-    }
-    let ready = async {
-        for window in &asleep {
-            // The page comes from another process, after the window around it.
-            while matching_descendants(bus, window, &[State::Showing], PAGE_ROLES)
-                .await
-                .is_none_or(|found| found.is_empty())
-                || !page_is_read(conn, window).await
-            {
-                sleep(WAKE_INTERVAL).await;
-            }
+    request_relations(bus, root).await;
+    let mut asked = Vec::new();
+    for window in asleep {
+        // A window that did not take the request is asked again next time.
+        if request_relations(bus, &window).await {
+            remember_woken(&window);
+            asked.push(window);
         }
-    };
-    let _ = timeout(WAKE_TIMEOUT, ready).await;
+    }
+    for window in &asked {
+        // The page comes from another process, after the window around it.
+        while matching_descendants(bus, window, &[State::Showing], PAGE_ROLES)
+            .await
+            .is_none_or(|found| found.is_empty())
+            || !page_is_read(conn, window).await
+        {
+            sleep(WAKE_INTERVAL).await;
+        }
+    }
 }
 
 /// Whether a window's web page, if it has one, has content yet.
@@ -4772,6 +4797,98 @@ mod tests {
         assert!(!has_whole_name("ghostwriter", "writer"));
         assert!(!has_whole_name("Résumé", "sum"));
         assert!(!has_whole_name("anything", ""));
+    }
+
+    const WAKE_REFUSED: usize = 0;
+    const WAKE_HANGS: usize = 1;
+    const WAKE_TAKEN: usize = 2;
+
+    /// The app root or a window of a Chromium app without a page.
+    struct AsleepChromium {
+        children: Vec<(String, OwnedObjectPath)>,
+        relations: Arc<AtomicUsize>,
+    }
+
+    #[zbus::interface(name = "org.a11y.atspi.Accessible")]
+    impl AsleepChromium {
+        #[zbus(property)]
+        fn child_count(&self) -> i32 {
+            self.children.len() as i32
+        }
+
+        fn get_interfaces(&self) -> Vec<&str> {
+            vec!["org.a11y.atspi.Accessible", "org.a11y.atspi.Application"]
+        }
+
+        fn get_child_at_index(&self, index: i32) -> ((String, OwnedObjectPath),) {
+            (self.children[index as usize].clone(),)
+        }
+
+        async fn get_relation_set(&self) -> zbus::fdo::Result<Vec<u32>> {
+            match self.relations.load(Ordering::SeqCst) {
+                WAKE_REFUSED => Err(zbus::fdo::Error::Failed("not now".into())),
+                WAKE_HANGS => std::future::pending().await,
+                _ => Ok(Vec::new()),
+            }
+        }
+    }
+
+    struct ChromiumApplication;
+
+    #[zbus::interface(name = "org.a11y.atspi.Application")]
+    impl ChromiumApplication {
+        #[zbus(property)]
+        fn toolkit_name(&self) -> &str {
+            "Chromium"
+        }
+    }
+
+    #[tokio::test]
+    async fn a_window_is_woken_once_it_takes_the_request() {
+        let bus = PrivateBus::start("cul-atspi-wake");
+        let app = zbus::connection::Builder::address(bus.address())
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let unique = app.unique_name().unwrap().to_string();
+        let relations = Arc::new(AtomicUsize::new(WAKE_REFUSED));
+        let server = app.object_server();
+        for (path, children, relations) in [
+            ("/window", Vec::new(), Arc::clone(&relations)),
+            (
+                "/app",
+                vec![(unique.clone(), "/window".try_into().unwrap())],
+                Arc::new(AtomicUsize::new(WAKE_TAKEN)),
+            ),
+        ] {
+            let node = AsleepChromium {
+                children,
+                relations,
+            };
+            server.at(path, node).await.unwrap();
+        }
+        server.at("/app", ChromiumApplication).await.unwrap();
+        let conn = AccessibilityConnection::from_address(bus.address().parse().unwrap())
+            .await
+            .unwrap();
+        let roots = [object_ref_from_id(&format!("{unique}/app")).unwrap()];
+        let window = format!("{unique}/window");
+        let woken = || WOKEN.lock().unwrap().contains(&window);
+
+        // A refused request, and one that is cut off, leave the window to be
+        // asked again. The app that hangs is given up on.
+        wake_pages(&conn, &roots).await;
+        assert!(!woken());
+        relations.store(WAKE_HANGS, Ordering::SeqCst);
+        timeout(WAKE_TIMEOUT * 4, wake_pages(&conn, &roots))
+            .await
+            .expect("waking an app that hangs did not stop");
+        assert!(!woken());
+
+        relations.store(WAKE_TAKEN, Ordering::SeqCst);
+        wake_pages(&conn, &roots).await;
+        assert!(woken());
     }
 
     #[tokio::test]
