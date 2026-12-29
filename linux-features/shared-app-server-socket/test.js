@@ -533,6 +533,22 @@ async function waitForAttachedCliFile(filePath, child) {
   throw new Error(`timed out waiting for ${path.basename(filePath)}`);
 }
 
+async function waitForVerifiedAttachment(verify, authority, timeoutMs = 3000) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const result = verify();
+    // Socket creation precedes verified listener/FD availability. Procfs
+    // snapshots can also temporarily miss entries while descriptors change.
+    // Retry only ATTACHED_CLI_UNAVAILABLE, with every identity check repeated.
+    if (result.status !== 10 || authority.exitCode != null ||
+        authority.signalCode != null || performance.now() >= deadline) {
+      assert.equal(result.status, 0, result.stderr || "attached CLI verification failed");
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 function attachedCliMainCommand() {
   return [
     attachedCliSourcedTestPrelude,
@@ -1426,6 +1442,51 @@ test("attached CLI verifier tolerates only unrelated descriptors that vanish dur
 
   runCase({ listener: false, expected: 0 });
   runCase({ listener: true, expected: 12 });
+});
+
+test("stock authority readiness retries only temporary attachment unavailability", async () => {
+  const fixture = createAttachedCliFixture();
+  const authority = { exitCode: null, signalCode: null };
+  try {
+    let attempts = 0;
+    await waitForVerifiedAttachment(() => {
+      attempts += 1;
+      return runAttachedCliSnapshot(fixture, {
+        missingPath: attempts === 1 ? fixture.socketPath : undefined,
+      });
+    }, authority);
+    assert.equal(attempts, 2);
+
+    for (const [options, status] of [
+      [{ overridePath: fixture.socketPath,
+        overrideMetadata: attachedCliMetadata(fixture.socketPath, fixture, { mode: "660" }) }, 11],
+      [{ overridePath: path.join(fixture.procRoot, String(fixture.authorityPid), "exe"),
+        overrideMetadata: attachedCliMetadata(
+          path.join(fixture.procRoot, String(fixture.authorityPid), "exe"), fixture,
+          { linkTarget: fixture.desktopPath },
+        ) }, 12],
+    ]) {
+      attempts = 0;
+      await assert.rejects(waitForVerifiedAttachment(() => {
+        attempts += 1;
+        return runAttachedCliSnapshot(fixture, options);
+      }, authority), { actual: status, expected: 0 });
+      assert.equal(attempts, 1);
+    }
+
+    await assert.rejects(waitForVerifiedAttachment(
+      () => runAttachedCliSnapshot(fixture, { missingPath: fixture.socketPath }),
+      authority, 0,
+    ), { actual: 10, expected: 0 });
+    attempts = 0;
+    await assert.rejects(waitForVerifiedAttachment(() => {
+      attempts += 1;
+      return runAttachedCliSnapshot(fixture, { missingPath: fixture.socketPath });
+    }, { exitCode: 1, signalCode: null }), { actual: 10, expected: 0 });
+    assert.equal(attempts, 1);
+  } finally {
+    removeAttachedCliFixture(fixture);
+  }
 });
 
 test("attached CLI verifier reports redacted failure categories", () => {
@@ -3385,10 +3446,9 @@ test("stock Codex authority starts through the injected transport and supports v
     await transport.ensureAuthority();
     authority = transport.authority;
     const recordDir = path.join(testRuntimeRoot, process.env.CODEX_LINUX_APP_ID || "codex-desktop", "app-server-bridge");
-    const verification = spawnSync("bash", ["-c",
+    await waitForVerifiedAttachment(() => spawnSync("bash", ["-c",
       'source "$1"; attached_cli_snapshot "$2" /proc', "bash", attachedCli, recordDir,
-    ], { encoding: "utf8" });
-    assert.equal(verification.status, 0, verification.stderr);
+    ], { encoding: "utf8" }), authority);
     assert.equal(
       fs.statSync(socketPath).mode & 0o077,
       0,
