@@ -10,5 +10,12 @@
     "patchDescriptors": "./patch.js",
     "stageHook": "./stage.sh",
     "cleanupHook": "./cleanup.sh"
+  },
+  "runtimeHooks": {
+    "launcher": {
+      "source": "launcher-hook.sh",
+      "name": "record-and-replay.sh",
+      "mode": "0755"
+    }
   }
 }
