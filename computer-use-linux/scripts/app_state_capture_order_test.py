@@ -92,10 +92,12 @@ class CaptureOrderTests(unittest.TestCase):
             f'with open({str(self.capture_log)!r}, "a") as f: f.write(str(time.monotonic())+"\\n")\n'
             f'shutil.copyfile({str(self.root/"screen.png")!r},sys.argv[-1])\n')
         self.clients_json = self.root/'clients.json'
+        self.active_json = self.root/'active.json'
         self.command('hyprctl', '#!/usr/bin/python3\nimport json,sys\n'
             'args=[a for a in sys.argv[1:] if a!="-j"]\n'
             'if args[:1]==["-i"]: args=args[2:]\n'
             f'if args==["clients"]: print(open({str(self.clients_json)!r}).read())\n'
+            f'elif args==["activewindow"]: print(open({str(self.active_json)!r}).read())\n'
             'elif args==["monitors"]: print(json.dumps([{"id":0,"name":"FIX-1","x":0,"y":0,'
             '"width":2,"height":2,"scale":1.0,"focused":True,"activeWorkspace":{"id":1}}]))\n'
             'else: sys.exit(1)\n')
@@ -108,10 +110,12 @@ class CaptureOrderTests(unittest.TestCase):
     def captures(self):
         return self.capture_log.read_text().count('\n') if self.capture_log.exists() else 0
 
-    def app_state(self, target_focused):
+    def app_state(self, target_focused, empty_workspace=False):
         self.clients_json.write_text(json.dumps([
             client(TARGET, 'fixture target', target_focused),
             client(OTHER, 'fixture other', not target_focused)]))
+        self.active_json.write_text(json.dumps(
+            {} if empty_workspace else dict(address=hex(TARGET if target_focused else OTHER))))
         proc = subprocess.Popen([SERVER, 'mcp'], env=self.env, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(stop, proc)
@@ -129,6 +133,12 @@ class CaptureOrderTests(unittest.TestCase):
         self.assertIn('already be focused', state.get('screenshot_error') or '', state)
         self.assertIsNone(state.get('screenshot'), state)
         self.assertEqual(self.captures(), 0, 'the desktop was captured before refusing')
+
+    def test_last_focused_target_refuses_from_an_empty_workspace(self):
+        # No window has the focus there, but the target keeps focusHistoryID 0.
+        state = self.app_state(target_focused=True, empty_workspace=True)
+        self.assertIn('already be focused', state.get('screenshot_error') or '', state)
+        self.assertEqual(self.captures(), 0, 'the desktop was captured for a hidden window')
 
     def test_focused_target_still_captures(self):
         # Control: proves the fixture capture path is live, so a zero count

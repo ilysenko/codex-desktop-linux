@@ -156,6 +156,7 @@ class BackgroundModeTests(unittest.TestCase):
             'elif plain==["monitors"]: print(json.dumps([{"id":0,"name":"FIX-1","x":0,"y":0,'
             '"width":2,"height":2,"scale":1.0,"focused":True,"activeWorkspace":{"id":1},'
             '"specialWorkspace":{"id":0}}]))\n'
+            f'elif plain==["activewindow"]: print(json.dumps({{"address":{hex(FOCUSED)!r}}}))\n'
             f'elif plain==["devices"]: print(json.dumps({{"keyboards":[{{"name":"kb","main":True,'
             f'"active_keymap":open({str(self.keymap)!r}).read()}}]}}))\n'
             'elif args[:1]==["dispatch"]: print("ok")\n'
