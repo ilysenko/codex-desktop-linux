@@ -16,10 +16,16 @@ import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 const SERVICE_NAME = 'com.openai.Codex.WindowControl';
 const OBJECT_PATH = '/com/openai/Codex/WindowControl';
 const BACKEND = 'gnome-shell-extension';
-// Only executables whose file name starts with this may call the interface:
-// codex-computer-use-linux, codex-computer-use-indicator and
+// Only executables whose file name starts with this may call the whole
+// interface: codex-computer-use-linux, codex-computer-use-indicator and
 // codex-computer-use-cosmic.
 const CALLER_EXECUTABLE_PREFIX = 'codex-computer-use-';
+// The Record & Replay and Chronicle plugins link the Computer Use crate into
+// their own recorder. These are the exact names they run it under. It only
+// observes the desktop, so it gets no method that changes a window or the
+// indicator.
+const RECORDER_EXECUTABLES = ['SkyLinuxComputerUseClient', 'codex-record-replay-linux'];
+const RECORDER_METHODS = ['ListWindows', 'CaptureScreenshot'];
 const ACCESS_DENIED = 'org.freedesktop.DBus.Error.AccessDenied';
 const WINDOW_CONTROL_XML = `
 <node>
@@ -73,11 +79,12 @@ const WINDOW_CONTROL_XML = `
 // or by tracing one. The Unix account is the boundary.
 // The check keeps other programs on the session bus from listing, focusing,
 // moving, resizing or capturing windows without going through
-// codex-computer-use-linux.
+// codex-computer-use-linux or the recorder.
 // GNOME Shell's own Introspect interface limits its callers the same way.
-function callerExecutableAllowed(path) {
+function callerExecutableAllowed(path, method) {
     const name = GLib.path_get_basename(path.replace(/ \(deleted\)$/, ''));
-    return name.startsWith(CALLER_EXECUTABLE_PREFIX);
+    return name.startsWith(CALLER_EXECUTABLE_PREFIX) ||
+        (RECORDER_EXECUTABLES.includes(name) && RECORDER_METHODS.includes(method));
 }
 
 function connectionCredentials(connection, sender) {
@@ -131,8 +138,9 @@ async function callerRefusal(invocation) {
             if (pinned !== null && pinned !== pid)
                 return `${SERVICE_NAME} could not pin the process of ${sender}`;
         }
-        if (!callerExecutableAllowed(executable)) {
-            return `${SERVICE_NAME} serves only codex-computer-use executables; ` +
+        const method = invocation.get_method_name();
+        if (!callerExecutableAllowed(executable, method)) {
+            return `${SERVICE_NAME}.${method} serves only codex-computer-use executables; ` +
                 `${sender} runs ${executable}`;
         }
         return null;

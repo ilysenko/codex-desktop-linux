@@ -131,6 +131,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- Record & Replay and Chronicle can list windows and take screenshots through
+  the Codex GNOME extension again. Since the 0.7.69 sync it refused their
+  recorder with `AccessDenied`. The recorder gets only these two methods. Run
+  `setup_window_targeting`, then log out and back in, to load the changed
+  extension ([#1796](https://github.com/ilysenko/codex-desktop-linux/issues/1796)).
 - `ui-tweaks` selected-text More details no longer breaks ChatGPT sends on
   26.1123.91003: its trace helper is declared in the dispatch module that calls
   it, not in the separate exported sender module, where every traced dispatch
