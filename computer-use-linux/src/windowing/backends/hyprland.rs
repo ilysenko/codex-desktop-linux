@@ -69,10 +69,32 @@ pub async fn list_windows() -> Result<Vec<WindowInfo>> {
     }
 
     let clients_json = String::from_utf8_lossy(&output.stdout);
-    let monitors_output = hyprctl_output_async(&["monitors", "-j"]).await.ok();
-    match monitors_output.filter(|output| output.status.success()) {
+    let (monitors_output, active_output) = tokio::join!(
+        hyprctl_output_async(&["monitors", "-j"]),
+        hyprctl_output_async(&["activewindow", "-j"])
+    );
+    let mut windows = match monitors_output
+        .ok()
+        .filter(|output| output.status.success())
+    {
         Some(monitors) => parse_hyprland_clients_with_monitors(&clients_json, &monitors.stdout),
         None => parse_hyprland_clients_without_bounds(&clients_json),
+    }?;
+    if let Some(active) = active_output.ok().filter(|output| output.status.success()) {
+        mark_focused_window(&mut windows, &active.stdout);
+    }
+    Ok(windows)
+}
+
+/// Hyprland answers `{}` when no window has the focus. `focusHistoryID` cannot
+/// tell: the last focused window keeps 0, even on a hidden workspace. Without
+/// a usable answer no window counts as focused.
+fn mark_focused_window(windows: &mut [WindowInfo], active_window_json: &[u8]) {
+    let focused = serde_json::from_slice::<HyprlandActiveWindow>(active_window_json)
+        .ok()
+        .and_then(|active| parse_hyprland_address(&active.address?).ok());
+    for window in windows {
+        window.focused = focused == Some(window.window_id);
     }
 }
 
@@ -785,10 +807,13 @@ struct HyprlandClient {
     title: Option<String>,
     pid: Option<i64>,
     xwayland: Option<bool>,
-    #[serde(rename = "focusHistoryID")]
-    focus_history_id: Option<i32>,
     #[serde(rename = "stableId")]
     stable_id: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HyprlandActiveWindow {
+    address: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -823,7 +848,7 @@ impl TryFrom<HyprlandClient> for WindowInfo {
             pid: client.pid.and_then(|pid| u32::try_from(pid).ok()),
             bounds,
             workspace: client.workspace.and_then(|workspace| workspace.id),
-            focused: client.focus_history_id == Some(0),
+            focused: false, // set by mark_focused_window
             hidden: client.hidden.unwrap_or(false),
             client_type,
             backend: HYPRLAND_BACKEND.to_string(),
@@ -947,6 +972,29 @@ mod tests {
         }
         let windows = parse_hyprland_clients_without_bounds(clients).unwrap();
         assert!(windows[0].bounds.is_none());
+    }
+
+    #[test]
+    fn focus_comes_from_the_active_window_not_the_focus_history() {
+        let clients = r#"[
+            {"address":"0x1","title":"Last focused","focusHistoryID":0},
+            {"address":"0x2","title":"Other","focusHistoryID":1}
+        ]"#;
+        let mut windows = parse_hyprland_clients(clients).unwrap();
+
+        mark_focused_window(&mut windows, br#"{"address":"0x2"}"#);
+        assert_eq!(
+            windows.iter().map(|w| w.focused).collect::<Vec<_>>(),
+            [false, true]
+        );
+
+        // An empty workspace or the last window on a workspace closed, then no
+        // usable answer.
+        for answer in [b"{}".as_slice(), b"Invalid"] {
+            windows[1].focused = true;
+            mark_focused_window(&mut windows, answer);
+            assert!(windows.iter().all(|window| !window.focused));
+        }
     }
 
     #[test]

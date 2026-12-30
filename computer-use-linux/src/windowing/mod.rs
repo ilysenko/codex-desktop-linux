@@ -719,10 +719,8 @@ mod tests {
         assert_eq!(windows[0].bounds.as_ref().unwrap().x, Some(10));
         assert_eq!(windows[0].bounds.as_ref().unwrap().height, 1022);
         assert_eq!(windows[0].workspace, Some(2));
-        assert!(!windows[0].focused);
         assert_eq!(windows[0].client_type.as_deref(), Some("wayland"));
         assert_eq!(windows[0].backend, HYPRLAND_BACKEND);
-        assert!(windows[1].focused);
         assert_eq!(windows[2].pid, None);
     }
 
