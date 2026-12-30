@@ -2,7 +2,14 @@
 set -Eeuo pipefail
 
 : "${HOME:?HOME is required}"
-: "${CODEX_LINUX_APP_DIR:?CODEX_LINUX_APP_DIR is required}"
+
+# Node REPL and Computer Use start this wrapper without the launcher's
+# environment. It is staged in .codex-linux/features/<id>/ of the app.
+if [[ -z "${CODEX_LINUX_APP_DIR:-}" ]]; then
+    wrapper_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
+    CODEX_LINUX_APP_DIR="${wrapper_path%/.codex-linux/*}"
+fi
+export CODEX_LINUX_APP_DIR
 
 canonicalize_existing_dir() {
     local target="$1"

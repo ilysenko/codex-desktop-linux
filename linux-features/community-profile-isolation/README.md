@@ -22,6 +22,9 @@ The wrapper executes `/opt/codex-desktop/resources/codex`, repairs a runtime
 `PATH` that may put another `codex` ahead of Community resources, and pins
 that dynamic path through `shell_environment_policy.set.PATH`.
 
+Node REPL and Computer Use start the wrapper without `CODEX_LINUX_APP_DIR`. It
+then uses the app directory it is staged in.
+
 ## Compatibility and failure boundaries
 
 This feature conflicts with `shared-app-server-socket`. That feature records
@@ -54,6 +57,6 @@ node --test linux-features/community-profile-isolation/test.js
 
 The suite covers feature conflict selection, Electron bootstrap environment
 ownership, conflicting profile rejection, runtime PATH repair, symlinked
-`CODEX_HOME`, and the real launcher-to-wrapper sequence. Official Linux CI
-also runs the suite against the extracted signed bootstrap and performs a
-feature-only build from the signed package.
+`CODEX_HOME`, a missing `CODEX_LINUX_APP_DIR`, and the real launcher-to-wrapper
+sequence. Official Linux CI also runs the suite against the extracted signed
+bootstrap and performs a feature-only build from the signed package.

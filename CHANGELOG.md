@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- `community-profile-isolation` no longer breaks Node REPL and Computer Use,
+  which start its CLI wrapper without `CODEX_LINUX_APP_DIR`. The wrapper then
+  uses the app directory it is staged in (#1795).
 - Sync Computer Use 0.7.77, which fixes two cases where `get_app_state` returned
   windows the caller did not ask for (GHSA-jg8m-8268-jxh7,
   GHSA-wq3v-frg5-rjq7). A window target of a GTK 4 app leaves out the app's
