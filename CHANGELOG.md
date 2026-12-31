@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- `community-profile-isolation` no longer breaks Node REPL and Computer Use,
+  which start its CLI wrapper without `CODEX_LINUX_APP_DIR`. The wrapper then
+  uses the app directory it is staged in (#1795).
 - Sync Computer Use 0.7.78. On Hyprland, `get_app_state` returned a crop of
   the wallpaper as a hidden window's screenshot when no window had the focus,
   for example on an empty workspace. No window counts as focused then, and the

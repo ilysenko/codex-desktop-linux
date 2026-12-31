@@ -251,6 +251,44 @@ test("wrapper repairs runtime PATH and pins child PATH", () => {
   }
 });
 
+test("wrapper finds its own app when CODEX_LINUX_APP_DIR is unset", () => {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "community-isolation-no-app-dir-")),
+  );
+  try {
+    const home = path.join(root, "home");
+    fs.mkdirSync(home, { recursive: true });
+    const fake = makeFakeApp(root);
+    const communityCodex = path.join(fake.app, "resources", "codex");
+    const env = {
+      ...process.env,
+      HOME: home,
+      CODEX_HOME: path.join(home, ".codex-community"),
+      PATH: "/usr/bin:/bin",
+    };
+    delete env.CODEX_LINUX_APP_DIR;
+
+    const missing = childProcess.spawnSync(fake.wrapper, ["--version"], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(missing.status, 69);
+    assert.equal(missing.stderr.includes(communityCodex), true);
+
+    writeExecutable(communityCodex, [
+      "#!/usr/bin/env bash",
+      'printf "%s\\n" "$CODEX_LINUX_APP_DIR" "$(command -v codex)"',
+    ]);
+    const output = childProcess.execFileSync(fake.wrapper, ["--version"], {
+      encoding: "utf8",
+      env,
+    }).trim().split("\n");
+    assert.deepEqual(output, [fake.app, communityCodex]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("wrapper accepts launcher-canonicalized symlinked Community home", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "community-isolation-symlink-"));
   try {
