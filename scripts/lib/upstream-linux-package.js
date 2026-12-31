@@ -217,12 +217,15 @@ async function download(url, destination, options = {}) {
     waiting = false;
     total ??= Number(response.headers["content-length"]) || undefined;
     fs.mkdirSync(path.dirname(destination), { recursive: true });
+    // Open synchronously: createWriteStream(path) opens in the background, so a
+    // download that fails early could create the file after the cleanup below.
+    const fd = fs.openSync(destination, "w", 0o600);
     await pipeline(response, async function* (source) {
       for await (const chunk of source) {
         received += chunk.length;
         yield chunk;
       }
-    }, fs.createWriteStream(destination, { mode: 0o600 }));
+    }, fs.createWriteStream(destination, { fd }));
     if (options.progress) progress(true);
   } catch (error) {
     if (options.progress && tty) process.stderr.write(clearLine);

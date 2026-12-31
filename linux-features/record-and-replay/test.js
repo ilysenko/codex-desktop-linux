@@ -122,6 +122,16 @@ function repoRoot() {
   return path.resolve(featureDir, "../..");
 }
 
+// The GNOME extension serves the recorder only under the names it lists.
+function gnomeExtensionRecorderNames() {
+  const extension = fs.readFileSync(
+    path.join(repoRoot(), "computer-use-linux/gnome-shell-extension/extension.js"),
+    "utf8",
+  );
+  const [, names] = extension.match(/^const RECORDER_EXECUTABLES = \[(.*)\];$/m);
+  return names.split(",").map((name) => name.trim().replaceAll("'", ""));
+}
+
 function stageSharedChronicleBackend(workspace, installDir, fakeBinary) {
   execFileSync(
     "bash",
@@ -1335,6 +1345,7 @@ test("record-and-replay stage hook records marketplace entry and stages plugin",
       cwd: ".",
       env_vars: ["CODEX_RECORD_REPLAY_STATUS_PATH"],
     });
+    assert.ok(gnomeExtensionRecorderNames().includes(path.basename(stagedMcp.mcpServers["event-stream"].command)));
 
     const parsedMarketplace = JSON.parse(fs.readFileSync(marketplace, "utf8"));
     assert.equal(parsedMarketplace.plugins.some((plugin) => plugin.name === "record-and-replay" && plugin.source?.path === "./plugins/record-and-replay"), true);

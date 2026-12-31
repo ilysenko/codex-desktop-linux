@@ -395,6 +395,41 @@ test("downloads report progress while waiting and clean up stalled transfers", a
   }
 });
 
+test("aborted downloads leave no file even when opening it is slow", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-download-abort-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { "content-length": 1000 });
+    response.write(Buffer.alloc(500), () => request.socket.destroy());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  // Hold back any asynchronous open until the download has already failed.
+  const open = fs.open;
+  const heldOpens = [];
+  t.mock.method(fs, "open", (...args) => {
+    const callback = args.pop();
+    heldOpens.push(() => new Promise((resolve) => {
+      open(...args, (error, fd) => {
+        callback(error, fd);
+        resolve();
+      });
+    }));
+  });
+  const target = path.join(root, "package.deb");
+  const failed = assert.rejects(
+    download(`http://127.0.0.1:${server.address().port}/package.deb`, target, { log() {} }),
+    /aborted|ECONNRESET|Premature close/,
+  );
+  // A downloader that waits for its open to finish needs the open released.
+  await Promise.race([failed, new Promise(resolve => setTimeout(resolve, 500))]);
+  await Promise.all(heldOpens.map(release => release()));
+  await failed;
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
 test("TTY download progress redraws one bounded line and clears it on failure", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codex-download-tty-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

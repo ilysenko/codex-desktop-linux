@@ -5,13 +5,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+- `community-profile-isolation` no longer breaks Node REPL and Computer Use,
+  which start its CLI wrapper without `CODEX_LINUX_APP_DIR`. The wrapper then
+  uses the app directory it is staged in (#1795).
+- The `global-dictation` and `pet-overlay` helpers use zbus 5.19.2, like the
+  workspace. It fixes RUSTSEC-2026-0724 and RUSTSEC-2026-0740, and zvariant
+  5.15.2 fixes RUSTSEC-2026-0741.
+- Sync Computer Use 0.7.78. On Hyprland, `get_app_state` returned a crop of
+  the wallpaper as a hidden window's screenshot when no window had the focus,
+  for example on an empty workspace. No window counts as focused then, and the
+  picture is refused, also of a window that is still visible. Hyprland
+  background mode captures the window itself. zbus 5.19.2 in the workspace fixes
+  RUSTSEC-2026-0724, where a D-Bus message with an unknown header field could
+  cut the server off from the bus.
+- Computer Use: `wake_page` has one time limit for the whole step, so an app that
+  does not answer no longer uses up the time for the tree, and a window that did
+  not take the request is asked again on the next call. When only a window title
+  has the requested app name, the message says that the app's dialogs, popups and
+  unnamed windows stay in the tree. The `visible_only` description names the
+  buttons it leaves out.
 - Sync Computer Use 0.7.77, which fixes two cases where `get_app_state` returned
   windows the caller did not ask for (GHSA-jg8m-8268-jxh7,
   GHSA-wq3v-frg5-rjq7). A window target of a GTK 4 app leaves out the app's
   other windows. An app name selects the application that has it as a word of
   its name, then one that has it inside another word. Window titles count only
-  when no application has the name, and the tree then holds just the windows
-  with that title. A window that its process does not tie to an application is
+  when no application has the name, and the tree then leaves out the app's other
+  named windows. A window that its process does not tie to an application is
   found by its exact title, or by its class when it has no title. Without a
   match the tree is empty.
 - Sync Computer Use 0.7.76. `get_app_state` takes `visible_only` to read only
@@ -118,6 +137,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- Record & Replay and Chronicle can list windows and take screenshots through
+  the Codex GNOME extension again. Since the 0.7.69 sync it refused their
+  recorder with `AccessDenied`. The recorder gets only these two methods. Run
+  `setup_window_targeting`, then log out and back in, to load the changed
+  extension ([#1796](https://github.com/ilysenko/codex-desktop-linux/issues/1796)).
 - `ui-tweaks` selected-text More details no longer breaks ChatGPT sends on
   26.1123.91003: its trace helper is declared in the dispatch module that calls
   it, not in the separate exported sender module, where every traced dispatch
