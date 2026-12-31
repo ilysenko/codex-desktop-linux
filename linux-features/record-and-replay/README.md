@@ -39,6 +39,11 @@ rebuilds reuse the packaged artifact and never invoke Cargo.
   opt-in native audio metadata/recordings when explicitly enabled, InputCapture/libei
   readiness, X11 session metadata, active desktop/window snapshots,
   diagnostics, and `draft-prompt.md`.
+- Keeps recording status and default sessions in a private per-launch directory
+  under `/tmp`, so recording works when the MCP sandbox cannot write
+  `$XDG_RUNTIME_DIR`. Set `CODEX_RECORD_REPLAY_STATUS_PATH` to an absolute
+  `status.json` path to use another directory. These directories are not removed
+  when the app exits.
 - Exposes Linux Skysight pause/resume, status, snapshots, exclusions, and a
   rolling evidence daemon through the same `event-stream` MCP server so
   Chronicle-compatible resources can feed skill drafting.

@@ -3,7 +3,8 @@
     "event-stream": {
       "command": "./bin/SkyLinuxComputerUseClient",
       "args": ["event-stream", "mcp"],
-      "cwd": "."
+      "cwd": ".",
+      "env_vars": ["CODEX_RECORD_REPLAY_STATUS_PATH"]
     }
   }
 }

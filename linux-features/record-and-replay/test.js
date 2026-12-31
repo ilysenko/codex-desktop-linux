@@ -1247,6 +1247,7 @@ test("record-and-replay plugin template matches upstream-shaped plugin UX", () =
     command: "./bin/SkyLinuxComputerUseClient",
     args: ["event-stream", "mcp"],
     cwd: ".",
+    env_vars: ["CODEX_RECORD_REPLAY_STATUS_PATH"],
   });
   assert.match(skill, /^name: record-and-replay$/m);
   assert.match(skill, /same bundled\s+Record & Replay product shell/);
@@ -1259,6 +1260,42 @@ test("record-and-replay plugin template matches upstream-shaped plugin UX", () =
   assert.match(skill, /I'm done recording\./);
   assert.match(skill, /speech_context/);
   assert.match(skill, /not a raw pointer or keyboard macro recorder/);
+});
+
+test("record-and-replay launcher hook provides a private writable status path", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(featureDir, "feature.json"), "utf8"));
+  const { source, mode } = manifest.runtimeHooks.launcher;
+  assert.equal(mode, "0755");
+  const hook = path.join(featureDir, source);
+  const env = { ...process.env };
+  delete env.CODEX_RECORD_REPLAY_STATUS_PATH;
+
+  const output = execFileSync("bash", [hook], { env, encoding: "utf8" });
+  const match = output.match(
+    /^env CODEX_RECORD_REPLAY_STATUS_PATH=(\/tmp\/codex-record-replay-[A-Za-z0-9]{8})\/status\.json\n$/,
+  );
+  assert.ok(match, output);
+  try {
+    assert.equal(fs.statSync(match[1]).mode & 0o777, 0o700);
+  } finally {
+    fs.rmdirSync(match[1]);
+  }
+
+  const explicit = { ...env, CODEX_RECORD_REPLAY_STATUS_PATH: "/custom/status.json" };
+  assert.equal(execFileSync("bash", [hook], { env: explicit, encoding: "utf8" }), "");
+});
+
+test("record-and-replay launcher hook does not block startup when mktemp fails", () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "codex-record-replay-hook-"));
+  try {
+    fs.writeFileSync(path.join(workspace, "mktemp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const env = { ...process.env, PATH: `${workspace}:${process.env.PATH}` };
+    delete env.CODEX_RECORD_REPLAY_STATUS_PATH;
+    const hook = path.join(featureDir, "launcher-hook.sh");
+    assert.equal(execFileSync("bash", [hook], { env, encoding: "utf8" }), "");
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
 });
 
 test("record-and-replay stage hook records marketplace entry and stages plugin", () => {
@@ -1306,6 +1343,7 @@ test("record-and-replay stage hook records marketplace entry and stages plugin",
       command: "./bin/SkyLinuxComputerUseClient",
       args: ["event-stream", "mcp"],
       cwd: ".",
+      env_vars: ["CODEX_RECORD_REPLAY_STATUS_PATH"],
     });
     assert.ok(gnomeExtensionRecorderNames().includes(path.basename(stagedMcp.mcpServers["event-stream"].command)));
 
@@ -1448,6 +1486,7 @@ test("record-and-replay stage hook uses the current upstream plugin shell when p
       command: "./bin/SkyLinuxComputerUseClient",
       args: ["event-stream", "mcp"],
       cwd: ".",
+      env_vars: ["CODEX_RECORD_REPLAY_STATUS_PATH"],
     });
     assert.match(stagedSkill, /event_stream_start/);
     assert.equal(fs.existsSync(path.join(pluginDir, "bin/codex-record-replay-linux")), true);
