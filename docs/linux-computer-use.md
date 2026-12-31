@@ -484,7 +484,10 @@ Since the v0.7.69 sync, the extension answers its `WindowControl` methods
 only for callers of the same user whose executable file name starts with
 `codex-computer-use-` (`codex-computer-use-linux`,
 `codex-computer-use-indicator`, `codex-computer-use-cosmic`). Other programs
-on the session bus, such as `gdbus`, get `AccessDenied`. The extension reads
+on the session bus, such as `gdbus`, get `AccessDenied`. The recorder of
+Record & Replay and Chronicle (`SkyLinuxComputerUseClient`,
+`codex-record-replay-linux`) may call only `ListWindows` and
+`CaptureScreenshot`. The extension reads
 the caller's executable from `/proc/PID/exe` and, where the bus passes a
 pidfd, checks that the pid was not reused. This is defense in depth: a process
 of the same user can still run or copy an allowed binary, so the Unix account

@@ -21,6 +21,16 @@ function repoRoot() {
   return path.resolve(featureDir, "../..");
 }
 
+// The GNOME extension serves the recorder only under the names it lists.
+function gnomeExtensionRecorderNames() {
+  const extension = fs.readFileSync(
+    path.join(repoRoot(), "computer-use-linux/gnome-shell-extension/extension.js"),
+    "utf8",
+  );
+  const [, names] = extension.match(/^const RECORDER_EXECUTABLES = \[(.*)\];$/m);
+  return names.split(",").map((name) => name.trim().replaceAll("'", ""));
+}
+
 function captureWarns(fn) {
   const warnings = [];
   const originalWarn = console.warn;
@@ -133,6 +143,7 @@ test("chronicle-skysight stages restricted MCP plugin and shared backend", () =>
       args: ["skysight", "mcp"],
       cwd: ".",
     });
+    assert.ok(gnomeExtensionRecorderNames().includes(path.basename(mcp.mcpServers["chronicle-skysight"].command)));
     assert.equal(
       plugins.some(
         (plugin) => plugin.name === "chronicle-skysight"

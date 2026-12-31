@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The Codex GNOME Shell extension serves its WindowControl interface only to
-//! codex-computer-use executables (standalone computer-use-linux #558).
+//! codex-computer-use executables (standalone computer-use-linux #558), and
+//! ListWindows and CaptureScreenshot also to the recorder of Record & Replay
+//! and Chronicle.
 //!
 //! gjs runs the extension's D-Bus section, caller check included, on a
 //! private D-Bus daemon (scripts/gnome_extension_caller_fixture.js). The
@@ -49,6 +51,10 @@ const CALLS: [(&str, &[&str]); 9] = [
     ("GetIndicatorState", &[]),
     ("GetMonitorLayout", &[]),
 ];
+/// The names the Record & Replay and Chronicle plugins run
+/// record-replay-linux under, and the methods it needs.
+const RECORDERS: [&str; 2] = ["SkyLinuxComputerUseClient", "codex-record-replay-linux"];
+const RECORDER_METHODS: [&str; 2] = ["ListWindows", "CaptureScreenshot"];
 
 fn program(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
@@ -154,6 +160,12 @@ async fn window_control_serves_only_codex_computer_use_callers() {
     // serves only the codex-computer-use- prefix.
     let standalone = root.join("computer-use-linux-indicator");
     fs::copy(&gdbus, &standalone).unwrap();
+    let recorders = RECORDERS.map(|name| root.join(name));
+    // The recorder names are exact: a longer name is refused.
+    let lookalike = root.join("SkyLinuxComputerUseClient-other");
+    for copy in recorders.iter().chain([&lookalike]) {
+        fs::copy(&gdbus, copy).unwrap();
+    }
     // The server finds gdbus on PATH, so a probe that goes through gdbus
     // is refused.
     symlink(&gdbus, bin.join("gdbus")).unwrap();
@@ -171,8 +183,16 @@ async fn window_control_serves_only_codex_computer_use_callers() {
         .unwrap();
     wait_for_names(&address).await;
 
-    for caller in [gdbus.as_path(), standalone.as_path()] {
+    let refused = [gdbus.as_path(), standalone.as_path(), lookalike.as_path()];
+    for caller in refused
+        .into_iter()
+        .chain(recorders.iter().map(PathBuf::as_path))
+    {
+        let recorder = recorders.iter().any(|path| path == caller);
         for (method, args) in CALLS {
+            if recorder && RECORDER_METHODS.contains(&method) {
+                continue;
+            }
             let output = gdbus_call(caller, &address, method, args);
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(
@@ -185,14 +205,19 @@ async fn window_control_serves_only_codex_computer_use_callers() {
             );
         }
     }
-    for (method, args) in CALLS {
-        let output = gdbus_call(&renamed, &address, method, args);
-        assert!(
-            output.status.success(),
-            "{} called {method}: {}",
-            renamed.display(),
-            String::from_utf8_lossy(&output.stderr)
-        );
+    for caller in recorders.iter().chain([&renamed]) {
+        for (method, args) in CALLS {
+            if *caller != renamed && !RECORDER_METHODS.contains(&method) {
+                continue;
+            }
+            let output = gdbus_call(caller, &address, method, args);
+            assert!(
+                output.status.success(),
+                "{} called {method}: {}",
+                caller.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 
     let dir = |name: &str| root.join(name);

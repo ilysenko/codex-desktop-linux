@@ -41,7 +41,7 @@ pub fn probe_extension() -> BackendProbe {
 }
 
 /// Calls ListWindows on the verified extension from this process. The
-/// extension serves only codex-computer-use executables, so the probe cannot
+/// extension checks the executable of its caller, so the probe cannot
 /// go through gdbus.
 fn probe_extension_windows() -> std::result::Result<String, String> {
     let connection = probe_connection()?;
