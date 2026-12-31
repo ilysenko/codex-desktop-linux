@@ -1333,6 +1333,7 @@ test("record-and-replay stage hook records marketplace entry and stages plugin",
       command: "./bin/SkyLinuxComputerUseClient",
       args: ["event-stream", "mcp"],
       cwd: ".",
+      env_vars: ["CODEX_RECORD_REPLAY_STATUS_PATH"],
     });
 
     const parsedMarketplace = JSON.parse(fs.readFileSync(marketplace, "utf8"));
@@ -1474,6 +1475,7 @@ test("record-and-replay stage hook uses the current upstream plugin shell when p
       command: "./bin/SkyLinuxComputerUseClient",
       args: ["event-stream", "mcp"],
       cwd: ".",
+      env_vars: ["CODEX_RECORD_REPLAY_STATUS_PATH"],
     });
     assert.match(stagedSkill, /event_stream_start/);
     assert.equal(fs.existsSync(path.join(pluginDir, "bin/codex-record-replay-linux")), true);

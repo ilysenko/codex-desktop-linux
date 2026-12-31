@@ -113,17 +113,7 @@ patch_record_replay_plugin_for_linux() {
     cp "$SCRIPT_DIR/linux-features/record-and-replay/plugin-template/skills/record-and-replay/SKILL.md" \
         "$plugin_dir/skills/record-and-replay/SKILL.md"
 
-    cat > "$plugin_dir/.mcp.json" <<'JSON'
-{
-  "mcpServers": {
-    "event-stream": {
-      "command": "./bin/SkyLinuxComputerUseClient",
-      "args": ["event-stream", "mcp"],
-      "cwd": "."
-    }
-  }
-}
-JSON
+    cp "$SCRIPT_DIR/linux-features/record-and-replay/plugin-template/.mcp.json" "$plugin_dir/.mcp.json"
 
     node - "$plugin_dir/.codex-plugin/plugin.json" "$plugin_dir" <<'NODE'
 const fs = require("node:fs");
